@@ -23,9 +23,6 @@ jobs:
           node-version: "24"
           cache: npm
 
-      - name: Ensure npm supports OIDC trusted publishing
-        run: npm install -g npm@latest
-
       - run: npm ci
 
       - name: Verify syntax and docs consistency
