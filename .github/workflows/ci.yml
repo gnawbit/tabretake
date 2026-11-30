@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual runs let a branch run the full matrix before it is merged.
+  workflow_dispatch:
 
 jobs:
   test:
