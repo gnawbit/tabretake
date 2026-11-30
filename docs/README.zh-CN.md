@@ -370,7 +370,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 --preset daylight       # 主题预设：midnight（默认）、daylight、paper、slate
 --login                 # 打开有头浏览器，手动登录一次
 --storage-state auth.json
---proxy http://127.0.0.1:10808
+--proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1（默认）或 2（2x Retina 高清录制，放大不发虚）
 --headed                # 看着它录

@@ -386,7 +386,7 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 --preset daylight       # midnight (default), daylight, paper, slate
 --login                 # open a visible browser, log in once
 --storage-state auth.json
---proxy http://127.0.0.1:10808
+--proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1 (default) or 2 (HiDPI Retina recording for crisp zooms)
 --headed                # watch the recording happen

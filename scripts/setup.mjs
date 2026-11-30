@@ -75,7 +75,7 @@ export async function setup(argv, {
   const { values } = parseCommand("setup", argv);
   if (values.proxy !== undefined && !values.proxy.trim()) {
     throw commandError("INVALID_CONFIG", "Provide a non-empty --proxy URL.", {
-      hint: "Example: --proxy http://127.0.0.1:10808",
+      hint: "Example: --proxy http://127.0.0.1:8080",
     });
   }
 

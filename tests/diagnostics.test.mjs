@@ -139,12 +139,12 @@ test("setup forwards proxy and --with-deps and classifies network/permission fai
     child.stderr.end();
     child.emit("close", 0, null);
   });
-  await setup(["--with-deps", "--proxy", "http://127.0.0.1:10808"], {
+  await setup(["--with-deps", "--proxy", "http://127.0.0.1:8080"], {
     spawn: ok.spawn, env: {}, stdout: sink, stderr: sink,
   });
   assert.deepEqual(ok.calls[0].args.slice(1), ["install", "chromium", "--with-deps"]);
-  assert.equal(ok.calls[0].opts.env.HTTPS_PROXY, "http://127.0.0.1:10808");
-  assert.equal(ok.calls[0].opts.env.http_proxy, "http://127.0.0.1:10808");
+  assert.equal(ok.calls[0].opts.env.HTTPS_PROXY, "http://127.0.0.1:8080");
+  assert.equal(ok.calls[0].opts.env.http_proxy, "http://127.0.0.1:8080");
   await assert.rejects(
     setup(["--proxy", "   "], { spawn: ok.spawn, env: {}, stdout: sink, stderr: sink }),
     { code: "INVALID_CONFIG" },

@@ -31,7 +31,7 @@ Options:
   --json              Machine-readable results (init, capture, plan, record, preview, render, run, mark, validate, doctor, capabilities).
   --login             Open a visible browser so you can log in once.
   --storage-state     Reuse a saved Playwright storage state (cookies/localStorage).
-  --proxy             Proxy server, e.g. http://127.0.0.1:10808
+  --proxy             Proxy server, e.g. http://127.0.0.1:8080
   --viewport          Viewport, e.g. 1440x810 (default from config)
   --scale             Device pixel scale for crisp zoom: 1 (default) or 2 (HiDPI Retina)
   --headed            Watch the recording happen (default false)
