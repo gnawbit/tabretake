@@ -93,7 +93,7 @@ export const commandOptions = {
   },
   serve: {
     port: { type: "string", default: "4173" },
-    dir: { type: "string", default: "examples/site" },
+    dir: { type: "string" },
   },
   demo: {
     out: { type: "string", default: "demo" },

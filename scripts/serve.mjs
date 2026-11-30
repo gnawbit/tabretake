@@ -1,11 +1,12 @@
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseCommand } from "./lib/options.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+const DEFAULT_SITE_DIR = path.resolve(ROOT, "examples/site");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -21,8 +22,21 @@ const MIME = {
   ".webm": "video/webm",
 };
 
-export async function startServer({ port = 4173, dir = "examples/site" } = {}) {
-  const root = path.resolve(ROOT, dir);
+export async function startServer({ port = 4173, dir, baseDir = process.cwd() } = {}) {
+  const root = dir === undefined ? DEFAULT_SITE_DIR : path.resolve(baseDir, dir);
+
+  let info;
+  try {
+    info = await stat(root);
+  } catch (error) {
+    if (error?.code === "ENOENT") {
+      throw new Error(`Serve directory does not exist: ${root}`);
+    }
+    throw error;
+  }
+  if (!info.isDirectory()) {
+    throw new Error(`Serve path is not a directory: ${root}`);
+  }
 
   const server = createServer(async (req, res) => {
     try {
@@ -30,7 +44,7 @@ export async function startServer({ port = 4173, dir = "examples/site" } = {}) {
       const filePath = path.join(root, urlPath === "/" ? "index.html" : urlPath);
       const normalized = path.normalize(filePath);
 
-      if (!normalized.startsWith(root)) {
+      if (normalized !== root && !normalized.startsWith(root + path.sep)) {
         res.writeHead(403);
         res.end("Forbidden");
         return;
@@ -56,6 +70,7 @@ export async function startServer({ port = 4173, dir = "examples/site" } = {}) {
 
   return {
     server,
+    root,
     url: `http://127.0.0.1:${server.address().port}`,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
@@ -64,11 +79,11 @@ export async function startServer({ port = 4173, dir = "examples/site" } = {}) {
 export async function serve(argv) {
   const { values } = parseCommand("serve", argv);
 
-  const { url } = await startServer({
+  const { url, root } = await startServer({
     port: Number(values.port),
     dir: values.dir,
   });
 
-  console.log(`Serving ${values.dir} at ${url}`);
+  console.log(`Serving ${root} at ${url}`);
   console.log("Press Ctrl+C to stop.");
 }
