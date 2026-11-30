@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.5.4"
+  version: "0.5.5"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.9+, local Chrome/Edge or Chromium via tabretake setup, Windows/macOS/Linux. Target app access is required. Rendering is local.
 ---
@@ -28,7 +28,7 @@ For legacy release notes (v0.4.0 and earlier / `demo-reel`), see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global @gnawbit/tabretake@0.5.4`.
+If missing, install with `npm install --global @gnawbit/tabretake@0.5.5`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup [--proxy <url>] [--json]` (if download times out in restricted networks,
@@ -109,9 +109,13 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
   [JSON Schema](schemas/story.schema.json). The standalone `validate` command
   returns an `errors` array for schema failures and an `error` object for file
   or JSON syntax failures. It does not verify selectors, login or media access.
-- `TARGET_NOT_FOUND`, `STEP_TIMEOUT`, `STEP_FAILED`: inspect `error.step.path`
-  and its zero-based index. Re-run `plan` with the same login state, update the
-  target or wait condition and retry. Do not repeat an unchanged failing command.
+- `TARGET_NOT_FOUND`, `STEP_TIMEOUT`, `STEP_FAILED`: inspect `error.step.path`,
+  its zero-based index, and `error.diagnostics` (`locator`, `resolved`, `coveredBy`,
+  sanitized `page`, `viewport`, `snapshotPath`, `screenshotPath`). Step failures
+  write a text/accessibility snapshot and PNG screenshot under `<out>/diagnostics/`
+  (never on success); read the snapshot or screenshot to fix the locator or
+  blocking overlay before retrying (`Hint:` warns to inspect screenshots before
+  sharing publicly). Do not repeat an unchanged failing command.
   `click` waits for an enabled, unobstructed target using step `timeout`
   (milliseconds; default 20,000).
 - `PAGE_UNREACHABLE`: check the URL, local app server and browser network/proxy

@@ -51,7 +51,7 @@ Already have a screen recording? Supply timestamp marks to
 ### 🚀 Quick Taste (Zero-Wait with Local Chrome/Edge)
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.4
+npm install --global @gnawbit/tabretake@0.5.5
 tabretake demo --preset daylight
 ```
 
@@ -106,7 +106,7 @@ edit and run again after a release.
 Install the CLI from npm.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.4
+npm install --global @gnawbit/tabretake@0.5.5
 tabretake demo
 ```
 
@@ -144,7 +144,7 @@ replace `node bin/tabretake.mjs` with `tabretake`.
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.4" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.5" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -155,7 +155,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.4"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.5"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -378,6 +378,7 @@ to your config.
 
 `init`, `capture`, `plan`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr).
 Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs;
+step failures include `error.diagnostics` (`locator`, `resolved`, `coveredBy`, sanitized `page`, `viewport`) and save an accessibility/text snapshot plus failure PNG under `<out>/diagnostics/` (review screenshots before sharing publicly);
 captions start when an action completes and hold during its `pause`.
 Run manual `--login` in an interactive terminal without `--json`, then reuse `--storage-state` in automation.
 

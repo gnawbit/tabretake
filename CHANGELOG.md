@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.5 — 2026-11-30
+
+- Emit failure-only step diagnostics in `record`, `preview`, `run`, `capture --run`, and `demo` without altering any success-path output or artifacts:
+  - Include structured fields (`stepIndex`, `action`, `locator`, `resolved`, `coveredBy`, sanitized `page.url`, `page.title`, `viewport`, `snapshotPath`, `screenshotPath`) in both `error.message` and `--json` `error.diagnostics`, keeping `error.step` unchanged and detecting both same-document and outer-frame occlusion.
+  - Write a page accessibility tree plus visible text excerpt to `<out>/diagnostics/step-<N>-snapshot.txt` (redacting `input[type="password"]` values and URL tokens/credentials) and a failure screenshot to `<out>/diagnostics/step-<N>-failure.png`, with paths and a public-sharing caution in `Hint:`.
+
 ## 0.5.4 — 2026-11-30
 
 - Add the `dblclick` action and the `frame` locator (an iframe selector or a nested selector array) to stories, `capture`, `preview`, `record`, and `run`, so double-click edits and embedded iframe flows replay locally. `capture` keeps its HUD in the top frame, coalesces the two synthetic clicks into one `dblclick` step, and warns when an iframe selector cannot be resolved. Captured iframe selectors match on the frame path (`iframe[src*="/embed"]`) instead of a full origin, so they survive a change of host or port.

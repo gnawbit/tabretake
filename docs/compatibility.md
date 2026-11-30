@@ -9,6 +9,8 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 
 ## Behavioral Changes by Release
 
+* **v0.5.5**:
+  * Step failures in `record`, `preview`, `run`, `capture --run`, and `demo` emit structured `error.diagnostics` (`stepIndex`, `action`, `locator`, `resolved`, `coveredBy`, sanitized `page.url`, `page.title`, `viewport`, `snapshotPath`, `screenshotPath`) and save `<out>/diagnostics/step-<N>-snapshot.txt` plus `step-<N>-failure.png` (never written on success).
 * **v0.5.4**:
   * `serve --dir` is resolved relative to the current working directory; in **v0.5.3 and earlier** it resolved relative to the package root. Omitting `--dir` still serves the bundled demo site, and a missing or non-directory path now fails before the server starts with `SERVE_DIR_NOT_FOUND` (a busy port reports `SERVE_PORT_IN_USE`).
   * Stories accept `dblclick` and `frame` (an iframe selector or a nested selector array); `capture` records both and warns when an iframe selector cannot be resolved. Captured iframe selectors match the frame path rather than the full origin, so replays still work on a different host or port.

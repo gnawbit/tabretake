@@ -50,7 +50,7 @@
 ### 🚀 零等待极速体验（自动适配本机 Chrome/Edge）
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.4
+npm install --global @gnawbit/tabretake@0.5.5
 tabretake demo --preset daylight
 ```
 
@@ -104,7 +104,7 @@ tabretake demo --preset daylight
 从 npm 安装 CLI。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.4
+npm install --global @gnawbit/tabretake@0.5.5
 tabretake demo
 ```
 
@@ -141,7 +141,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.4" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.5" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -151,7 +151,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.4" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.4"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.5"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -362,7 +362,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 `"$schema": "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json"`。
 
 `init`、`capture`、`plan`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr）。
-导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR` 且不回显敏感 URL；动作完成后字幕即刻显示并在 `pause` 期间保持。
+导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR` 且不回显敏感 URL；步骤失败会在错误正文与 `--json` `error.diagnostics` 中输出 `locator`、`resolved`、`coveredBy`、脱敏页面信息与视口，并在 `<out>/diagnostics/` 保存可访问性/文本快照与失败截图（公开分享截图前请先检查页面内容）；动作完成后字幕即刻显示并在 `pause` 期间保持。
 手动 `--login` 需在交互终端运行且不带 `--json`，自动调用使用 `--storage-state`。
 
 ```bash
