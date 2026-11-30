@@ -3,6 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseCommand } from "./lib/options.mjs";
+import { commandError } from "./lib/report.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -30,12 +31,16 @@ export async function startServer({ port = 4173, dir, baseDir = process.cwd() } 
     info = await stat(root);
   } catch (error) {
     if (error?.code === "ENOENT") {
-      throw new Error(`Serve directory does not exist: ${root}`);
+      throw commandError("SERVE_DIR_NOT_FOUND", `Serve directory does not exist: ${root}`, {
+        hint: "Pass --dir with a path relative to the current directory, or omit --dir to serve the bundled demo site.",
+      });
     }
     throw error;
   }
   if (!info.isDirectory()) {
-    throw new Error(`Serve path is not a directory: ${root}`);
+    throw commandError("SERVE_DIR_NOT_FOUND", `Serve path is not a directory: ${root}`, {
+      hint: "Pass --dir <directory> instead of a file path.",
+    });
   }
 
   const server = createServer(async (req, res) => {
@@ -64,7 +69,21 @@ export async function startServer({ port = 4173, dir, baseDir = process.cwd() } 
   });
 
   await new Promise((resolve, reject) => {
-    server.once("error", reject);
+    server.once("error", (error) => {
+      if (error?.code === "EADDRINUSE") {
+        reject(commandError("SERVE_PORT_IN_USE", `Port ${port} is already in use.`, {
+          hint: "Pass --port <n> to serve on another port.",
+        }));
+        return;
+      }
+      if (error?.code === "EACCES") {
+        reject(commandError("SERVE_PORT_DENIED", `Not allowed to listen on port ${port}.`, {
+          hint: "Use a port above 1024, e.g. --port 4173.",
+        }));
+        return;
+      }
+      reject(error);
+    });
     server.listen(port, "127.0.0.1", resolve);
   });
 

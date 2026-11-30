@@ -45,13 +45,38 @@ test("serve resolves explicit relative --dir against baseDir/cwd and rejects mis
 
   await assert.rejects(
     startServer({ port: 0, dir: "./does-not-exist", baseDir: base }),
-    /Serve directory does not exist/,
+    (error) => {
+      assert.equal(error.code, "SERVE_DIR_NOT_FOUND");
+      assert.match(error.message, /Serve directory does not exist/);
+      assert.match(error.hint, /--dir/);
+      return true;
+    },
   );
 
   const filePath = path.join(base, "secret.txt");
   await assert.rejects(
     startServer({ port: 0, dir: filePath }),
-    /not a directory/,
+    (error) => {
+      assert.equal(error.code, "SERVE_DIR_NOT_FOUND");
+      assert.match(error.message, /not a directory/);
+      return true;
+    },
+  );
+});
+
+test("startServer reports a busy port with a hint instead of a raw socket error", async (t) => {
+  const busy = await startServer({ port: 0 });
+  t.after(() => busy.close());
+  const port = Number(new URL(busy.url).port);
+
+  await assert.rejects(
+    startServer({ port }),
+    (error) => {
+      assert.equal(error.code, "SERVE_PORT_IN_USE");
+      assert.match(error.message, new RegExp(`Port ${port} is already in use`));
+      assert.match(error.hint, /--port/);
+      return true;
+    },
   );
 });
 
