@@ -9,8 +9,10 @@ import {
   launchBrowser,
   loginAndSave,
   moveAndClick,
+  moveAndDblClick,
   openRecordedPage,
   resolveLocator,
+  resolveScope,
   selectOption,
 } from "./lib/browser.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
@@ -134,6 +136,14 @@ export async function executeRecord(values, { command = "record", reporter = cre
             break;
           }
 
+          case "dblclick": {
+            const locator = await resolveLocator(page, step);
+            const point = await moveAndDblClick(page, locator, 0, Number(step.timeout ?? 20000));
+            pushEvent("dblclick", point, { label: step.text || step.name || step.selector || "" });
+            await page.waitForTimeout(Number(step.pause ?? 700));
+            break;
+          }
+
           case "type": {
             const locator = await resolveLocator(page, step);
             const value = String(step.value ?? step.text ?? "");
@@ -210,17 +220,19 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "waitFor": {
+            const scope = resolveScope(page, step.frame);
+            const waitTimeout = Number(step.timeout || 20000);
             if (step.url) {
-              await page.waitForURL(step.url, { timeout: Number(step.timeout || 20000) });
+              await page.waitForURL(step.url, { timeout: waitTimeout });
             } else if (step.selector) {
-              await page.waitForSelector(step.selector, {
+              await scope.locator(step.selector).first().waitFor({
                 state: "visible",
-                timeout: Number(step.timeout || 20000),
+                timeout: waitTimeout,
               });
             } else if (step.text) {
-              await page.getByText(step.text, { exact: false }).first().waitFor({
+              await scope.getByText(step.text, { exact: false }).first().waitFor({
                 state: "visible",
-                timeout: Number(step.timeout || 20000),
+                timeout: waitTimeout,
               });
             }
             await page.waitForTimeout(Number(step.pause ?? 300));
