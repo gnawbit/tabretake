@@ -26,6 +26,8 @@ export function getMediaTimeout(env = process.env) {
 
 const baseName = (bin) => path.basename(String(bin)) || String(bin);
 
+const timeoutLabel = (ms) => (ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms)}ms`);
+
 export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() } = {}) {
   return new Promise((resolve, reject) => {
     const label = baseName(bin);
@@ -43,13 +45,14 @@ export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() 
     const terminate = () => {
       if (child.exitCode !== null) return;
       try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      // Kept referenced on purpose: a CLI that exits right after reporting
+      // MEDIA_TIMEOUT must not leave an ffmpeg child running.
       killTimer = setTimeout(() => {
         killTimer = null;
         if (child.exitCode === null) {
           try { child.kill("SIGKILL"); } catch { /* already gone */ }
         }
       }, 2000);
-      killTimer.unref?.();
     };
 
     // Timers are only cleared once the child is reaped, so the SIGKILL
@@ -67,7 +70,7 @@ export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() 
           cleanup();
           reject(commandError(
             "MEDIA_TIMEOUT",
-            `${label} timed out after ${Math.round(timeoutMs / 1000)}s while processing media.`,
+            `${label} timed out after ${timeoutLabel(timeoutMs)} while processing media.`,
             {
               hint: "Set TABRETAKE_MEDIA_TIMEOUT_MS (milliseconds) to raise the limit, or shorten the source video.",
               timeoutMs,

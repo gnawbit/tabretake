@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -238,4 +238,31 @@ test("media runner enforces timeouts and doctor supports FFmpeg path overrides",
     if (prevFfmpeg === undefined) delete process.env.TABRETAKE_FFMPEG_PATH;
     else process.env.TABRETAKE_FFMPEG_PATH = prevFfmpeg;
   }
+});
+
+test("a timed-out media process is escalated to SIGKILL when SIGTERM is ignored", {
+  skip: process.platform === "win32" ? "Windows has no SIGTERM semantics; kill() already terminates" : false,
+}, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-sigkill-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pidFile = path.join(dir, "pid.txt");
+  const script = [
+    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+    `process.on("SIGTERM", () => {});`,
+    "setInterval(() => {}, 1000);",
+  ].join(" ");
+
+  await assert.rejects(
+    runMedia(process.execPath, ["-e", script], { capture: true, timeoutMs: 150 }),
+    { code: "MEDIA_TIMEOUT" },
+  );
+
+  const pid = Number((await readFile(pidFile, "utf8")).trim());
+  assert.ok(pid > 0);
+  await new Promise((resolve) => setTimeout(resolve, 2600));
+  assert.throws(
+    () => process.kill(pid, 0),
+    /ESRCH/,
+    "the child must be killed after the SIGTERM grace period",
+  );
 });
