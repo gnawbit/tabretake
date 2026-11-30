@@ -518,8 +518,25 @@ async function resolveFrameChain(frame, mainFrame) {
           }
           const src = el.getAttribute("src");
           if (src) {
-            const sel = `${tag}[src="${escAttr(src)}"]`;
-            if (document.querySelectorAll(sel).length === 1) return sel;
+            // Absolute src values carry the current host/port, so match the path
+            // instead: `iframe[src*="/embed"]` still works on another origin.
+            let sel = `${tag}[src="${escAttr(src)}"]`;
+            if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(src)) {
+              sel = "";
+              try {
+                const url = new URL(src, document.baseURI);
+                const tail = `${url.pathname}${url.search}${url.hash}`;
+                if (tail.length > 1) {
+                  const exact = `${tag}[src="${escAttr(tail)}"]`;
+                  sel = document.querySelectorAll(exact).length === 1
+                    ? exact
+                    : `${tag}[src*="${escAttr(tail)}"]`;
+                }
+              } catch {
+                sel = "";
+              }
+            }
+            if (sel && document.querySelectorAll(sel).length === 1) return sel;
           }
           const all = [...document.querySelectorAll(tag)];
           if (all.length === 1) return tag;

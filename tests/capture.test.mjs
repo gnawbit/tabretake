@@ -271,3 +271,55 @@ test("runCaptureSession captures nested iframe interactions without duplicating 
   await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
   assert.deepEqual(submitted, ["Inside frame"]);
 });
+
+test("capture writes a portable frame selector for cross-origin iframes", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-xorigin-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const clicks = [];
+  const innerServer = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (req.url === "/increment") {
+      clicks.push(1);
+      res.writeHead(204).end();
+      return;
+    }
+    res.end(`<!doctype html>
+      <button id="go" type="button">Embedded action</button>
+      <script>document.getElementById("go").addEventListener("click", () => fetch("/increment"));</script>`);
+  });
+  await new Promise((resolve) => innerServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => innerServer.close(resolve)));
+  const innerUrl = `http://127.0.0.1:${innerServer.address().port}/`;
+
+  const hostServer = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <title>Cross-origin host</title>
+      <iframe src="${innerUrl}inner" style="width:520px;height:220px;border:0"></iframe>`);
+  });
+  await new Promise((resolve) => hostServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => hostServer.close(resolve)));
+
+  const result = await runCaptureSession({
+    url: `http://127.0.0.1:${hostServer.address().port}/`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.frameLocator("iframe").locator("#go").click();
+      await page.waitForTimeout(120);
+      await page.locator("#__tabretake_capture_hud").evaluate((host) => {
+        host.shadowRoot.getElementById("save").click();
+      });
+    },
+  });
+
+  assert.deepEqual(result.story.steps.map((step) => step.action), ["click"]);
+  const frameSelector = result.story.steps[0].frame;
+  assert.equal(frameSelector, 'iframe[src*="/inner"]', "an absolute src is matched by path, not by origin");
+  assert.doesNotMatch(frameSelector, /127\.0\.0\.1|localhost/, "the origin must not leak into the selector");
+
+  const storyPath = path.join(dir, "xorigin.json");
+  await writeFile(storyPath, JSON.stringify(result.story, null, 2));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.equal(clicks.length, 2, "the captured frame selector must replay inside the iframe");
+});
