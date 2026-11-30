@@ -17,7 +17,7 @@ Usage:
   tabretake render  --config demo.json [--out demo] [--video recording.mp4] [--vertical] [--no-gif] [--preset <name>]
   tabretake run     --config demo.json [--out demo] [--vertical] [--preset <name>]
   tabretake mark    --video recording.mp4 [--out story-video.json] [--preset <name>]
-  tabretake serve   [--port 4173] [--dir examples/site]
+  tabretake serve   [--port 4173] [--dir <path>]
   tabretake demo    [--story readme|onboarding|release] [--out demo] [--preset <name>]
 
 Examples:
