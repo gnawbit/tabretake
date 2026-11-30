@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -339,4 +340,64 @@ test("selectOption selects by value or label and installCursor follows theme acc
   assert.equal(await locator.inputValue(), "pro");
   await selectOption(page, locator, "basic", 0);
   assert.equal(await locator.inputValue(), "basic");
+});
+
+test("installCursor follows the pointer into a cross-origin iframe and hides the top cursor", { timeout: 45000 }, async (t) => {
+  const inner = `<!doctype html><body style="margin:0"><button id="go" style="margin:40px 60px">Go</button></body>`;
+  const innerServer = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(inner);
+  });
+  await new Promise((resolve) => innerServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => innerServer.close(resolve)));
+  const innerUrl = `http://127.0.0.1:${innerServer.address().port}/`;
+
+  const hostServer = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><body style="margin:0">
+      <h1 style="margin:8px">Host</h1>
+      <iframe id="embed" src="${innerUrl}" style="width:400px;height:240px;border:0;display:block"></iframe>
+    </body>`);
+  });
+  await new Promise((resolve) => hostServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => hostServer.close(resolve)));
+
+  const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  t.after(() => page.close());
+  await installCursor(page, { accent: "#6c5ce7" });
+  await page.goto(`http://127.0.0.1:${hostServer.address().port}/`);
+  await page.waitForTimeout(300);
+
+  const childFrame = page.frames().find((frame) => frame.url().startsWith(innerUrl));
+  assert.ok(childFrame, "the cross-origin iframe must be visible to Playwright");
+  const topOpacity = () => page.evaluate(() => document.getElementById("__tabretake_cursor").style.opacity);
+  const childCursor = () => childFrame.evaluate(() => {
+    const cursor = document.getElementById("__tabretake_cursor");
+    return { opacity: cursor.style.opacity, transform: cursor.style.transform };
+  });
+
+  assert.equal(await topOpacity(), "1", "the top cursor is visible before any interaction");
+
+  const box = await page.locator("#embed").boundingBox();
+  await page.mouse.move(box.x + 120, box.y + 80, { steps: 6 });
+  await page.waitForTimeout(150);
+
+  assert.equal(await topOpacity(), "0", "the top cursor hides once the pointer is over the iframe");
+  const inside = await childCursor();
+  assert.equal(inside.opacity, "1", "the iframe draws its own cursor");
+  assert.equal(inside.transform, "translate(118px, 78px)");
+
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.waitForTimeout(80);
+  assert.equal(
+    await childFrame.evaluate(() => document.getElementById("__tabretake_ripple")?.style.left),
+    "120px",
+    "the click ripple is drawn inside the iframe at the pointer position",
+  );
+
+  await page.mouse.move(700, 470, { steps: 6 });
+  await page.waitForTimeout(150);
+  assert.equal(await topOpacity(), "1", "the top cursor returns when the pointer leaves the iframe");
+  assert.equal((await childCursor()).opacity, "0", "the iframe cursor hides again");
 });

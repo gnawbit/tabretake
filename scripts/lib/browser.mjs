@@ -175,9 +175,14 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
   const rippleBg = accentRgba(accent, 0.35);
   const rippleBorder = accentRgba(accent, 0.85);
   await page.addInitScript(({ rippleBg, rippleBorder }) => {
-    if (window !== window.top) return;
     if (window.__tabretakeCursorInstalled) return;
     window.__tabretakeCursorInstalled = true;
+
+    // Every frame draws its own cursor: once the pointer is over an iframe the
+    // top document stops receiving mousemove/mousedown, so a single top-level
+    // cursor would freeze at the frame border. Each frame hides its ancestors
+    // (via postMessage, which also works cross-origin) and shows its own.
+    const isTopFrame = window === window.top;
 
     const CSS = `
       #__tabretake_cursor {
@@ -208,14 +213,42 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       cursor.style.transform = `translate(${x - 2}px, ${y - 2}px)`;
     };
 
+    // The top-level cursor starts centred so a page with no interaction still
+    // shows a pointer; frame cursors stay hidden until the pointer arrives.
+    let visible = isTopFrame;
+    const setVisible = (next) => {
+      if (visible === next) return;
+      visible = next;
+      cursor.style.opacity = next ? "1" : "0";
+    };
+    cursor.style.opacity = visible ? "1" : "0";
+
     const mount = () => {
       if (!document.documentElement || document.getElementById("__tabretake_cursor")) return;
       document.documentElement.appendChild(style);
       document.documentElement.appendChild(cursor);
-      move(window.innerWidth / 2, window.innerHeight / 2);
+      move(
+        isTopFrame ? window.innerWidth / 2 : 0,
+        isTopFrame ? window.innerHeight / 2 : 0,
+      );
     };
     if (document.documentElement) mount();
     window.addEventListener("DOMContentLoaded", mount, { once: true });
+
+    const hideAncestors = () => {
+      if (isTopFrame) return;
+      try {
+        window.parent.postMessage({ __tabretakeCursorInsideFrame: true }, "*");
+      } catch {
+        // Sandboxed frames may reject postMessage; the own cursor still works.
+      }
+    };
+
+    window.addEventListener("message", (event) => {
+      if (!event.data || event.data.__tabretakeCursorInsideFrame !== true) return;
+      setVisible(false);
+      hideAncestors();
+    }, true);
 
     const ripple = (x, y) => {
       const root = document.body || document.documentElement;
@@ -235,8 +268,17 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       setTimeout(() => r.remove(), 560);
     };
 
-    window.addEventListener("mousemove", (e) => move(e.clientX, e.clientY), true);
+    window.addEventListener("mousemove", (e) => {
+      if (!visible) hideAncestors();
+      setVisible(true);
+      move(e.clientX, e.clientY);
+    }, true);
     window.addEventListener("mousedown", (e) => ripple(e.clientX, e.clientY), true);
+    // relatedTarget is null when the pointer leaves this document entirely,
+    // i.e. it moved into an ancestor or sibling frame.
+    window.addEventListener("mouseout", (e) => {
+      if (!e.relatedTarget) setVisible(false);
+    }, true);
   }, { rippleBg, rippleBorder });
 }
 
