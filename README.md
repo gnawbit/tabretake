@@ -366,7 +366,7 @@ stable `id`, `required`, `status` and recovery `hint` fields on failure. Exit co
 `1` means a required check failed; missing caption fonts are warnings (exit `0`
 if required checks pass). Browser presence is checked without launching a window.
 
-`doctor` checks the whole toolkit (set `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` to override the bundled media binaries). Rendering an existing recording or saved
+`doctor` checks the whole toolkit (set `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` to override the bundled media binaries, and `TABRETAKE_MEDIA_TIMEOUT_MS` to change the 300-second per-process media timeout). Rendering an existing recording or saved
 timeline does not need a browser: if `chromium` is the only failed required
 check, skip browser setup and continue with `validate` and `render`; fix other
 required errors first. Browser planning and recording require Chromium or local Chrome/Edge.

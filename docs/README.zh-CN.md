@@ -352,7 +352,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 `status`，失败时提供修复提示 `hint`。必需检查失败返回退出码 `1`；缺少字体仅警告，
 必需项通过时退出码仍为 `0`。浏览器仅检查是否存在，不实际启动。
 
-`doctor` 检查整个工具链（可通过环境变量 `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` 覆盖内置媒体二进制路径）。渲染现有录屏或已保存的时间线不需要浏览器；
+`doctor` 检查整个工具链（可通过环境变量 `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` 覆盖内置媒体二进制路径，`TABRETAKE_MEDIA_TIMEOUT_MS` 调整默认 300 秒的单个媒体进程超时）。渲染现有录屏或已保存的时间线不需要浏览器；
 若唯一失败的必需项是 `chromium`，可跳过浏览器安装，继续 `validate` 和
 `render`，其他必需项错误仍需先修复。网页规划和录制使用固定 Chromium 或本机 Chrome/Edge。
 

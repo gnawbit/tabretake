@@ -10,10 +10,11 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 ## Behavioral Changes by Release
 
 * **v0.5.4**:
-  * `serve --dir` is resolved relative to the current working directory; in **v0.5.3 and earlier** it resolved relative to the package root. Omitting `--dir` still serves the bundled demo site, and a missing or non-directory path now fails before the server starts.
-  * Stories accept `dblclick` and `frame` (an iframe selector or a nested selector array); `capture` records both and warns when an iframe selector cannot be resolved.
+  * `serve --dir` is resolved relative to the current working directory; in **v0.5.3 and earlier** it resolved relative to the package root. Omitting `--dir` still serves the bundled demo site, and a missing or non-directory path now fails before the server starts with `SERVE_DIR_NOT_FOUND` (a busy port reports `SERVE_PORT_IN_USE`).
+  * Stories accept `dblclick` and `frame` (an iframe selector or a nested selector array); `capture` records both and warns when an iframe selector cannot be resolved. Captured iframe selectors match the frame path rather than the full origin, so replays still work on a different host or port.
+  * The fake cursor and click ripple are rendered inside iframes as well; while the pointer is over a frame the top-level cursor is hidden, so recordings no longer show a frozen pointer at the frame border.
   * `init --auto` appends an Enter `press` when a text input has no submit control, and captured pauses clamp at 3 seconds instead of 1.8.
-  * Media binaries honor `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH`, and each media process times out after 300 seconds by default.
+  * Media binaries honor `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH`, and each media process times out after 300 seconds by default; raise that per run with `TABRETAKE_MEDIA_TIMEOUT_MS` (milliseconds).
 * **v0.5.3**:
   * `launchBrowser` reuses `findSystemBrowser` (`PATH` and Linux `/usr/bin/*` fallbacks) via `executablePath` when Playwright's fixed channel paths miss, matching `doctor` diagnostics.
   * `init --auto` skips `range`/disabled/covered/external controls and supplies valid sample values for `email`/`url`/`number` inputs; `moveAndClick` safely handles buttons with infinite `:hover` CSS animations.
