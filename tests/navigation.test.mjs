@@ -53,7 +53,7 @@ test("login navigation permits authentication pages without accepting other erro
   }
 });
 
-test("plan and record login failures redact URLs and close the browser", { timeout: 45000 }, async (t) => {
+test("plan and record login failures redact URLs and close the browser", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-login-navigation-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   // Exercise the interactive CLI branch without requiring a desktop in CI.
@@ -73,7 +73,7 @@ test("plan and record login failures redact URLs and close the browser", { timeo
   for (const args of [["plan", "--url", url], ["record", "--config", file]]) {
     await assert.rejects(exec(process.execPath, [
       "--import", `data:text/javascript,${encodeURIComponent(preload)}`, cli, ...args, "--login",
-    ], { cwd: dir, windowsHide: true, timeout: 15000 }), (error) => {
+    ], { cwd: dir, windowsHide: true, timeout: 45000 }), (error) => {
       assert.equal(error.code, 1);
       assert.equal(error.killed, false);
       assert.match(error.stderr, /Could not open the target page/);
@@ -84,7 +84,7 @@ test("plan and record login failures redact URLs and close the browser", { timeo
   }
 });
 
-test("plan and record reject error pages and retain navigation step locations", { timeout: 45000 }, async (t) => {
+test("plan and record reject error pages and retain navigation step locations", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-navigation-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer((req, res) => {
@@ -98,7 +98,7 @@ test("plan and record reject error pages and retain navigation step locations", 
   async function failure(args, code) {
     let report;
     await assert.rejects(exec(process.execPath, [cli, ...args, "--json"], {
-      cwd: dir, windowsHide: true, timeout: 15000,
+      cwd: dir, windowsHide: true, timeout: 45000,
     }), (error) => {
       assert.equal(error.code, 1);
       report = JSON.parse(error.stdout);

@@ -22,7 +22,7 @@ function parseCliJson(raw, context) {
   }
 }
 
-test("preview executes the story and preserves existing recordings, including on failure", { timeout: 90000 }, async (t) => {
+test("preview executes the story and preserves existing recordings, including on failure", { timeout: 180000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preview-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let clicks = 0;
@@ -40,7 +40,7 @@ test("preview executes the story and preserves existing recordings, including on
   await mkdir(path.join(out, "raw"), {recursive:true});
   await writeFile(path.join(out, "raw/keep.webm"), "existing recording");
   await writeFile(config, JSON.stringify(story));
-  const run = (command) => exec(process.execPath, [cli, command, "--config", config, "--out", out, "--json", ...(command === "preview" ? ["--headless"] : [])], {windowsHide:true, timeout:20000});
+  const run = (command) => exec(process.execPath, [cli, command, "--config", config, "--out", out, "--json", ...(command === "preview" ? ["--headless"] : [])], {windowsHide:true, timeout:60000});
   const result = parseCliJson((await run("preview")).stdout, "preview");
   assert.equal(result.command, "preview");
   assert.equal(result.stepCount, 2);

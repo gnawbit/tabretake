@@ -17,7 +17,7 @@ import { setup } from "../scripts/setup.mjs";
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const run = (args, dir = root) => exec(process.execPath, [path.join(dir, "bin/tabretake.mjs"), ...args], {
-  cwd: os.tmpdir(), windowsHide: true, timeout: 20000,
+  cwd: os.tmpdir(), windowsHide: true, timeout: 60000,
 });
 
 test("runtime requirement matches the native image dependency", () => {

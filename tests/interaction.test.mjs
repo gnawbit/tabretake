@@ -11,18 +11,27 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
+// A browser launch plus navigation can take 20s+ on a loaded CI runner, so the
+// child budget stays well above the local happy path.
+const CLI_TIMEOUT = 60000;
+
 // On slow or loaded runners the CLI child can be killed before it prints its
 // --json result, leaving stdout empty; report the raw output instead of
 // failing with a bare "Unexpected end of JSON input".
-function parseCliJson(raw, context) {
+function parseCliJson(raw, context, error) {
   try {
     return JSON.parse(raw ?? "");
   } catch {
-    assert.fail(`${context}: CLI output was not valid JSON (${raw ? `${raw.length} bytes` : "empty"}): ${String(raw ?? "").slice(0, 400)}`);
+    const killed = error?.killed ? " (child killed after its timeout budget)" : "";
+    const stderr = String(error?.stderr ?? "").trim().split("\n").slice(-6).join(" | ");
+    assert.fail(
+      `${context}: CLI output was not valid JSON (${raw ? `${raw.length} bytes` : "empty"})${killed}: ` +
+        `${String(raw ?? "").slice(0, 400)}${stderr ? ` stderr: ${stderr}` : ""}`,
+    );
   }
 }
 
-test("record waits for clickable targets and rejects blocked clicks", { timeout: 90000 }, async (t) => {
+test("record waits for clickable targets and rejects blocked clicks", { timeout: 180000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-click-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const hits = [];
@@ -73,11 +82,11 @@ test("record waits for clickable targets and rejects blocked clicks", { timeout:
       }],
     }));
     const run = () => exec(process.execPath, [cli, "record", "--config", file, "--out", out, "--json"], {
-      windowsHide: true, timeout: 20000,
+      windowsHide: true, timeout: CLI_TIMEOUT,
     });
     if (!temporary) {
       await assert.rejects(run(), (error) => {
-        const result = parseCliJson(error.stdout, "blocked click record");
+        const result = parseCliJson(error.stdout, "blocked click record", error);
         assert.equal(error.code, 1);
         assert.equal(result.ok, false);
         assert.equal(result.error.code, "STEP_TIMEOUT");
@@ -104,7 +113,7 @@ test("record waits for clickable targets and rejects blocked clicks", { timeout:
   }
 });
 
-test("record rejects covered type and drag targets with STEP_TIMEOUT", { timeout: 60000 }, async (t) => {
+test("record rejects covered type and drag targets with STEP_TIMEOUT", { timeout: 150000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-type-drag-timeout-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let overlayClicks = 0;
@@ -139,10 +148,10 @@ test("record rejects covered type and drag targets with STEP_TIMEOUT", { timeout
     }));
     await assert.rejects(
       exec(process.execPath, [cli, "record", "--config", file, "--out", path.join(dir, name), "--json"], {
-        windowsHide: true, timeout: 20000,
+        windowsHide: true, timeout: CLI_TIMEOUT,
       }),
       (error) => {
-        const result = parseCliJson(error.stdout, "covered record");
+        const result = parseCliJson(error.stdout, "covered record", error);
         assert.equal(error.code, 1);
         assert.equal(result.ok, false);
         assert.equal(result.error.code, "STEP_TIMEOUT");
@@ -154,7 +163,7 @@ test("record rejects covered type and drag targets with STEP_TIMEOUT", { timeout
   assert.equal(overlayClicks, 0, "blocked type/drag must not click the overlay");
 });
 
-test("record clicks buttons that start an infinite CSS animation on hover", { timeout: 45000 }, async (t) => {
+test("record clicks buttons that start an infinite CSS animation on hover", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-hover-anim-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer((_req, res) => {
@@ -179,7 +188,7 @@ test("record clicks buttons that start an infinite CSS animation on hover", { ti
     steps: [{ action: "click", selector: "#bell", timeout: 4000, pause: 0 }],
   }));
   const { stdout } = await exec(process.execPath, [cli, "record", "--config", file, "--out", path.join(dir, "out"), "--json"], {
-    windowsHide: true, timeout: 20000,
+    windowsHide: true, timeout: CLI_TIMEOUT,
   });
   const result = parseCliJson(stdout, "hover record");
   assert.equal(result.ok, true);

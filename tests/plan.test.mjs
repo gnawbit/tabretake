@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-test("plan excludes password values from files and logs", { timeout: 30000 }, async (t) => {
+test("plan excludes password values from files and logs", { timeout: 120000 }, async (t) => {
   const out = await mkdtemp(path.join(os.tmpdir(), "tabretake-plan-"));
   t.after(() => rm(out, { recursive: true, force: true }));
 
@@ -34,7 +34,7 @@ test("plan excludes password values from files and logs", { timeout: 30000 }, as
     "bin/tabretake.mjs", "plan",
     "--url", `http://127.0.0.1:${server.address().port}`,
     "--out", outputPath,
-  ], { cwd: root, windowsHide: true, timeout: 25000 });
+  ], { cwd: root, windowsHide: true, timeout: 60000 });
 
   const json = await readFile(outputPath, "utf8");
   assert.equal(json.includes(secret), false, "plan.json must not contain the password");
@@ -51,7 +51,7 @@ test("plan excludes password values from files and logs", { timeout: 30000 }, as
   assert.equal(label("plain-editor"), "Plain draft");
 });
 
-test("plan reports form labels and native select choices", { timeout: 30000 }, async (t) => {
+test("plan reports form labels and native select choices", { timeout: 120000 }, async (t) => {
   const out = await mkdtemp(path.join(os.tmpdir(), "tabretake-plan-labels-"));
   t.after(() => rm(out, { recursive: true, force: true }));
   const secret = "dummy-labelled-password-for-regression";
@@ -84,7 +84,7 @@ test("plan reports form labels and native select choices", { timeout: 30000 }, a
     "bin/tabretake.mjs", "plan", "--json",
     "--url", `http://127.0.0.1:${server.address().port}`,
     "--out", outputPath,
-  ], { cwd: root, windowsHide: true, timeout: 25000 });
+  ], { cwd: root, windowsHide: true, timeout: 60000 });
 
   const result = JSON.parse(stdout);
   assert.equal(result.ok, true);

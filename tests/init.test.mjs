@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 const run = (args, cwd) => exec(process.execPath, [cli, ...args], {
-  cwd, windowsHide: true, timeout: 25000,
+  cwd, windowsHide: true, timeout: 60000,
 });
 
 async function tempDir(t) {
@@ -20,7 +20,7 @@ async function tempDir(t) {
   return dir;
 }
 
-test("init creates a story that record can use", { timeout: 30000 }, async (t) => {
+test("init creates a story that record can use", { timeout: 120000 }, async (t) => {
   const dir = await tempDir(t);
   const server = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
@@ -61,7 +61,7 @@ test("init requires a valid web URL before creating a file", async (t) => {
   await assert.rejects(stat(path.join(dir, "demo.json")), { code: "ENOENT" });
 });
 
-test("init with --auto discovers interactive elements and builds a multi-step story", { timeout: 30000 }, async (t) => {
+test("init with --auto discovers interactive elements and builds a multi-step story", { timeout: 120000 }, async (t) => {
   const dir = await tempDir(t);
   const server = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
@@ -83,7 +83,7 @@ test("init with --auto discovers interactive elements and builds a multi-step st
   assert.ok(story.steps.some((s) => s.action === "click"));
 });
 
-test("init --auto fills type-appropriate sample values for email, url and number inputs", { timeout: 30000 }, async (t) => {
+test("init --auto fills type-appropriate sample values for email, url and number inputs", { timeout: 120000 }, async (t) => {
   const dir = await tempDir(t);
   const server = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
@@ -107,7 +107,7 @@ test("init --auto fills type-appropriate sample values for email, url and number
   assert.equal(emailStep?.value, "demo@example.com");
 });
 
-test("init --auto skips range inputs, disabled controls, covered overlays and external links", { timeout: 30000 }, async (t) => {
+test("init --auto skips range inputs, disabled controls, covered overlays and external links", { timeout: 120000 }, async (t) => {
   const dir = await tempDir(t);
   const server = createServer((_req, res) => {
     res.setHeader("Content-Type", "text/html");
@@ -136,7 +136,7 @@ test("init --auto skips range inputs, disabled controls, covered overlays and ex
   assert.ok(story.steps.some((s) => s.action === "click" && s.selector === "#real-btn"));
 });
 
-test("init --auto prioritizes primary controls over sidebar hash links and destructive actions", { timeout: 30000 }, async (t) => {
+test("init --auto prioritizes primary controls over sidebar hash links and destructive actions", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-init-smart-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer((_req, res) => {
@@ -188,7 +188,7 @@ test("init --auto surfaces browser setup hint when falling back without a browse
   assert.deepEqual(story.steps, [{ action: "wait", ms: 1500 }]);
 });
 
-test("init --auto appends Enter press when text input has no submit button", { timeout: 30000 }, async (t) => {
+test("init --auto appends Enter press when text input has no submit button", { timeout: 120000 }, async (t) => {
   const dir = await tempDir(t);
   const created = [];
   const server = createServer((req, res) => {

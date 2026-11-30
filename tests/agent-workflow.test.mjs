@@ -11,7 +11,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
-test("an agent can plan, initialize, record, render and recover through JSON", { timeout: 90000 }, async (t) => {
+test("an agent can plan, initialize, record, render and recover through JSON", { timeout: 180000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-agent-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer((_req, res) => {
@@ -21,7 +21,7 @@ test("an agent can plan, initialize, record, render and recover through JSON", {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}`;
-  const run = (args) => exec(process.execPath, [cli, ...args, "--json"], { cwd: dir, windowsHide: true, timeout: 45000 });
+  const run = (args) => exec(process.execPath, [cli, ...args, "--json"], { cwd: dir, windowsHide: true, timeout: 90000 });
   async function success(command, args) {
     const { stdout, stderr } = await run([command, ...args]);
     const result = JSON.parse(stdout);
@@ -80,7 +80,7 @@ test("an agent can plan, initialize, record, render and recover through JSON", {
   assert.equal((await success("record", ["--config", file])).eventCount, 1);
 });
 
-test("action pauses leave time to read captions before the next interaction", { timeout: 30000 }, async (t) => {
+test("action pauses leave time to read captions before the next interaction", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-caption-timing-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer((_req, res) => {
@@ -104,7 +104,7 @@ test("action pauses leave time to read captions before the next interaction", { 
     steps: actions.map((step) => ({ ...step, pause, caption: step.action })),
   }));
   const { stdout } = await exec(process.execPath, [cli, "record", "--config", file, "--json"], {
-    cwd: dir, windowsHide: true, timeout: 25000,
+    cwd: dir, windowsHide: true, timeout: 60000,
   });
   const result = JSON.parse(stdout);
   const { events, duration } = JSON.parse(await readFile(result.artifacts.find((a) => a.kind === "timeline").path, "utf8"));
