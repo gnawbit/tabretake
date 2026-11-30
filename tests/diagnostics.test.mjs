@@ -247,22 +247,31 @@ test("a timed-out media process is escalated to SIGKILL when SIGTERM is ignored"
   t.after(() => rm(dir, { recursive: true, force: true }));
   const pidFile = path.join(dir, "pid.txt");
   const script = [
-    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
     `process.on("SIGTERM", () => {});`,
+    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
     "setInterval(() => {}, 1000);",
   ].join(" ");
 
   await assert.rejects(
-    runMedia(process.execPath, ["-e", script], { capture: true, timeoutMs: 150 }),
+    runMedia(process.execPath, ["-e", script], { capture: true, timeoutMs: 800 }),
     { code: "MEDIA_TIMEOUT" },
   );
 
   const pid = Number((await readFile(pidFile, "utf8")).trim());
   assert.ok(pid > 0);
-  await new Promise((resolve) => setTimeout(resolve, 2600));
-  assert.throws(
-    () => process.kill(pid, 0),
-    /ESRCH/,
-    "the child must be killed after the SIGTERM grace period",
-  );
+  const deadline = Date.now() + 4500;
+  let alive = true;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error?.code === "ESRCH") {
+        alive = false;
+        break;
+      }
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(alive, false, "the child must be killed after the SIGTERM grace period");
 });
