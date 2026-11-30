@@ -93,7 +93,13 @@ test("record waits for clickable targets and rejects blocked clicks", { timeout:
         assert.deepEqual(result.error.step, { index: 1, action: "click", path: "/steps/1" });
         assert.equal(result.artifacts, undefined);
         assert.ok(!`${error.stdout}${error.stderr}`.includes("private-query-value"));
-        assert.ok(!`${error.stdout}${error.stderr}`.includes("private-target-selector"));
+        assert.deepEqual(result.error.diagnostics.locator, { selector: "#private-target-selector" });
+        assert.equal(result.error.diagnostics.resolved?.tag, "button");
+        if (variant === "covered") {
+          assert.equal(result.error.diagnostics.coveredBy?.selector, "#overlay");
+        } else {
+          assert.equal(result.error.diagnostics.coveredBy, null);
+        }
         return true;
       });
       assert.equal(hits.filter((hit) => hit.case === variant).length, 0, "blocked clicks must not hit the overlay or target");

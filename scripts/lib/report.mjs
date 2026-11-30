@@ -39,5 +39,6 @@ export function errorReport(command, error) {
     ...(error.issues ? { issues: error.issues } : {}),
     ...(error.step ? { step: error.step } : {}),
     ...(error.status ? { status: error.status } : {}),
+    ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
   } };
 }

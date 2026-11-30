@@ -288,7 +288,7 @@ export function resolveScope(page, frame) {
   return frames.reduce((scope, selector) => scope.frameLocator(selector), page);
 }
 
-export async function resolveLocator(page, step) {
+export function buildLocatorCandidates(page, step) {
   const scope = resolveScope(page, step.frame);
   const candidates = [];
 
@@ -298,7 +298,7 @@ export async function resolveLocator(page, step) {
     for (const exact of [true, false]) {
       candidates.push(scope.getByRole(step.role, { name: step.name || step.text, exact }));
     }
-  } else {
+  } else if (step.name || step.text) {
     const names = [...new Set([step.name, step.text].filter(Boolean))];
     // Prefer exact controls, then partial controls, before plain-text fallback.
     for (const exact of [true, false]) {
@@ -312,7 +312,22 @@ export async function resolveLocator(page, step) {
     }
   }
 
-  for (const locator of candidates) {
+  return candidates;
+}
+
+export async function findFirstMatchingLocator(page, step) {
+  for (const locator of buildLocatorCandidates(page, step)) {
+    try {
+      if ((await locator.count()) > 0) return locator.first();
+    } catch {
+      // try the next candidate
+    }
+  }
+  return null;
+}
+
+export async function resolveLocator(page, step) {
+  for (const locator of buildLocatorCandidates(page, step)) {
     try {
       const count = await locator.count();
       for (let i = 0; i < count; i += 1) {

@@ -16,6 +16,7 @@ import {
   selectOption,
 } from "./lib/browser.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
+import { collectStepFailureDiagnostics } from "./lib/diagnostics.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { navigate } from "./lib/navigation.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
@@ -101,6 +102,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     for (const [index, step] of steps.entries()) {
       if (preview) reporter.log(`Step ${index + 1}/${steps.length}: ${step.action}`);
       const t = Date.now() - startedAt;
+      let resolvedLocator = null;
       const pushEvent = (action, point, extra = {}, timeEnd = Date.now() - startedAt) => {
         events.push({
           t,
@@ -129,51 +131,51 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "click": {
-            const locator = await resolveLocator(page, step);
-            const point = await moveAndClick(page, locator, 0, Number(step.timeout ?? 20000));
+            resolvedLocator = await resolveLocator(page, step);
+            const point = await moveAndClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000));
             pushEvent("click", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
           }
 
           case "dblclick": {
-            const locator = await resolveLocator(page, step);
-            const point = await moveAndDblClick(page, locator, 0, Number(step.timeout ?? 20000));
+            resolvedLocator = await resolveLocator(page, step);
+            const point = await moveAndDblClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000));
             pushEvent("dblclick", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
           }
 
           case "type": {
-            const locator = await resolveLocator(page, step);
+            resolvedLocator = await resolveLocator(page, step);
             const value = String(step.value ?? step.text ?? "");
-            const point = await clickAndType(page, locator, value, 0, Number(step.timeout ?? 20000));
+            const point = await clickAndType(page, resolvedLocator, value, 0, Number(step.timeout ?? 20000));
             pushEvent("type", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 400));
             break;
           }
 
           case "select": {
-            const locator = await resolveLocator(page, step);
+            resolvedLocator = await resolveLocator(page, step);
             const value = String(step.value ?? step.text ?? "");
-            const point = await selectOption(page, locator, value, 0, Number(step.timeout ?? 20000));
+            const point = await selectOption(page, resolvedLocator, value, 0, Number(step.timeout ?? 20000));
             pushEvent("select", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
           }
 
           case "hover": {
-            const locator = await resolveLocator(page, step);
-            const point = await hover(page, locator, 0, Number(step.timeout ?? 20000));
+            resolvedLocator = await resolveLocator(page, step);
+            const point = await hover(page, resolvedLocator, 0, Number(step.timeout ?? 20000));
             pushEvent("hover", point, { label: step.text || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
           }
 
           case "focus": {
-            const locator = await resolveLocator(page, step);
-            await locator.scrollIntoViewIfNeeded({ timeout: Number(step.timeout ?? 20000) });
-            const box = await locator.boundingBox();
+            resolvedLocator = await resolveLocator(page, step);
+            await resolvedLocator.scrollIntoViewIfNeeded({ timeout: Number(step.timeout ?? 20000) });
+            const box = await resolvedLocator.boundingBox();
             if (!box || box.width <= 0 || box.height <= 0) {
               throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.");
             }
@@ -187,10 +189,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "drag": {
-            const locator = await resolveLocator(page, step);
+            resolvedLocator = await resolveLocator(page, step);
             const point = await dragBy(
               page,
-              locator,
+              resolvedLocator,
               Number(step.dx || 0),
               Number(step.dy || 0),
               Number(step.steps || 24),
@@ -253,12 +255,34 @@ export async function executeRecord(values, { command = "record", reporter = cre
         }
       } catch (error) {
         const navigationError = ["PAGE_UNREACHABLE", "PAGE_HTTP_ERROR"].includes(error.code);
-        throw commandError(navigationError ? error.code : error.code === "TARGET_NOT_FOUND" ? "TARGET_NOT_FOUND" :
-          error.name === "TimeoutError" ? "STEP_TIMEOUT" : "STEP_FAILED",
-        navigationError ? error.message : `Could not complete step ${index + 1} (${step.action}).`, {
+        const code = navigationError
+          ? error.code
+          : error.code === "TARGET_NOT_FOUND"
+            ? "TARGET_NOT_FOUND"
+            : error.name === "TimeoutError"
+              ? "STEP_TIMEOUT"
+              : "STEP_FAILED";
+        const baseMessage = navigationError
+          ? error.message
+          : `Could not complete step ${index + 1} (${step.action}).`;
+        const baseHint = navigationError
+          ? error.hint
+          : "Re-run plan with the same login state, check this step's target or wait condition, then retry record.";
+        const diag = await collectStepFailureDiagnostics({
+          page,
+          step,
+          index,
+          viewport,
+          outDir,
+          resolvedLocator,
+          code,
+          baseHint,
+        });
+        throw commandError(code, diag.messageSuffix ? `${baseMessage}\n${diag.messageSuffix}` : baseMessage, {
           step: { index, action: step.action, path: `/steps/${index}` },
           ...(navigationError && error.status ? { status: error.status } : {}),
-          hint: navigationError ? error.hint : "Re-run plan with the same login state, check this step's target or wait condition, then retry record.",
+          diagnostics: diag.diagnostics,
+          hint: diag.hint,
         });
       }
     }
