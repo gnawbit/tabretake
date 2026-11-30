@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
+import path from "node:path";
 import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
 import ffprobeInstaller from "@ffprobe-installer/ffprobe";
+import { commandError } from "./report.mjs";
 
 export const DEFAULT_MEDIA_TIMEOUT_MS = 300_000;
 
@@ -14,12 +16,19 @@ export function getFfprobePath() {
 
 export const FFMPEG = getFfmpegPath();
 
-export function run(bin, args, { capture = false, timeoutMs = DEFAULT_MEDIA_TIMEOUT_MS, signal } = {}) {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      return reject(Object.assign(new Error(`${bin} execution aborted`), { code: "MEDIA_ABORTED" }));
-    }
+/** Media timeout, overridable per run via TABRETAKE_MEDIA_TIMEOUT_MS. */
+export function getMediaTimeout(env = process.env) {
+  const raw = String(env.TABRETAKE_MEDIA_TIMEOUT_MS ?? "").trim();
+  if (!raw) return DEFAULT_MEDIA_TIMEOUT_MS;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_MEDIA_TIMEOUT_MS;
+}
 
+const baseName = (bin) => path.basename(String(bin)) || String(bin);
+
+export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() } = {}) {
+  return new Promise((resolve, reject) => {
+    const label = baseName(bin);
     const child = spawn(bin, args, {
       windowsHide: true,
       stdio: ["ignore", capture ? "pipe" : "inherit", "pipe"],
@@ -29,43 +38,40 @@ export function run(bin, args, { capture = false, timeoutMs = DEFAULT_MEDIA_TIME
     let stderr = "";
     let settled = false;
     let killTimer = null;
+    let timeoutTimer = null;
 
     const terminate = () => {
-      if (child.exitCode !== null || child.killed) return;
-      try { child.kill("SIGTERM"); } catch { /* ignore */ }
+      if (child.exitCode !== null) return;
+      try { child.kill("SIGTERM"); } catch { /* already gone */ }
       killTimer = setTimeout(() => {
+        killTimer = null;
         if (child.exitCode === null) {
-          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+          try { child.kill("SIGKILL"); } catch { /* already gone */ }
         }
       }, 2000);
       killTimer.unref?.();
     };
 
+    // Timers are only cleared once the child is reaped, so the SIGKILL
+    // escalation still fires while a timed-out process shuts down.
     const cleanup = () => {
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      if (killTimer) clearTimeout(killTimer);
-      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+      timeoutTimer = null;
     };
 
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      terminate();
-      cleanup();
-      reject(Object.assign(new Error(`${bin} execution aborted`), { code: "MEDIA_ABORTED" }));
-    };
-
-    if (signal) signal.addEventListener("abort", onAbort, { once: true });
-
-    const timeoutTimer = Number.isFinite(timeoutMs) && timeoutMs > 0
+    timeoutTimer = Number.isFinite(timeoutMs) && timeoutMs > 0
       ? setTimeout(() => {
           if (settled) return;
           settled = true;
           terminate();
           cleanup();
-          reject(Object.assign(
-            new Error(`${bin} timed out after ${timeoutMs}ms`),
-            { code: "MEDIA_TIMEOUT" },
+          reject(commandError(
+            "MEDIA_TIMEOUT",
+            `${label} timed out after ${Math.round(timeoutMs / 1000)}s while processing media.`,
+            {
+              hint: "Set TABRETAKE_MEDIA_TIMEOUT_MS (milliseconds) to raise the limit, or shorten the source video.",
+              timeoutMs,
+            },
           ));
         }, timeoutMs)
       : null;
@@ -77,18 +83,18 @@ export function run(bin, args, { capture = false, timeoutMs = DEFAULT_MEDIA_TIME
       if (settled) return;
       settled = true;
       cleanup();
-      reject(error);
+      if (killTimer) clearTimeout(killTimer);
+      reject(commandError("MEDIA_FAILED", `${label} could not be started: ${error.message}`, {
+        hint: "Run tabretake doctor to verify the media binaries, or set TABRETAKE_FFMPEG_PATH / TABRETAKE_FFPROBE_PATH.",
+      }));
     });
     child.on("close", (code) => {
+      cleanup();
+      if (killTimer) clearTimeout(killTimer);
       if (settled) return;
       settled = true;
-      cleanup();
       if (code === 0) return resolve({ stdout, stderr });
-      reject(
-        new Error(
-          `${bin} exited with code ${code}\n${stderr.slice(-4000) || stdout.slice(-4000)}`,
-        ),
-      );
+      reject(new Error(`${label} exited with code ${code}\n${stderr.slice(-4000) || stdout.slice(-4000)}`));
     });
   });
 }

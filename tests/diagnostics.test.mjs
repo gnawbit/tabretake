@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { diagnose } from "../scripts/doctor.mjs";
-import { run as runMedia } from "../scripts/lib/ffmpeg.mjs";
+import { DEFAULT_MEDIA_TIMEOUT_MS, getMediaTimeout, run as runMedia } from "../scripts/lib/ffmpeg.mjs";
 import { findCjkFont, findFont } from "../scripts/lib/fonts.mjs";
 import { supportsNodeVersion, version } from "../scripts/lib/metadata.mjs";
 import { setup } from "../scripts/setup.mjs";
@@ -203,8 +203,20 @@ test("font discovery honors WINDIR on Windows and fc-match fallback on Linux", (
 test("media runner enforces timeouts and doctor supports FFmpeg path overrides", async () => {
   await assert.rejects(
     runMedia(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { capture: true, timeoutMs: 120 }),
-    { code: "MEDIA_TIMEOUT" },
+    (error) => {
+      assert.equal(error.code, "MEDIA_TIMEOUT");
+      assert.match(error.message, /^(?:node|node\.exe) timed out after/);
+      assert.doesNotMatch(error.message, /[\\/]/, "timeout messages must not leak the full binary path");
+      assert.match(error.hint, /TABRETAKE_MEDIA_TIMEOUT_MS/);
+      return true;
+    },
   );
+
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: "900000" }), 900000);
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: " 2500 " }), 2500);
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: "nope" }), DEFAULT_MEDIA_TIMEOUT_MS);
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: "-5" }), DEFAULT_MEDIA_TIMEOUT_MS);
+  assert.equal(getMediaTimeout({}), DEFAULT_MEDIA_TIMEOUT_MS);
 
   const prevFfmpeg = process.env.TABRETAKE_FFMPEG_PATH;
   process.env.TABRETAKE_FFMPEG_PATH = "/custom/ffmpeg";
