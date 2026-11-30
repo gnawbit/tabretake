@@ -119,8 +119,9 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
   authorized login state for 401/403. Dependency checks do not prove page access,
   and an HTTP error page is not a completed demo.
 - Missing runtime or fonts: inspect `doctor --json` and its recovery hints.
-- Captcha, anti-bot block, iframe-only or canvas-only flow: use a user-provided
+- Captcha, anti-bot block, unresolvable cross-origin iframe, or canvas-only flow: use a user-provided
   recording with marks instead of trying to bypass the restriction.
+  For standard nested iframes and double-click edits, use `frame` and `dblclick`.
 
 ## Protected pages and privacy
 

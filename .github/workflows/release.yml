@@ -34,5 +34,11 @@ jobs:
           done
           node --test tests/docs-consistency.test.mjs
 
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run full regression suite
+        run: npm test
+
       - name: Publish package to npm
         run: npm publish --provenance --access public
