@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
+import { executeRecord } from "../scripts/record.mjs";
 
 test("buildCapturedStory coalesces click+type, click+select, and clamps pauses", () => {
   const story = buildCapturedStory({
@@ -16,7 +20,7 @@ test("buildCapturedStory coalesces click+type, click+select, and clamps pauses",
       { action: "type", selector: "#title", value: "Q4", label: "Title", at: 1250 },
       { action: "click", selector: "#plan", isSelect: true, label: "Plan", at: 1700 },
       { action: "select", selector: "#plan", value: "pro", label: "Pro", at: 1900 },
-      { action: "click", role: "button", name: "Create", at: 4500 },
+      { action: "click", role: "button", name: "Create", at: 6500 },
     ],
   });
 
@@ -27,13 +31,29 @@ test("buildCapturedStory coalesces click+type, click+select, and clamps pauses",
   assert.equal(story.steps[0].value, "Q4");
   assert.equal(story.steps[0].pause, 700);
   assert.equal(story.steps[1].value, "pro");
-  assert.equal(story.steps[1].pause, 1800);
+  assert.equal(story.steps[1].pause, 3000);
   assert.equal(story.steps[2].role, "button");
   assert.equal(story.steps[2].name, "Create");
 
   const empty = buildCapturedStory({ url: "https://example.com", rawEvents: [] });
   assert.equal(inspectConfig(empty, { kind: "story" }).ok, true);
   assert.deepEqual(empty.steps, [{ action: "wait", ms: 1500 }]);
+
+  // Double-click coalesces preceding click events on the same target and keeps frame metadata
+  const dbl = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "click", selector: "label.todo", frame: "iframe#app", label: "Buy milk", at: 1000 },
+      { action: "click", selector: "label.todo", frame: "iframe#app", label: "Buy milk", at: 1080 },
+      { action: "dblclick", selector: "label.todo", frame: "iframe#app", label: "Buy milk", at: 1120 },
+      { action: "type", selector: "input.edit", frame: "iframe#app", value: "Buy oat milk", at: 2000 },
+    ],
+  });
+  assert.equal(inspectConfig(dbl, { kind: "story" }).ok, true);
+  assert.deepEqual(dbl.steps.map((s) => s.action), ["dblclick", "type"]);
+  assert.equal(dbl.steps[0].frame, "iframe#app");
+  assert.equal(dbl.steps[0].pause, 1000);
+  assert.equal(dbl.steps[1].frame, "iframe#app");
 
   // Form Enter press should suppress immediate synthetic detail=0 submit click
   const formEnter = buildCapturedStory({
@@ -113,4 +133,193 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
   assert.equal(result.story.steps[1].value, "team");
   assert.equal(result.story.steps[2].selector, "#go");
   assert.equal(result.story.steps[3].selector, "#result");
+});
+
+test("runCaptureSession captures dblclick edits and replays them end-to-end", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-dbl-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const savedValues = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    if (reqUrl.pathname === "/save") {
+      savedValues.push(reqUrl.searchParams.get("v"));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <title>Double click fixture</title>
+      <ul class="todo-list">
+        <li id="item-1">
+          <label id="item-label">Draft note</label>
+          <input id="item-edit" style="display:none" aria-label="Edit item">
+        </li>
+      </ul>
+      <script>
+        const label = document.getElementById("item-label");
+        const edit = document.getElementById("item-edit");
+        label.addEventListener("dblclick", () => {
+          label.style.display = "none";
+          edit.style.display = "inline-block";
+          edit.value = label.textContent;
+          edit.focus();
+        });
+        edit.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            label.textContent = edit.value;
+            edit.style.display = "none";
+            label.style.display = "inline-block";
+            fetch("/save?v=" + encodeURIComponent(edit.value));
+          }
+        });
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const result = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.dblclick("#item-label");
+      await page.fill("#item-edit", "");
+      await page.type("#item-edit", "Final release note");
+      await page.keyboard.press("Enter");
+      await page.locator("#__tabretake_capture_hud").evaluate((host) => {
+        host.shadowRoot.getElementById("save").click();
+      });
+    },
+  });
+
+  assert.equal(inspectConfig(result.story, { kind: "story" }).ok, true);
+  assert.deepEqual(result.story.steps.map((s) => s.action), ["dblclick", "type", "press"]);
+  assert.equal(result.story.steps[0].selector, "#item-label");
+
+  savedValues.length = 0;
+  const storyPath = path.join(dir, "dbl.json");
+  await writeFile(storyPath, JSON.stringify(result.story, null, 2));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.deepEqual(savedValues, ["Final release note"]);
+});
+
+test("runCaptureSession captures nested iframe interactions without duplicating HUD and replays them", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-frame-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const submitted = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (reqUrl.pathname === "/save") {
+      submitted.push(reqUrl.searchParams.get("task"));
+      res.writeHead(204).end();
+      return;
+    }
+    if (reqUrl.pathname === "/inner") {
+      res.end(`<!doctype html>
+        <input id="task-input" placeholder="Embedded task">
+        <button id="add-btn" type="button">Add task</button>
+        <div id="status"></div>
+        <script>
+          document.getElementById("add-btn").addEventListener("click", () => {
+            const val = document.getElementById("task-input").value;
+            document.getElementById("status").textContent = "Saved: " + val;
+            fetch("/save?task=" + encodeURIComponent(val));
+          });
+        </script>`);
+      return;
+    }
+    res.end(`<!doctype html>
+      <title>Iframe Host</title>
+      <iframe id="embed" src="/inner" style="width:640px;height:360px;border:0"></iframe>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  let childHudCount = -1;
+  let hostHudText = "";
+  const result = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const frame = page.frameLocator("#embed");
+      childHudCount = await frame.locator("#__tabretake_capture_hud").count();
+      await frame.locator("#task-input").click();
+      await frame.locator("#task-input").type("Inside frame");
+      await frame.locator("#add-btn").click();
+      await page.waitForTimeout(80);
+      hostHudText = await page.locator("#__tabretake_capture_hud").evaluate((host) => {
+        return host.shadowRoot.getElementById("count").textContent;
+      });
+      await page.locator("#__tabretake_capture_hud").evaluate((host) => {
+        host.shadowRoot.getElementById("save").click();
+      });
+    },
+  });
+
+  assert.equal(childHudCount, 0, "HUD must not mount inside child iframes");
+  assert.match(hostHudText, /2 steps/);
+  assert.equal(inspectConfig(result.story, { kind: "story" }).ok, true);
+  assert.deepEqual(result.story.steps.map((s) => s.action), ["type", "click"]);
+  assert.equal(result.story.steps[0].frame, "#embed");
+  assert.equal(result.story.steps[1].frame, "#embed");
+
+  submitted.length = 0;
+  const storyPath = path.join(dir, "iframe.json");
+  await writeFile(storyPath, JSON.stringify(result.story, null, 2));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.deepEqual(submitted, ["Inside frame"]);
+});
+
+test("capture writes a portable frame selector for cross-origin iframes", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-xorigin-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const clicks = [];
+  const innerServer = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (req.url === "/increment") {
+      clicks.push(1);
+      res.writeHead(204).end();
+      return;
+    }
+    res.end(`<!doctype html>
+      <button id="go" type="button">Embedded action</button>
+      <script>document.getElementById("go").addEventListener("click", () => fetch("/increment"));</script>`);
+  });
+  await new Promise((resolve) => innerServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => innerServer.close(resolve)));
+  const innerUrl = `http://127.0.0.1:${innerServer.address().port}/`;
+
+  const hostServer = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <title>Cross-origin host</title>
+      <iframe src="${innerUrl}inner" style="width:520px;height:220px;border:0"></iframe>`);
+  });
+  await new Promise((resolve) => hostServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => hostServer.close(resolve)));
+
+  const result = await runCaptureSession({
+    url: `http://127.0.0.1:${hostServer.address().port}/`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.frameLocator("iframe").locator("#go").click();
+      await page.waitForTimeout(120);
+      await page.locator("#__tabretake_capture_hud").evaluate((host) => {
+        host.shadowRoot.getElementById("save").click();
+      });
+    },
+  });
+
+  assert.deepEqual(result.story.steps.map((step) => step.action), ["click"]);
+  const frameSelector = result.story.steps[0].frame;
+  assert.equal(frameSelector, 'iframe[src*="/inner"]', "an absolute src is matched by path, not by origin");
+  assert.doesNotMatch(frameSelector, /127\.0\.0\.1|localhost/, "the origin must not leak into the selector");
+
+  const storyPath = path.join(dir, "xorigin.json");
+  await writeFile(storyPath, JSON.stringify(result.story, null, 2));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.equal(clicks.length, 2, "the captured frame selector must replay inside the iframe");
 });

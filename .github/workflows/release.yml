@@ -25,6 +25,23 @@ jobs:
 
       - run: npm ci
 
+      - name: Verify release metadata
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -e
+          version="$(node -p "require('./package.json').version")"
+          echo "package version: $version"
+          if [ "$EVENT_NAME" = "release" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version v$version"
+            exit 1
+          fi
+          grep -qE "^## ${version}( |$)" CHANGELOG.md || {
+            echo "::error::CHANGELOG.md has no ${version} section"
+            exit 1
+          }
+
       - name: Verify syntax and docs consistency
         shell: bash
         run: |
@@ -33,6 +50,12 @@ jobs:
             node --check "$f"
           done
           node --test tests/docs-consistency.test.mjs
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run full regression suite
+        run: npm test
 
       - name: Publish package to npm
         run: npm publish --provenance --access public

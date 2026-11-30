@@ -17,7 +17,7 @@ Usage:
   tabretake render  --config demo.json [--out demo] [--video recording.mp4] [--vertical] [--no-gif] [--preset <name>]
   tabretake run     --config demo.json [--out demo] [--vertical] [--preset <name>]
   tabretake mark    --video recording.mp4 [--out story-video.json] [--preset <name>]
-  tabretake serve   [--port 4173] [--dir examples/site]
+  tabretake serve   [--port 4173] [--dir <path>]
   tabretake demo    [--story readme|onboarding|release] [--out demo] [--preset <name>]
 
 Examples:
@@ -31,7 +31,7 @@ Options:
   --json              Machine-readable results (init, capture, plan, record, preview, render, run, mark, validate, doctor, capabilities).
   --login             Open a visible browser so you can log in once.
   --storage-state     Reuse a saved Playwright storage state (cookies/localStorage).
-  --proxy             Proxy server, e.g. http://127.0.0.1:10808
+  --proxy             Proxy server, e.g. http://127.0.0.1:8080
   --viewport          Viewport, e.g. 1440x810 (default from config)
   --scale             Device pixel scale for crisp zoom: 1 (default) or 2 (HiDPI Retina)
   --headed            Watch the recording happen (default false)

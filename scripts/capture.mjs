@@ -10,11 +10,18 @@ import { runPipeline } from "./run.mjs";
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
+function frameKey(frame) {
+  if (!frame) return "";
+  return Array.isArray(frame) ? frame.join(">>") : String(frame);
+}
+
 function targetKey(event) {
-  if (event.selector) return `sel:${event.selector}`;
-  if (event.role && event.name) return `role:${event.role}:${event.name}`;
-  if (event.name) return `name:${event.name}`;
-  if (event.text) return `text:${event.text}`;
+  const prefix = frameKey(event.frame);
+  const f = prefix ? `frame:${prefix}|` : "";
+  if (event.selector) return `${f}sel:${event.selector}`;
+  if (event.role && event.name) return `${f}role:${event.role}:${event.name}`;
+  if (event.name) return `${f}name:${event.name}`;
+  if (event.text) return `${f}text:${event.text}`;
   return "";
 }
 
@@ -23,12 +30,14 @@ function defaultCaption(event) {
   if (event.action === "type") return label ? `Enter ${label}` : "Enter text";
   if (event.action === "select") return label ? `Choose ${label}` : "Choose option";
   if (event.action === "focus") return label ? `Focus on ${label}` : "Focus on result";
+  if (event.action === "dblclick") return label ? `Double-click ${label}` : "Double-click target";
   if (event.action === "click") return label ? `Open ${label}` : "";
   return "";
 }
 
 function toStep(event, pause) {
   const step = { action: event.action };
+  if (event.frame) step.frame = event.frame;
   if (event.selector) step.selector = event.selector;
   else if (event.role) {
     step.role = event.role;
@@ -48,7 +57,7 @@ function toStep(event, pause) {
   if (pause !== undefined) step.pause = pause;
   const caption = event.caption !== undefined ? event.caption : defaultCaption(event);
   if (caption) step.caption = caption;
-  if (event.action === "click" && !event.selector && !event.role && !event.name && !event.text) {
+  if ((event.action === "click" || event.action === "dblclick") && !event.selector && !event.role && !event.name && !event.text) {
     return null;
   }
   return step;
@@ -70,6 +79,21 @@ function pushCapturedEvent(merged, item) {
     Number.isFinite(prev.at) &&
     item.at - prev.at <= 120
   ) {
+    return merged;
+  }
+
+  if (item.action === "dblclick" && currKey) {
+    let firstAt = item.at;
+    let collapsed = 0;
+    while (collapsed < 2) {
+      const tail = merged.at(-1);
+      if (!tail || tail.action !== "click" || targetKey(tail) !== currKey) break;
+      if (Number.isFinite(item.at) && Number.isFinite(tail.at) && item.at - tail.at > 600) break;
+      firstAt = tail.at ?? firstAt;
+      merged.pop();
+      collapsed += 1;
+    }
+    merged.push({ ...item, at: firstAt });
     return merged;
   }
 
@@ -119,7 +143,7 @@ export function buildCapturedStory({
         pause = curr.pause;
       } else if (next && Number.isFinite(curr.at) && Number.isFinite(next.at)) {
         const rounded = Math.round((next.at - curr.at) / 100) * 100;
-        pause = clamp(rounded, 350, 1800);
+        pause = clamp(rounded, 350, 3000);
       } else {
         pause = curr.action === "focus" ? 1200 : i === merged.length - 1 ? 900 : 600;
       }
@@ -270,6 +294,7 @@ function installCaptureScript(context) {
     }
 
     const mountHud = () => {
+      if (window !== window.top) return;
       if (!document.documentElement || document.getElementById(HUD_ID)) return;
       const host = document.createElement("div");
       host.id = HUD_ID;
@@ -327,6 +352,15 @@ function installCaptureScript(context) {
       syncHud();
       report({ kind: "ping" });
     };
+
+    if (window === window.top) {
+      window.__tabretakeSyncHud = ({ count, lastSummary: summary, note } = {}) => {
+        if (typeof count === "number") stepCount = count;
+        if (typeof summary === "string") lastSummary = summary;
+        if (typeof note === "string") statusNote = note;
+        syncHud();
+      };
+    }
 
     if (document.documentElement) mountHud();
     window.addEventListener("DOMContentLoaded", mountHud, true);
@@ -441,7 +475,102 @@ function installCaptureScript(context) {
         at: Date.now(),
       });
     }, true);
+
+    document.addEventListener("dblclick", (event) => {
+      if (isHudEvent(event) || focusMode) return;
+      const rawTarget = event.target;
+      if (!rawTarget || rawTarget.nodeType !== 1) return;
+      const { target, locator } = buildLocator(rawTarget);
+      if (!locator.selector && !locator.name && !locator.text) return;
+      const tag = target.tagName.toLowerCase();
+      const inputType = (target.getAttribute?.("type") || "").toLowerCase();
+      if (tag === "input" && inputType === "password") return;
+      stepCount += 1;
+      syncHud();
+      report({
+        kind: "step",
+        action: "dblclick",
+        ...locator,
+        label: controlLabel(target).slice(0, 40),
+        at: Date.now(),
+      });
+    }, true);
   });
+}
+
+async function resolveFrameChain(frame, mainFrame) {
+  if (!frame || frame === mainFrame) return { frame: undefined, unresolved: false };
+  const chain = [];
+  let current = frame;
+  while (current && current !== mainFrame) {
+    let selector = "";
+    try {
+      const handle = await current.frameElement();
+      if (handle) {
+        selector = await handle.evaluate((el) => {
+          const escAttr = (v) => String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+          const tag = el.tagName.toLowerCase();
+          for (const attr of ["data-testid", "data-test", "data-cy", "id", "name", "title"]) {
+            const val = el.getAttribute(attr);
+            if (!val) continue;
+            const sel = attr === "id" ? `#${CSS.escape(val)}` : `${tag}[${attr}="${escAttr(val)}"]`;
+            if (document.querySelectorAll(sel).length === 1) return sel;
+          }
+          const src = el.getAttribute("src");
+          if (src) {
+            // Absolute src values carry the current host/port, so match the path
+            // instead: `iframe[src*="/embed"]` still works on another origin.
+            let sel = `${tag}[src="${escAttr(src)}"]`;
+            if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(src)) {
+              sel = "";
+              try {
+                const url = new URL(src, document.baseURI);
+                const tail = `${url.pathname}${url.search}${url.hash}`;
+                if (tail.length > 1) {
+                  const exact = `${tag}[src="${escAttr(tail)}"]`;
+                  sel = document.querySelectorAll(exact).length === 1
+                    ? exact
+                    : `${tag}[src*="${escAttr(tail)}"]`;
+                }
+              } catch {
+                sel = "";
+              }
+            }
+            if (sel && document.querySelectorAll(sel).length === 1) return sel;
+          }
+          const all = [...document.querySelectorAll(tag)];
+          if (all.length === 1) return tag;
+          const parts = [];
+          let node = el;
+          while (node && node.nodeType === 1 && parts.length < 5) {
+            let part = node.tagName.toLowerCase();
+            if (node.id && document.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
+              parts.unshift(`#${CSS.escape(node.id)}`);
+              break;
+            }
+            const parent = node.parentElement;
+            if (parent) {
+              const siblings = [...parent.children].filter((c) => c.tagName === node.tagName);
+              if (siblings.length > 1) part += `:nth-of-type(${siblings.indexOf(node) + 1})`;
+            }
+            parts.unshift(part);
+            node = parent;
+          }
+          const pathSel = parts.join(" > ");
+          if (pathSel && document.querySelectorAll(pathSel).length === 1) return pathSel;
+          const idx = all.indexOf(el);
+          return idx >= 0 ? `${tag} >> nth=${idx}` : "";
+        });
+        await handle.dispose().catch(() => {});
+      }
+    } catch {
+      selector = "";
+    }
+    if (!selector) return { frame: undefined, unresolved: true };
+    chain.unshift(selector);
+    current = current.parentFrame();
+  }
+  return { frame: chain.length === 1 ? chain[0] : chain, unresolved: false };
 }
 
 export async function runCaptureSession({
@@ -473,10 +602,27 @@ export async function runCaptureSession({
       resolveDone();
     };
 
-    await context.exposeBinding("__tabretakeCaptureReport", (_source, payload) => {
+    let page;
+    let frameWarned = false;
+
+    await context.exposeBinding("__tabretakeCaptureReport", async (source, payload) => {
       if (!payload || typeof payload !== "object") return { count: rawEvents.length };
+      let note;
       if (payload.kind === "step") {
-        pushCapturedEvent(rawEvents, payload);
+        let entry = payload;
+        if (source?.frame && page && source.frame !== page.mainFrame()) {
+          const resolved = await resolveFrameChain(source.frame, page.mainFrame());
+          if (resolved.unresolved) {
+            note = "Could not resolve iframe selector; replay may not target this nested frame.";
+            if (!frameWarned) {
+              frameWarned = true;
+              reporter?.warn?.("Warning: could not resolve selector for an iframe interaction; replay may require manual frame selector.");
+            }
+          } else if (resolved.frame) {
+            entry = { ...payload, frame: resolved.frame };
+          }
+        }
+        pushCapturedEvent(rawEvents, entry);
       } else if (payload.kind === "undo") {
         rawEvents.pop();
       } else if (payload.kind === "password-skipped") {
@@ -484,6 +630,7 @@ export async function runCaptureSession({
           passwordSkipped = true;
           reporter?.log("Warning: password inputs are never written to story files; use --login / --storage-state.");
         }
+        note = "Password input ignored; use --login or --storage-state for authenticated demos.";
       } else if (payload.kind === "finish") {
         finish(false);
       } else if (payload.kind === "discard") {
@@ -491,11 +638,15 @@ export async function runCaptureSession({
       }
       const last = rawEvents.at(-1);
       const lastSummary = last ? `${last.action}` : "";
-      return { count: rawEvents.length, lastSummary };
+      const hudState = { count: rawEvents.length, lastSummary, ...(note ? { note } : {}) };
+      if (source?.frame && page && source.frame !== page.mainFrame()) {
+        await page.evaluate((state) => window.__tabretakeSyncHud?.(state), hudState).catch(() => {});
+      }
+      return hudState;
     });
 
     await installCaptureScript(context);
-    const page = await context.newPage();
+    page = await context.newPage();
 
     const checkPages = () => {
       if (context.pages().length === 0) finish(false);

@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.5.3"
+  version: "0.5.4"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.9+, local Chrome/Edge or Chromium via tabretake setup, Windows/macOS/Linux. Target app access is required. Rendering is local.
 ---
@@ -28,7 +28,7 @@ For legacy release notes (v0.4.0 and earlier / `demo-reel`), see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global @gnawbit/tabretake@0.5.3`.
+If missing, install with `npm install --global @gnawbit/tabretake@0.5.4`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup [--proxy <url>] [--json]` (if download times out in restricted networks,
@@ -119,8 +119,9 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
   authorized login state for 401/403. Dependency checks do not prove page access,
   and an HTTP error page is not a completed demo.
 - Missing runtime or fonts: inspect `doctor --json` and its recovery hints.
-- Captcha, anti-bot block, iframe-only or canvas-only flow: use a user-provided
+- Captcha, anti-bot block, unresolvable cross-origin iframe, or canvas-only flow: use a user-provided
   recording with marks instead of trying to bypass the restriction.
+  For standard nested iframes and double-click edits, use `frame` and `dblclick`.
 
 ## Protected pages and privacy
 

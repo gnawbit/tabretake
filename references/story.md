@@ -32,7 +32,7 @@ An editable story:
 |---|---|
 | `wait` | `ms` |
 | `goto` | `url`, `pause` |
-| `click`, `hover` | locator, `pause`, `caption`, `zoom` |
+| `click`, `dblclick`, `hover` | locator, `pause`, `caption`, `zoom` |
 | `focus` | locator, `pause`, `caption`, `zoom`; measure the target after scrolling into view |
 | `type` | locator, `value`, `pause`, `caption`, `zoom` |
 | `select` | locator, `value` or `text`, `pause`, `caption`, `zoom` |
@@ -42,15 +42,14 @@ An editable story:
 | `waitFor` | `selector`, `text` or `url`; optional `timeout`, `pause` |
 | `screenshot` | `file`, relative to the output directory |
 
-Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`.
+Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`, plus optional `frame` (iframe selector or nested selector array).
 An explicit selector is tried first. A supplied `role` restricts name matching
 to that role, exact before partial. Without a role, try exact button/link
 candidates, partial button/link candidates, then plain text (exact before
 partial). This keeps noninteractive headings behind controls. Each candidate
 selects its first visible match; hidden exact matches do not block a visible
 partial match. Use a scoped selector when labels repeat or overlap.
-Story steps do not have a dedicated iframe locator. `type` clears the field
-before typing.
+`type` clears the field before typing.
 
 `click` waits for an enabled, unobstructed target; its optional `timeout` is in
 milliseconds (default 20,000). Persistent blocking returns `STEP_TIMEOUT`.

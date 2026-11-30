@@ -19,7 +19,6 @@ export async function demo(argv) {
 
   const server = await startServer({
     port: Number(values.port),
-    dir: "examples/site",
   });
 
   try {

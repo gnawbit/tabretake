@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, errors } from "playwright";
-import { FFMPEG } from "./ffmpeg.mjs";
+import { getFfmpegPath } from "./ffmpeg.mjs";
 import { navigate } from "./navigation.mjs";
 import { commandError } from "./report.mjs";
 import { VALID_BROWSERS, findSystemBrowser } from "./system-browser.mjs";
@@ -139,7 +139,7 @@ export async function newContext(browser, options) {
 export async function openRecordedPage(
   browser,
   contextOptions,
-  { ffmpegPath = FFMPEG, makeContext = (opts) => newContext(browser, opts) } = {},
+  { ffmpegPath = getFfmpegPath(), makeContext = (opts) => newContext(browser, opts) } = {},
 ) {
   let context = await makeContext(contextOptions);
   try {
@@ -178,6 +178,12 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
     if (window.__tabretakeCursorInstalled) return;
     window.__tabretakeCursorInstalled = true;
 
+    // Every frame draws its own cursor: once the pointer is over an iframe the
+    // top document stops receiving mousemove/mousedown, so a single top-level
+    // cursor would freeze at the frame border. Each frame hides its ancestors
+    // (via postMessage, which also works cross-origin) and shows its own.
+    const isTopFrame = window === window.top;
+
     const CSS = `
       #__tabretake_cursor {
         position: fixed; left: 0; top: 0; width: 22px; height: 22px;
@@ -207,14 +213,42 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       cursor.style.transform = `translate(${x - 2}px, ${y - 2}px)`;
     };
 
+    // The top-level cursor starts centred so a page with no interaction still
+    // shows a pointer; frame cursors stay hidden until the pointer arrives.
+    let visible = isTopFrame;
+    const setVisible = (next) => {
+      if (visible === next) return;
+      visible = next;
+      cursor.style.opacity = next ? "1" : "0";
+    };
+    cursor.style.opacity = visible ? "1" : "0";
+
     const mount = () => {
       if (!document.documentElement || document.getElementById("__tabretake_cursor")) return;
       document.documentElement.appendChild(style);
       document.documentElement.appendChild(cursor);
-      move(window.innerWidth / 2, window.innerHeight / 2);
+      move(
+        isTopFrame ? window.innerWidth / 2 : 0,
+        isTopFrame ? window.innerHeight / 2 : 0,
+      );
     };
     if (document.documentElement) mount();
     window.addEventListener("DOMContentLoaded", mount, { once: true });
+
+    const hideAncestors = () => {
+      if (isTopFrame) return;
+      try {
+        window.parent.postMessage({ __tabretakeCursorInsideFrame: true }, "*");
+      } catch {
+        // Sandboxed frames may reject postMessage; the own cursor still works.
+      }
+    };
+
+    window.addEventListener("message", (event) => {
+      if (!event.data || event.data.__tabretakeCursorInsideFrame !== true) return;
+      setVisible(false);
+      hideAncestors();
+    }, true);
 
     const ripple = (x, y) => {
       const root = document.body || document.documentElement;
@@ -234,31 +268,47 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       setTimeout(() => r.remove(), 560);
     };
 
-    window.addEventListener("mousemove", (e) => move(e.clientX, e.clientY), true);
+    window.addEventListener("mousemove", (e) => {
+      if (!visible) hideAncestors();
+      setVisible(true);
+      move(e.clientX, e.clientY);
+    }, true);
     window.addEventListener("mousedown", (e) => ripple(e.clientX, e.clientY), true);
+    // relatedTarget is null when the pointer leaves this document entirely,
+    // i.e. it moved into an ancestor or sibling frame.
+    window.addEventListener("mouseout", (e) => {
+      if (!e.relatedTarget) setVisible(false);
+    }, true);
   }, { rippleBg, rippleBorder });
 }
 
+export function resolveScope(page, frame) {
+  if (!frame) return page;
+  const frames = Array.isArray(frame) ? frame : [frame];
+  return frames.reduce((scope, selector) => scope.frameLocator(selector), page);
+}
+
 export async function resolveLocator(page, step) {
+  const scope = resolveScope(page, step.frame);
   const candidates = [];
 
-  if (step.selector) candidates.push(page.locator(step.selector));
+  if (step.selector) candidates.push(scope.locator(step.selector));
 
   if (step.role) {
     for (const exact of [true, false]) {
-      candidates.push(page.getByRole(step.role, { name: step.name || step.text, exact }));
+      candidates.push(scope.getByRole(step.role, { name: step.name || step.text, exact }));
     }
   } else {
     const names = [...new Set([step.name, step.text].filter(Boolean))];
     // Prefer exact controls, then partial controls, before plain-text fallback.
     for (const exact of [true, false]) {
       for (const name of names) {
-        candidates.push(page.getByRole("button", { name, exact }));
-        candidates.push(page.getByRole("link", { name, exact }));
+        candidates.push(scope.getByRole("button", { name, exact }));
+        candidates.push(scope.getByRole("link", { name, exact }));
       }
     }
     for (const exact of [true, false]) {
-      for (const name of names) candidates.push(page.getByText(name, { exact }));
+      for (const name of names) candidates.push(scope.getByText(name, { exact }));
     }
   }
 
@@ -286,8 +336,10 @@ function createDeadline(timeout, kind) {
   };
 }
 
-export async function moveAndClick(page, locator, pause = 700, timeout = 20000) {
-  const remaining = createDeadline(timeout, "click");
+export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1 } = {}) {
+  const isDouble = clickCount === 2;
+  const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
+  const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, ...opts }) : locator.click({ delay: 70, ...opts }));
 
   // Wait before measuring: loading overlays or disabled controls may also move.
   await locator.click({ trial: true, timeout: remaining() });
@@ -301,12 +353,12 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000) 
   await page.waitForTimeout(120);
   // Recheck actionability at the actual click; never click an overlay by position.
   try {
-    await locator.click({ delay: 70, timeout: Math.min(remaining(), 1500) });
+    await performClick({ timeout: Math.min(remaining(), 1500) });
   } catch (error) {
     const unstableOnly = error?.name === "TimeoutError" && /element is not stable/i.test(String(error.message || ""));
     if (!unstableOnly) {
       if (error?.name === "TimeoutError" && remaining() > 0) {
-        await locator.click({ delay: 70, timeout: remaining() });
+        await performClick({ timeout: remaining() });
       } else {
         throw error;
       }
@@ -317,16 +369,21 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000) 
         if (!el.isConnected || el.matches(":disabled") || el.getAttribute("aria-disabled") === "true") return false;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) return false;
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const doc = el.ownerDocument || document;
+        const top = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return Boolean(top && (el === top || el.contains(top) || top.contains(el)));
       }).catch(() => false);
       if (!safe) throw error;
-      await locator.click({ force: true, delay: 70, timeout: remaining() });
+      await performClick({ force: true, timeout: remaining() });
     }
   }
   await page.waitForTimeout(pause);
 
   return { x, y };
+}
+
+export function moveAndDblClick(page, locator, pause = 700, timeout = 20000) {
+  return moveAndClick(page, locator, pause, timeout, { clickCount: 2 });
 }
 
 export async function clickAndType(page, locator, text, pause = 500, timeout = 20000) {

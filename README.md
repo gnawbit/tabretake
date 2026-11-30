@@ -51,7 +51,7 @@ Already have a screen recording? Supply timestamp marks to
 ### 🚀 Quick Taste (Zero-Wait with Local Chrome/Edge)
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.3
+npm install --global @gnawbit/tabretake@0.5.4
 tabretake demo --preset daylight
 ```
 
@@ -106,7 +106,7 @@ edit and run again after a release.
 Install the CLI from npm.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.3
+npm install --global @gnawbit/tabretake@0.5.4
 tabretake demo
 ```
 
@@ -144,7 +144,7 @@ replace `node bin/tabretake.mjs` with `tabretake`.
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.3" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.4" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -155,7 +155,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.3"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.4"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -269,12 +269,12 @@ Preview checks browser actions. Use a rendered clip to check zooms and captions.
 }
 ```
 
-Actions: `wait`, `goto`, `click`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`,
+Actions: `wait`, `goto`, `click`, `dblclick`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`,
 `waitFor`, `screenshot`.
 
-`click` waits for an enabled, unobstructed target up to `timeout` (milliseconds, default 20,000; blocked clicks return `STEP_TIMEOUT`).
+`click` and `dblclick` wait for an enabled, unobstructed target up to `timeout` (milliseconds, default 20,000; blocked clicks return `STEP_TIMEOUT`).
 
-Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`.
+Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`, plus optional `frame` (an iframe selector or nested selector array).
 An explicit `selector` is tried first. Label matching tries exact buttons/links,
 then partial buttons/links, then plain text (exact before partial). An explicit
 `role` restricts matching to that role, with exact names first. Each candidate
@@ -330,10 +330,7 @@ TabRetake mark. Chinese text automatically uses a CJK font.
 Both 16:9 landscape and 9:16 portrait outputs fit the source video's aspect ratio
 and reserve dedicated space below the content for captions. For a mobile flow,
 inspect with `plan --viewport 390x844`, then record at the same viewport.
-Use `--vertical --zoom 1 --vertical-zoom 1.8` to keep landscape overview while
-enlarging portrait focus targets (`vertical.zoom` saves it in config; the CLI flag
-takes precedence). Steps with `zoom: false` keep the full view. Review the result
-for cropped context.
+For a compact desktop form, try `--viewport 1080x720` or `--vertical --zoom 1 --vertical-zoom 1.35`–`1.8` to keep landscape overview while enlarging portrait focus targets (`vertical.zoom` saves it in config; the CLI flag takes precedence). Steps with `zoom: false` keep the full view. Review the result for cropped context.
 
 ## Commands
 
@@ -352,7 +349,7 @@ for cropped context.
 | `tabretake render --config demo/record.json [--preset <name>]` | Render MP4 + GIF |
 | `tabretake run --config demo.json [--vertical] [--scale 2]` | Validate, record, and render in one command |
 | `tabretake mark --video recording.mp4 [--out story-video.json]` | Open local visual studio to click-mark timestamps & zoom points |
-| `tabretake serve` | Serve the bundled demo app |
+| `tabretake serve [--dir <path>] [--port <n>]` | Serve a local directory (relative to cwd) or the bundled demo app |
 | `tabretake demo [--preset <name>]` | Record + render the bundled demo |
 
 ### 🏷️ Project Badge
@@ -369,7 +366,7 @@ stable `id`, `required`, `status` and recovery `hint` fields on failure. Exit co
 `1` means a required check failed; missing caption fonts are warnings (exit `0`
 if required checks pass). Browser presence is checked without launching a window.
 
-`doctor` checks the whole toolkit. Rendering an existing recording or saved
+`doctor` checks the whole toolkit (set `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` to override the bundled media binaries, and `TABRETAKE_MEDIA_TIMEOUT_MS` to change the 300-second per-process media timeout). Rendering an existing recording or saved
 timeline does not need a browser: if `chromium` is the only failed required
 check, skip browser setup and continue with `validate` and `render`; fix other
 required errors first. Browser planning and recording require Chromium or local Chrome/Edge.
@@ -389,7 +386,7 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 --preset daylight       # midnight (default), daylight, paper, slate
 --login                 # open a visible browser, log in once
 --storage-state auth.json
---proxy http://127.0.0.1:10808
+--proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1 (default) or 2 (HiDPI Retina recording for crisp zooms)
 --headed                # watch the recording happen

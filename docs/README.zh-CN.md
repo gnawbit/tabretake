@@ -50,7 +50,7 @@
 ### 🚀 零等待极速体验（自动适配本机 Chrome/Edge）
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.3
+npm install --global @gnawbit/tabretake@0.5.4
 tabretake demo --preset daylight
 ```
 
@@ -104,7 +104,7 @@ tabretake demo --preset daylight
 从 npm 安装 CLI。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.3
+npm install --global @gnawbit/tabretake@0.5.4
 tabretake demo
 ```
 
@@ -141,7 +141,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.3" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.4" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -151,7 +151,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.3" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.3"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.4"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -260,11 +260,11 @@ demo/
 }
 ```
 
-动作：`wait`、`goto`、`click`、`type`、`select`、`hover`、`focus`、`drag`、`scroll`、`press`、`waitFor`、`screenshot`。
+动作：`wait`、`goto`、`click`、`dblclick`、`type`、`select`、`hover`、`focus`、`drag`、`scroll`、`press`、`waitFor`、`screenshot`。
 
-`click` 会等待目标启用且不被遮挡（步骤 `timeout` 使用毫秒，默认 20,000；持续阻挡会返回 `STEP_TIMEOUT`）。
+`click` 与 `dblclick` 会等待目标启用且不被遮挡（步骤 `timeout` 使用毫秒，默认 20,000；持续阻挡会返回 `STEP_TIMEOUT`）。
 
-定位字段为 `selector`、`role` + `name`（或 `text`）、`name` 或 `text`。
+定位字段为 `selector`、`role` + `name`（或 `text`）、`name` 或 `text`，并支持可选 `frame`（iframe 选择器或嵌套选择器数组）。
 显式 `selector` 优先。匹配顺序为：精确按钮/链接 $\to$ 部分匹配按钮/链接 $\to$ 普通文字（先精确后部分）。
 指定 `role` 时只在该角色中匹配，名称同样先精确后部分；每个候选取首个可见元素。标签重复或重叠时，建议使用限定范围的 CSS 选择器。
 
@@ -314,8 +314,7 @@ demo/
 
 横屏（16:9）与竖屏（9:16）均会按源视频比例自适应留白，并在画面下方留出专用字幕区。
 移动端流程可先用 `plan --viewport 390x844` 检查布局，再用相同 viewport 录制。
-使用 `--vertical --zoom 1 --vertical-zoom 1.8` 可保持横屏全景，单独放大竖屏焦点；
-故事中的 `vertical.zoom` 可保存竖屏倍率，命令行参数优先；`zoom: false` 的步骤仍显示全景。放大后需检查是否裁掉必要上下文。
+对于紧凑表单桌面页，可尝试 `--viewport 1080x720` 或 `--vertical --zoom 1 --vertical-zoom 1.35`–`1.8` 以保持横屏全景、单独放大竖屏焦点；故事中的 `vertical.zoom` 可保存竖屏倍率，命令行参数优先；`zoom: false` 的步骤仍显示全景。放大后需检查是否裁掉顶部标题或上下文。
 
 首次在自己的项目试用后，可[反馈首次演示结果](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)，
 失败同样有用。[试用与记录说明](adoption.md)区分首次成功、重复使用和外部采用。
@@ -337,7 +336,7 @@ demo/
 | `tabretake render --config demo/record.json [--preset <name>]` | 渲染 MP4 + GIF |
 | `tabretake run --config demo.json [--vertical] [--scale 2]` | 一条命令完成校验、录制与渲染出片 |
 | `tabretake mark --video recording.mp4 [--out story-video.json]` | 打开本地可视化打点器，点击视频画面自动生成 `marks` |
-| `tabretake serve` | 启动内置 demo 站点 |
+| `tabretake serve [--dir <path>] [--port <n>]` | 启动本地目录静态服务（相对当前工作目录）或内置 demo 站点 |
 | `tabretake demo [--preset <name>]` | 录制 + 渲染内置 demo |
 
 ### 🏷️ 徽标接入 (Project Badge)
@@ -353,7 +352,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 `status`，失败时提供修复提示 `hint`。必需检查失败返回退出码 `1`；缺少字体仅警告，
 必需项通过时退出码仍为 `0`。浏览器仅检查是否存在，不实际启动。
 
-`doctor` 检查整个工具链。渲染现有录屏或已保存的时间线不需要浏览器；
+`doctor` 检查整个工具链（可通过环境变量 `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` 覆盖内置媒体二进制路径，`TABRETAKE_MEDIA_TIMEOUT_MS` 调整默认 300 秒的单个媒体进程超时）。渲染现有录屏或已保存的时间线不需要浏览器；
 若唯一失败的必需项是 `chromium`，可跳过浏览器安装，继续 `validate` 和
 `render`，其他必需项错误仍需先修复。网页规划和录制使用固定 Chromium 或本机 Chrome/Edge。
 
@@ -371,7 +370,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 --preset daylight       # 主题预设：midnight（默认）、daylight、paper、slate
 --login                 # 打开有头浏览器，手动登录一次
 --storage-state auth.json
---proxy http://127.0.0.1:10808
+--proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1（默认）或 2（2x Retina 高清录制，放大不发虚）
 --headed                # 看着它录

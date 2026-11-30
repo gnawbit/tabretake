@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.4 — 2026-11-30
+
+- Add the `dblclick` action and the `frame` locator (an iframe selector or a nested selector array) to stories, `capture`, `preview`, `record`, and `run`, so double-click edits and embedded iframe flows replay locally. `capture` keeps its HUD in the top frame, coalesces the two synthetic clicks into one `dblclick` step, and warns when an iframe selector cannot be resolved. Captured iframe selectors match on the frame path (`iframe[src*="/embed"]`) instead of a full origin, so they survive a change of host or port.
+- Draw the fake cursor and click ripple inside each frame, hiding ancestor cursors, so pointer movement and clicks stay visible while the pointer is over an iframe (same-origin or cross-origin).
+- Resolve `serve --dir` relative to the current working directory, validate that it is an existing directory, and keep path traversal outside the served root at `403`. Omitting `--dir` still serves the bundled demo site. Invalid paths and busy ports now fail with `SERVE_DIR_NOT_FOUND` / `SERVE_PORT_IN_USE` and a `Hint:` line instead of a raw stack trace.
+- Append an Enter `press` in `init --auto` when a text input has no submit control, and describe generated steps as candidates to preview and adjust.
+- Raise the captured pause clamp to 3 seconds, add a default 300-second timeout and graceful termination for media processes, and honor `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` in `doctor` and rendering. Media timeouts report `MEDIA_TIMEOUT` with a `Hint:` and can be raised per run with `TABRETAKE_MEDIA_TIMEOUT_MS`; a timed-out process is still escalated to `SIGKILL` if `SIGTERM` is ignored.
+- Add a Release workflow that verifies syntax, version/docs consistency and the full suite before publishing to npm with OIDC provenance, and drop maintainer-only metrics docs and traffic snapshots from the repository.
+
 ## 0.5.3 — 2026-11-28
 
 - Fall back to `findSystemBrowser` `executablePath` in `launchBrowser` when Playwright's fixed channel paths miss (including `PATH`-only Chrome/Chromium/Edge installs), keeping `doctor` and browser launches aligned.

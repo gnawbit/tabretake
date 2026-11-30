@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -9,6 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { diagnose } from "../scripts/doctor.mjs";
+import { DEFAULT_MEDIA_TIMEOUT_MS, getMediaTimeout, run as runMedia } from "../scripts/lib/ffmpeg.mjs";
 import { findCjkFont, findFont } from "../scripts/lib/fonts.mjs";
 import { supportsNodeVersion, version } from "../scripts/lib/metadata.mjs";
 import { setup } from "../scripts/setup.mjs";
@@ -138,12 +139,12 @@ test("setup forwards proxy and --with-deps and classifies network/permission fai
     child.stderr.end();
     child.emit("close", 0, null);
   });
-  await setup(["--with-deps", "--proxy", "http://127.0.0.1:10808"], {
+  await setup(["--with-deps", "--proxy", "http://127.0.0.1:8080"], {
     spawn: ok.spawn, env: {}, stdout: sink, stderr: sink,
   });
   assert.deepEqual(ok.calls[0].args.slice(1), ["install", "chromium", "--with-deps"]);
-  assert.equal(ok.calls[0].opts.env.HTTPS_PROXY, "http://127.0.0.1:10808");
-  assert.equal(ok.calls[0].opts.env.http_proxy, "http://127.0.0.1:10808");
+  assert.equal(ok.calls[0].opts.env.HTTPS_PROXY, "http://127.0.0.1:8080");
+  assert.equal(ok.calls[0].opts.env.http_proxy, "http://127.0.0.1:8080");
   await assert.rejects(
     setup(["--proxy", "   "], { spawn: ok.spawn, env: {}, stdout: sink, stderr: sink }),
     { code: "INVALID_CONFIG" },
@@ -197,4 +198,80 @@ test("font discovery honors WINDIR on Windows and fc-match fallback on Linux", (
     fcMatch: (pattern) => (pattern.includes("zh-cn") ? "/custom/fonts/NotoSansCJK.ttc" : null),
   });
   assert.equal(linuxCjk, "/custom/fonts/NotoSansCJK.ttc");
+});
+
+test("media runner enforces timeouts and doctor supports FFmpeg path overrides", async () => {
+  await assert.rejects(
+    runMedia(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { capture: true, timeoutMs: 120 }),
+    (error) => {
+      assert.equal(error.code, "MEDIA_TIMEOUT");
+      assert.match(error.message, /^(?:node|node\.exe) timed out after/);
+      assert.doesNotMatch(error.message, /[\\/]/, "timeout messages must not leak the full binary path");
+      assert.match(error.hint, /TABRETAKE_MEDIA_TIMEOUT_MS/);
+      return true;
+    },
+  );
+
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: "900000" }), 900000);
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: " 2500 " }), 2500);
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: "nope" }), DEFAULT_MEDIA_TIMEOUT_MS);
+  assert.equal(getMediaTimeout({ TABRETAKE_MEDIA_TIMEOUT_MS: "-5" }), DEFAULT_MEDIA_TIMEOUT_MS);
+  assert.equal(getMediaTimeout({}), DEFAULT_MEDIA_TIMEOUT_MS);
+
+  const prevFfmpeg = process.env.TABRETAKE_FFMPEG_PATH;
+  process.env.TABRETAKE_FFMPEG_PATH = "/custom/ffmpeg";
+  try {
+    const report = await diagnose({
+      exists: (file) => file === "/custom/ffmpeg" || !String(file).includes("ffmpeg"),
+      load: async (name) => {
+        if (name === "playwright") return { chromium: { executablePath: () => "/ok/chromium" } };
+        if (name === "@ffprobe-installer/ffprobe") return { default: { path: "/ok/ffprobe" } };
+        return import(name);
+      },
+      run: async (file) => ({ stdout: file === "/custom/ffmpeg" ? "ffmpeg version 7.1-custom" : "ffprobe version 7.1", stderr: "" }),
+      fonts: { latin: () => "Arial", cjk: () => "SimHei" },
+    });
+    const ffmpegCheck = report.checks.find((c) => c.id === "ffmpeg");
+    assert.equal(ffmpegCheck.status, "ok");
+    assert.match(ffmpegCheck.detail, /7\.1-custom \(override\)/);
+  } finally {
+    if (prevFfmpeg === undefined) delete process.env.TABRETAKE_FFMPEG_PATH;
+    else process.env.TABRETAKE_FFMPEG_PATH = prevFfmpeg;
+  }
+});
+
+test("a timed-out media process is escalated to SIGKILL when SIGTERM is ignored", {
+  skip: process.platform === "win32" ? "Windows has no SIGTERM semantics; kill() already terminates" : false,
+}, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-sigkill-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pidFile = path.join(dir, "pid.txt");
+  const script = [
+    `process.on("SIGTERM", () => {});`,
+    `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+    "setInterval(() => {}, 1000);",
+  ].join(" ");
+
+  await assert.rejects(
+    runMedia(process.execPath, ["-e", script], { capture: true, timeoutMs: 800 }),
+    { code: "MEDIA_TIMEOUT" },
+  );
+
+  const pid = Number((await readFile(pidFile, "utf8")).trim());
+  assert.ok(pid > 0);
+  const deadline = Date.now() + 4500;
+  let alive = true;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error?.code === "ESRCH") {
+        alive = false;
+        break;
+      }
+      throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(alive, false, "the child must be killed after the SIGTERM grace period");
 });

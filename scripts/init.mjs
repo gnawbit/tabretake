@@ -106,7 +106,20 @@ function buildAutoSteps(elements) {
     return [{ action: "wait", ms: 1500 }];
   }
 
-  for (const [idx, { el }] of chosen.sort((a, b) => a.index - b.index).entries()) {
+  const hasSubmitControl = chosen.some(({ el }) => {
+    const elType = String(el.type || "").toLowerCase();
+    return el.tag === "button" || el.role === "button" ||
+      (el.tag === "input" && BUTTON_INPUT_TYPES.has(elType)) ||
+      (el.tag === "a" && Boolean(el._hints?.isPrimary));
+  });
+
+  const sortedChosen = [...chosen].sort((a, b) => a.index - b.index);
+  let lastTypedIndex = -1;
+  sortedChosen.forEach(({ el }, idx) => {
+    if (isTextInput(el) && el.tag !== "textarea") lastTypedIndex = idx;
+  });
+
+  for (const [idx, { el }] of sortedChosen.entries()) {
     if (isTextInput(el)) {
       const caption = el.label || el.placeholder || (el.name ? `Enter ${el.name}` : "Input demo text");
       steps.push({
@@ -116,6 +129,14 @@ function buildAutoSteps(elements) {
         pause: 400,
         caption: `Input: ${caption}`,
       });
+      if (!hasSubmitControl && idx === lastTypedIndex) {
+        steps.push({
+          action: "press",
+          key: "Enter",
+          pause: 600,
+          caption: "Submit entry",
+        });
+      }
     } else if (isSelect(el)) {
       const opt = el.options.find((o) => !o.disabled && o.value !== "") || el.options.find((o) => !o.disabled);
       const caption = el.label || opt?.label || "Choose option";
@@ -153,7 +174,7 @@ export async function init(argv) {
     try {
       const { elements } = await extractPlan(url.href, { browser: values.browser, includeHints: true });
       steps = buildAutoSteps(elements);
-      reporter.log(`Generated ${steps.length} step(s) from discovered interactive controls.`);
+      reporter.log(`Generated ${steps.length} candidate step(s) from discovered controls; preview and adjust them for your flow.`);
     } catch (err) {
       reporter.warn(`Could not scan page for --auto (${err.message}); falling back to starter.${err.hint ? ` ${err.hint}` : ""}`);
     }

@@ -1,12 +1,36 @@
 import { spawn } from "node:child_process";
+import path from "node:path";
 import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
 import ffprobeInstaller from "@ffprobe-installer/ffprobe";
+import { commandError } from "./report.mjs";
 
-export const FFMPEG = ffmpegInstaller.path;
-const FFPROBE = ffprobeInstaller.path;
+export const DEFAULT_MEDIA_TIMEOUT_MS = 300_000;
 
-export function run(bin, args, { capture = false } = {}) {
+export function getFfmpegPath() {
+  return process.env.TABRETAKE_FFMPEG_PATH || ffmpegInstaller.path;
+}
+
+export function getFfprobePath() {
+  return process.env.TABRETAKE_FFPROBE_PATH || ffprobeInstaller.path;
+}
+
+export const FFMPEG = getFfmpegPath();
+
+/** Media timeout, overridable per run via TABRETAKE_MEDIA_TIMEOUT_MS. */
+export function getMediaTimeout(env = process.env) {
+  const raw = String(env.TABRETAKE_MEDIA_TIMEOUT_MS ?? "").trim();
+  if (!raw) return DEFAULT_MEDIA_TIMEOUT_MS;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_MEDIA_TIMEOUT_MS;
+}
+
+const baseName = (bin) => path.basename(String(bin)) || String(bin);
+
+const timeoutLabel = (ms) => (ms >= 1000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms)}ms`);
+
+export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() } = {}) {
   return new Promise((resolve, reject) => {
+    const label = baseName(bin);
     const child = spawn(bin, args, {
       windowsHide: true,
       stdio: ["ignore", capture ? "pipe" : "inherit", "pipe"],
@@ -14,32 +38,82 @@ export function run(bin, args, { capture = false } = {}) {
 
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    let killTimer = null;
+    let timeoutTimer = null;
+
+    const terminate = () => {
+      if (child.exitCode !== null) return;
+      try { child.kill("SIGTERM"); } catch { /* already gone */ }
+      // Kept referenced on purpose: a CLI that exits right after reporting
+      // MEDIA_TIMEOUT must not leave an ffmpeg child running.
+      killTimer = setTimeout(() => {
+        killTimer = null;
+        if (child.exitCode === null) {
+          try { child.kill("SIGKILL"); } catch { /* already gone */ }
+        }
+      }, 2000);
+    };
+
+    // Timers are only cleared once the child is reaped, so the SIGKILL
+    // escalation still fires while a timed-out process shuts down.
+    const cleanup = () => {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      timeoutTimer = null;
+    };
+
+    timeoutTimer = Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          terminate();
+          cleanup();
+          reject(commandError(
+            "MEDIA_TIMEOUT",
+            `${label} timed out after ${timeoutLabel(timeoutMs)} while processing media.`,
+            {
+              hint: "Set TABRETAKE_MEDIA_TIMEOUT_MS (milliseconds) to raise the limit, or shorten the source video.",
+              timeoutMs,
+            },
+          ));
+        }, timeoutMs)
+      : null;
+    timeoutTimer?.unref?.();
 
     if (child.stdout) child.stdout.on("data", (d) => (stdout += d.toString()));
     child.stderr.on("data", (d) => (stderr += d.toString()));
-    child.on("error", reject);
+    child.on("error", (error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (killTimer) clearTimeout(killTimer);
+      reject(commandError("MEDIA_FAILED", `${label} could not be started: ${error.message}`, {
+        hint: "Run tabretake doctor to verify the media binaries, or set TABRETAKE_FFMPEG_PATH / TABRETAKE_FFPROBE_PATH.",
+      }));
+    });
     child.on("close", (code) => {
+      cleanup();
+      if (killTimer) clearTimeout(killTimer);
+      if (settled) return;
+      settled = true;
       if (code === 0) return resolve({ stdout, stderr });
-      reject(
-        new Error(
-          `${bin} exited with code ${code}\n${stderr.slice(-4000) || stdout.slice(-4000)}`,
-        ),
-      );
+      reject(new Error(`${label} exited with code ${code}\n${stderr.slice(-4000) || stdout.slice(-4000)}`));
     });
   });
 }
 
-export function ffmpeg(args) {
-  return run(FFMPEG, ["-y", "-hide_banner", "-loglevel", "error", ...args], {
+export function ffmpeg(args, options = {}) {
+  return run(getFfmpegPath(), ["-y", "-hide_banner", "-loglevel", "error", ...args], {
     capture: true,
+    ...options,
   });
 }
 
-export async function probe(file) {
+export async function probe(file, options = {}) {
   const { stdout } = await run(
-    FFPROBE,
+    getFfprobePath(),
     ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file],
-    { capture: true },
+    { capture: true, ...options },
   );
   return JSON.parse(stdout);
 }
