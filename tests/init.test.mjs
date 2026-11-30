@@ -187,3 +187,37 @@ test("init --auto surfaces browser setup hint when falling back without a browse
   const story = JSON.parse(await readFile(config, "utf8"));
   assert.deepEqual(story.steps, [{ action: "wait", ms: 1500 }]);
 });
+
+test("init --auto appends Enter press when text input has no submit button", { timeout: 30000 }, async (t) => {
+  const dir = await tempDir(t);
+  const created = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    if (reqUrl.pathname === "/add") {
+      created.push(reqUrl.searchParams.get("v"));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<!doctype html>
+      <header>
+        <input class="new-todo" placeholder="What needs to be done?">
+      </header>
+      <script>
+        document.querySelector(".new-todo").addEventListener("keydown", (e) => {
+          if (e.key === "Enter") fetch("/add?v=" + encodeURIComponent(e.target.value));
+        });
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const config = path.join(dir, "todo-auto.json");
+  await run(["init", "--url", url, "--out", config, "--auto"], dir);
+  const story = JSON.parse(await readFile(config, "utf8"));
+  assert.deepEqual(story.steps.map((s) => s.action), ["wait", "type", "press", "wait"]);
+  assert.equal(story.steps[2].key, "Enter");
+
+  await run(["preview", "--config", config, "--headless", "--json"], dir);
+  assert.deepEqual(created, ["Test drive"]);
+});

@@ -9,6 +9,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { diagnose } from "../scripts/doctor.mjs";
+import { run as runMedia } from "../scripts/lib/ffmpeg.mjs";
 import { findCjkFont, findFont } from "../scripts/lib/fonts.mjs";
 import { supportsNodeVersion, version } from "../scripts/lib/metadata.mjs";
 import { setup } from "../scripts/setup.mjs";
@@ -197,4 +198,32 @@ test("font discovery honors WINDIR on Windows and fc-match fallback on Linux", (
     fcMatch: (pattern) => (pattern.includes("zh-cn") ? "/custom/fonts/NotoSansCJK.ttc" : null),
   });
   assert.equal(linuxCjk, "/custom/fonts/NotoSansCJK.ttc");
+});
+
+test("media runner enforces timeouts and doctor supports FFmpeg path overrides", async () => {
+  await assert.rejects(
+    runMedia(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { capture: true, timeoutMs: 120 }),
+    { code: "MEDIA_TIMEOUT" },
+  );
+
+  const prevFfmpeg = process.env.TABRETAKE_FFMPEG_PATH;
+  process.env.TABRETAKE_FFMPEG_PATH = "/custom/ffmpeg";
+  try {
+    const report = await diagnose({
+      exists: (file) => file === "/custom/ffmpeg" || !String(file).includes("ffmpeg"),
+      load: async (name) => {
+        if (name === "playwright") return { chromium: { executablePath: () => "/ok/chromium" } };
+        if (name === "@ffprobe-installer/ffprobe") return { default: { path: "/ok/ffprobe" } };
+        return import(name);
+      },
+      run: async (file) => ({ stdout: file === "/custom/ffmpeg" ? "ffmpeg version 7.1-custom" : "ffprobe version 7.1", stderr: "" }),
+      fonts: { latin: () => "Arial", cjk: () => "SimHei" },
+    });
+    const ffmpegCheck = report.checks.find((c) => c.id === "ffmpeg");
+    assert.equal(ffmpegCheck.status, "ok");
+    assert.match(ffmpegCheck.detail, /7\.1-custom \(override\)/);
+  } finally {
+    if (prevFfmpeg === undefined) delete process.env.TABRETAKE_FFMPEG_PATH;
+    else process.env.TABRETAKE_FFMPEG_PATH = prevFfmpeg;
+  }
 });

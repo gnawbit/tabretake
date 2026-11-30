@@ -30,13 +30,14 @@ export async function diagnose({
     if (!supportsNodeVersion(nodeVersion)) throw new Error(`Unsupported Node.js ${nodeVersion}`);
     return nodeVersion;
   });
-  for (const id of ["ffmpeg", "ffprobe"]) {
+  for (const [id, envKey] of [["ffmpeg", "TABRETAKE_FFMPEG_PATH"], ["ffprobe", "TABRETAKE_FFPROBE_PATH"]]) {
     await check(id, true, reinstall, async () => {
-      const module = await load(`@${id}-installer/${id}`);
-      const file = module.default.path;
-      if (!file || !exists(file)) throw new Error("Executable not found");
+      const override = process.env[envKey];
+      const file = override || (await load(`@${id}-installer/${id}`)).default.path;
+      if (!file || !exists(file)) throw new Error(override ? `Override executable not found: ${file}` : "Executable not found");
       const { stdout, stderr } = await run(file);
-      return (stdout || stderr).split("\n")[0].trim();
+      const summary = (stdout || stderr).split("\n")[0].trim();
+      return override ? `${summary} (override)` : summary;
     });
   }
   await check("chromium", true, "Run tabretake setup (or install Chrome/Edge for automatic fallback).", async () => {
