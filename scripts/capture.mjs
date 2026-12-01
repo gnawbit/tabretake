@@ -208,7 +208,7 @@ function installCaptureScript(context) {
       }
       if (hudFocusBtn) {
         hudFocusBtn.textContent = focusMode ? "Click element to focus…" : "Pin focus";
-        hudFocusBtn.style.background = focusMode ? "#8f4b15" : "rgba(255,255,255,0.1)";
+        hudFocusBtn.setAttribute("aria-pressed", String(focusMode));
       }
       if (hudNoteEl) {
         hudNoteEl.textContent = statusNote;
@@ -338,21 +338,26 @@ function installCaptureScript(context) {
       const host = document.createElement("div");
       host.id = HUD_ID;
       let dockedTop = false;
-      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;";
+      host.style.cssText = "position:fixed;bottom:14px;right:14px;z-index:2147483647;width:max-content;max-width:calc(100% - 28px);font-family:system-ui,-apple-system,sans-serif;";
       const shadow = host.attachShadow({ mode: "open" });
       shadow.innerHTML = `
         <style>
-          .bar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:11px;
-            background:rgba(28,25,23,0.94); color:#fafaf9; border:1px solid rgba(255,255,255,0.14);
-            box-shadow:0 12px 32px rgba(0,0,0,0.45); font-size:12px; backdrop-filter:blur(8px); }
-          .dot { width:8px; height:8px; border-radius:50%; background:#ef4444; box-shadow:0 0 8px #ef4444; }
-          button { border:0; border-radius:7px; padding:4px 8px; color:#fafaf9; background:rgba(255,255,255,0.1);
-            cursor:pointer; font:inherit; font-weight:500; white-space:nowrap; }
-          button:hover { background:rgba(255,255,255,0.18); }
-          .save { background:#10b981; color:#052e16; font-weight:600; }
-          .save:hover { background:#34d399; }
-          .note { margin-top:6px; padding:6px 10px; border-radius:8px; background:rgba(120,53,15,0.95);
-            color:#fef3c7; font-size:11px; max-width:340px; display:none; }
+          .bar, .note { color:#202020; background:rgba(255,255,255,0.88); border:1px solid rgba(255,255,255,0.8);
+            box-shadow:0 0 0 1px rgba(0,0,0,0.10),0 8px 24px rgba(0,0,0,0.16);
+            backdrop-filter:blur(16px); }
+          .bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:7px 9px;
+            border-radius:16px; font-size:12px; }
+          .dot { flex:none; width:7px; height:7px; border-radius:50%; background:#c83737; }
+          #count { margin-right:4px; }
+          button { border:0; border-radius:9px; padding:5px 9px; color:inherit; background:rgba(0,0,0,0.06);
+            cursor:pointer; font:inherit; font-weight:500; }
+          button:hover { background:rgba(0,0,0,0.11); }
+          button:focus-visible { outline:2px solid #303030; outline-offset:2px; }
+          button[aria-pressed="true"] { background:#dbdbdb; box-shadow:inset 0 0 0 1px #ababab; }
+          .save { background:#262626; color:#fff; font-weight:600; }
+          .save:hover { background:#404040; }
+          .note { margin-top:6px; padding:7px 10px; border-radius:11px; font-size:11px;
+            max-width:340px; overflow-wrap:anywhere; display:none; }
         </style>
         <div class="bar">
           <span class="dot"></span>
@@ -360,7 +365,7 @@ function installCaptureScript(context) {
           <button id="focus" type="button" title="Alt+F: capture a focus step without clicking through">Pin focus</button>
           <button id="wait" type="button">+ Wait 1s</button>
           <button id="undo" type="button">Undo</button>
-          <button id="flip" type="button" title="Move bar to top or bottom">↕</button>
+          <button id="flip" type="button" aria-label="Move bar to top or bottom" title="Move bar to top or bottom">↕</button>
           <button id="save" class="save" type="button">Save &amp; Finish</button>
           <button id="discard" type="button">Discard</button>
         </div>

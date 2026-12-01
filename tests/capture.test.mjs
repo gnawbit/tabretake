@@ -96,6 +96,7 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
     url,
     headless: true,
     preset: "slate",
+    viewport: { width: 390, height: 844 },
     onReady: async ({ page }) => {
       await page.click("#name");
       await page.type("#name", "Draft");
@@ -110,15 +111,16 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
       await page.type("#secret", secret);
       await page.locator("#tier").press("End");
       await page.click("#go");
-      // Trigger focus mode via HUD button inside shadow root, then click #result
-      await page.locator("#__tabretake_capture_hud").evaluate((host) => {
-        host.shadowRoot.getElementById("focus").click();
-      });
+      const hud = page.locator("#__tabretake_capture_hud");
+      const focus = hud.locator("#focus");
+      await focus.click();
+      assert.equal(await focus.getAttribute("aria-pressed"), "true");
+      assert.ok(await hud.locator("button").evaluateAll((buttons) => buttons.every((button) => {
+        const { left, right } = button.getBoundingClientRect();
+        return left >= 0 && right <= window.innerWidth;
+      })), "all capture controls must fit inside a narrow viewport");
       await page.click("#result");
-      // Finish via HUD Save button
-      await page.locator("#__tabretake_capture_hud").evaluate((host) => {
-        host.shadowRoot.getElementById("save").click();
-      });
+      await hud.getByRole("button", { name: "Save & Finish" }).click();
     },
   });
 
