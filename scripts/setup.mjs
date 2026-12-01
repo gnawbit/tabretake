@@ -13,8 +13,12 @@ const DEPS_RE = /--with-deps|apt-get|dnf|yum|zypper|missing dependencies|Host sy
 const FALLBACK_ERR_RE = /Failed to download|Download failure|^Error:/i;
 const PROP_DUMP_RE = /^(?:errno|code|syscall|address|port):/i;
 
+function redactProxyCredentials(line) {
+  return line.replace(/(\b(?:https?|socks[45]h?):\/\/)[^/?#\s]*@/gi, "$1***@");
+}
+
 function sanitizeLine(line) {
-  return line.replace(ANSI_RE, "").replace(/\/\/[^/\s@]+:[^/\s@]+@/g, "//***:***@").trim();
+  return redactProxyCredentials(line).replace(ANSI_RE, "").trim();
 }
 
 function summarizeFailure(lines, statusLabel) {
@@ -42,25 +46,24 @@ function summarizeFailure(lines, statusLabel) {
   );
 }
 
-function collectTail(tail) {
+function collectTail(tail, target) {
+  function writeLine(line, newline) {
+    const safe = redactProxyCredentials(line);
+    target.write(safe + newline);
+    if (safe.trim()) {
+      tail.push(safe);
+      if (tail.length > MAX_TAIL_LINES) tail.shift();
+    }
+  }
   let remainder = "";
   return {
-    push(chunk, target) {
-      target.write(chunk);
+    push(chunk) {
       const lines = (remainder + String(chunk)).split(/\r?\n/);
       remainder = lines.pop() ?? "";
-      for (const line of lines) {
-        if (line.trim()) {
-          tail.push(line);
-          if (tail.length > MAX_TAIL_LINES) tail.shift();
-        }
-      }
+      for (const line of lines) writeLine(line, "\n");
     },
     flush() {
-      if (remainder.trim()) {
-        tail.push(remainder);
-        if (tail.length > MAX_TAIL_LINES) tail.shift();
-      }
+      if (remainder) writeLine(remainder, "");
       remainder = "";
     },
   };
@@ -71,6 +74,7 @@ export async function setup(argv, {
   env = process.env,
   stdout = process.stdout,
   stderr = process.stderr,
+  checkBrowser = async () => (await import("./lib/browser.mjs")).verifyBrowser("chromium"),
 } = {}) {
   const { values } = parseCommand("setup", argv);
   if (values.proxy !== undefined && !values.proxy.trim()) {
@@ -92,8 +96,8 @@ export async function setup(argv, {
   }
 
   const tail = [];
-  const stdoutCollector = collectTail(tail);
-  const stderrCollector = collectTail(tail);
+  const stdoutCollector = collectTail(tail, values.json ? stderr : stdout);
+  const stderrCollector = collectTail(tail, stderr);
 
   await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, {
@@ -101,8 +105,8 @@ export async function setup(argv, {
       windowsHide: true,
       env: childEnv,
     });
-    child.stdout?.on("data", (chunk) => stdoutCollector.push(chunk, values.json ? stderr : stdout));
-    child.stderr?.on("data", (chunk) => stderrCollector.push(chunk, stderr));
+    child.stdout?.setEncoding("utf8").on("data", stdoutCollector.push);
+    child.stderr?.setEncoding("utf8").on("data", stderrCollector.push);
     child.once("error", (err) => reject(summarizeFailure([err?.message || String(err)], "spawn error")));
     child.once("close", (code, signal) => {
       stdoutCollector.flush();
@@ -111,6 +115,8 @@ export async function setup(argv, {
       else reject(summarizeFailure(tail, signal || `exit ${code}`));
     });
   });
+
+  await checkBrowser();
 
   const reporter = createReporter("setup", values.json);
   reporter.log("Chromium is ready. Run tabretake demo to make your first video.");

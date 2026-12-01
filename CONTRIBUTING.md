@@ -24,7 +24,7 @@ This starts the bundled app, records `examples/story.json`, and renders
 
 ## Code style
 
-- Node 20.9+, ESM, plain JavaScript. No build step.
+- Node.js 20.10.0 minimum, with Node 22 or 24 recommended. ESM and plain JavaScript, with no build step.
 - Keep the CLI dependency-light.
 - Prefer small modules in `scripts/lib/`.
 - Do not add a framework for a 200-line feature.
@@ -47,7 +47,8 @@ runs browser setup, and records from outside the source checkout. Use
 access to the configured npm registry.
 They check both video formats, decode the MP4s, and inspect the animated GIFs
 and posters. Test outputs are created in temporary directories and removed
-afterward. CI runs these checks on Linux, Windows and macOS with Node 20.
+afterward. CI runs these checks on Ubuntu with Node 20.10.0, Windows with
+Node 22, and macOS with Node 24.
 
 If you change rendering, include a before/after GIF or MP4 in the PR.
 

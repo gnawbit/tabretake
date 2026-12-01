@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { FFMPEG, probe } from "../scripts/lib/ffmpeg.mjs";
+import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -16,7 +16,7 @@ test("installed package sets up and renders a demo outside its checkout", { time
   const temp = await mkdtemp(path.join(os.tmpdir(), "tabretake-package-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const consumer = path.join(temp, "consumer app");
-  const out = path.join(consumer, "demo");
+  const out = path.join(consumer, "demo output");
   await mkdir(consumer);
   assert.ok(process.env.npm_execpath, "Run this integration test with npm test");
   const npm = (args, cwd) => exec(process.execPath, [process.env.npm_execpath, ...args], {
@@ -35,7 +35,7 @@ test("installed package sets up and renders a demo outside its checkout", { time
   assert.equal(pkg.files.some((file) => /^(?:\.serena|\.github|tests|demo|docs)\//.test(file.path)), false);
   assert.equal(pkg.files.some((file) => /(?:^|\/)(?:AGENTS(?:\.local)?\.md|auth\.json|\.env(?:\..*)?)$/.test(file.path)), false);
   assert.equal(pkg.files.some((file) => file.path === "bin/demo-reel.mjs"), false);
-  await npm(["install", "--no-audit", "--no-fund", "--package-lock=false", path.join(temp, pkg.filename)], consumer);
+  await npm(["install", "--include=optional", "--no-audit", "--no-fund", "--package-lock=false", path.join(temp, pkg.filename)], consumer);
   const installedCli = path.join(consumer, "node_modules", "@gnawbit", "tabretake", "bin", "tabretake.mjs");
   const installedVersion = await npm(["exec", "--offline", "--", "tabretake", "--version"], consumer);
   assert.equal(installedVersion.stdout.trim(), pkg.version);
@@ -53,13 +53,23 @@ test("installed package sets up and renders a demo outside its checkout", { time
   await exec(process.execPath, [installedCli, "setup"], {
     cwd: consumer, windowsHide: true, timeout: 60000,
   });
+  const doctor = await exec(process.execPath, [installedCli, "doctor", "--json"], {
+    cwd: consumer, windowsHide: true, timeout: 30000,
+  });
+  assert.equal(JSON.parse(doctor.stdout).ok, true);
+
+  const existingRaw = path.join(out, "raw", "keep.txt");
+  await mkdir(path.dirname(existingRaw), { recursive: true });
+  await writeFile(existingRaw, "Existing project file");
 
   const { stdout } = await exec(process.execPath, [
-    installedCli, "demo", "--port", "0",
+    installedCli, "demo", "--port", "0", "--out", path.basename(out),
   ], { cwd: consumer, windowsHide: true, timeout: 150000 });
   const serverUrl = stdout.match(/Demo site: (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
   assert.ok(serverUrl, "demo must report the listening URL");
   assert.notEqual(new URL(serverUrl).port, "0", "URL must contain the assigned port");
+  assert.equal(await readFile(existingRaw, "utf8"), "Existing project file");
+  assert.match(stdout, /tabretake render --config "demo output\/record\.json"/);
 
   const record = JSON.parse(await readFile(path.join(out, "record.json"), "utf8"));
   assert.equal(record.url, serverUrl, "recording must use the server's port");
@@ -96,7 +106,7 @@ async function verifyOutput(out) {
     assert.equal(stream.height, height);
     assert.equal(stream.r_frame_rate, "30/1");
     assert.ok(Number(info.format.duration) > 5, "video must contain the recorded story");
-    await exec(FFMPEG, ["-v", "error", "-xerror", "-i", videoPath, "-f", "null", "-"], {
+    await exec(getFfmpegPath(), ["-v", "error", "-xerror", "-i", videoPath, "-f", "null", "-"], {
       windowsHide: true, timeout: 30000,
     });
 

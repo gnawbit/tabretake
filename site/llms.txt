@@ -7,9 +7,9 @@ TabRetake turns editable JSON steps (or an existing screen recording with timest
 ## Technical Specifications
 
 - **Package**: `@gnawbit/tabretake` (npm, MIT License)
-- **Runtime**: Node.js 22 or 24 recommended on Windows, macOS, and Linux
+- **Runtime**: Node.js 20.10.0 minimum, with 22 or 24 recommended on Windows, macOS, and Linux
 - **Browser Engine**: Playwright Chromium or local Chrome / Edge via `--browser auto`
-- **Media Engine**: Bundled `@ffmpeg-installer/ffmpeg`, `@ffprobe-installer/ffprobe`, and `sharp`
+- **Media Engine**: `sharp` and platform-specific FFmpeg and ffprobe packages. Use `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH` for external media binaries, including on native Windows ARM64.
 - **Inputs**:
   1. Live web URL + editable JSON story (`steps`: `wait`, `goto`, `click`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`, `waitFor`, `screenshot`) or interactive `tabretake capture`
   2. Existing local video (`--video recording.mp4`) + JSON `marks` (`t`, `x`, `y`, `caption`, `zoom`) or visual `tabretake mark` studio

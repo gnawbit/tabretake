@@ -1,56 +1,53 @@
-import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { findSystemBrowser } from "./lib/system-browser.mjs";
+import { getMediaPath, mediaBinaryHint } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont } from "./lib/fonts.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { nodeRange, schemaVersion, supportsNodeVersion, version } from "./lib/metadata.mjs";
 
 const exec = promisify(execFile);
-const reinstall = "Reinstall CLI dependencies (from source: npm ci).";
+const reinstall = "Reinstall with optional dependencies (npm install --include=optional, or npm ci --include=optional from source).";
 
 // Load native dependencies separately so broken installs still produce a report.
 export async function diagnose({
   nodeVersion = process.versions.node,
   load = (name) => import(name),
-  exists = existsSync,
   run = (file) => exec(file, ["-version"], { windowsHide: true, timeout: 10000 }),
   fonts = { latin: findFont, cjk: findCjkFont },
-  systemBrowser = () => findSystemBrowser({ exists }),
+  checkBrowser = async () => (await load("./lib/browser.mjs")).verifyBrowser(),
 } = {}) {
   const checks = [];
   async function check(id, required, hint, probe) {
     try {
       checks.push({ id, required, status: "ok", detail: await probe() });
     } catch (error) {
-      checks.push({ id, required, status: required ? "error" : "warning", detail: error.message, hint });
+      checks.push({
+        id,
+        required,
+        status: required ? "error" : "warning",
+        detail: error?.message || String(error),
+        hint: error?.hint || hint,
+      });
     }
   }
-  await check("node", true, `Install Node.js ${nodeRange}.`, () => {
+  await check("node", true, `Install Node.js ${nodeRange}. Node.js 22 or 24 is recommended.`, () => {
     if (!supportsNodeVersion(nodeVersion)) throw new Error(`Unsupported Node.js ${nodeVersion}`);
     return nodeVersion;
   });
+  if (checks[0].status === "error") {
+    return { schemaVersion, version, ok: false, checks, summary: { errors: 1, warnings: 0 } };
+  }
   for (const [id, envKey] of [["ffmpeg", "TABRETAKE_FFMPEG_PATH"], ["ffprobe", "TABRETAKE_FFPROBE_PATH"]]) {
-    await check(id, true, reinstall, async () => {
+    await check(id, true, mediaBinaryHint(id), async () => {
       const override = process.env[envKey];
-      const file = override || (await load(`@${id}-installer/${id}`)).default.path;
-      if (!file || !exists(file)) throw new Error(override ? `Override executable not found: ${file}` : "Executable not found");
-      const { stdout, stderr } = await run(file);
+      const { stdout, stderr } = await run(getMediaPath(id));
       const summary = (stdout || stderr).split("\n")[0].trim();
       return override ? `${summary} (override)` : summary;
     });
   }
-  await check("chromium", true, "Run tabretake setup (or install Chrome/Edge for automatic fallback).", async () => {
-    const { chromium } = await load("playwright");
-    const file = chromium.executablePath();
-    if (exists(file)) {
-      return "Executable found; browser launch and system libraries are not tested.";
-    }
-    const fallback = systemBrowser();
-    if (fallback) {
-      return `Using system ${fallback.channel} fallback; run tabretake setup for pinned Chromium.`;
-    }
-    throw new Error("Chromium executable not found and no Chrome/Edge fallback detected");
+  await check("chromium", true, "Run tabretake setup (or tabretake setup --with-deps on Linux). If Playwright is missing, reinstall the CLI.", async () => {
+    await checkBrowser();
+    return "Headless browser launched successfully";
   });
   await check("sharp", true, reinstall, async () => {
     const { default: sharp } = await load("sharp");

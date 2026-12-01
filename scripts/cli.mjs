@@ -1,4 +1,5 @@
-import { version } from "./lib/metadata.mjs";
+import { nodeRange, supportsNodeVersion, version } from "./lib/metadata.mjs";
+import { commandError } from "./lib/report.mjs";
 import { PRESET_NAMES } from "./lib/themes.mjs";
 
 const HELP = `
@@ -56,6 +57,18 @@ export async function main(argv) {
     return;
   }
 
+  if (command === "--version" || command === "-v") {
+    if (rest.length) throw new Error("--version does not accept arguments");
+    console.log(version);
+    return;
+  }
+
+  if (command !== "doctor" && command !== "capabilities" && !supportsNodeVersion(process.versions.node)) {
+    throw commandError("NODE_UNSUPPORTED", `TabRetake requires Node.js ${nodeRange}; found ${process.versions.node}.`, {
+      hint: "Use Node.js 22 or 24, then retry.",
+    });
+  }
+
   switch (command) {
     case "preview": {
       const { record } = await import("./record.mjs");
@@ -64,12 +77,6 @@ export async function main(argv) {
     case "validate": {
       const { validate } = await import("./validate.mjs");
       return validate(rest);
-    }
-    case "--version":
-    case "-v": {
-      if (rest.length) throw new Error("--version does not accept arguments");
-      console.log(version);
-      return;
     }
     case "capabilities": {
       const { capabilities } = await import("./capabilities.mjs");

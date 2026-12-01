@@ -44,8 +44,8 @@ export async function launchBrowser({
   proxy,
   browser = "auto",
   scale = 1,
+  timeout,
   launch = defaultLaunch,
-  hasBundledChromium = () => existsSync(chromium.executablePath()),
   systemBrowser = launch === defaultLaunch ? findSystemBrowser : () => null,
 } = {}) {
   const mode = browser || "auto";
@@ -60,6 +60,7 @@ export async function launchBrowser({
 
   const base = {
     headless,
+    timeout,
     proxy: proxy ? { server: proxy } : undefined,
     args,
   };
@@ -87,12 +88,19 @@ export async function launchBrowser({
     return launchChannel(mode, mode);
   }
 
-  if (mode === "chromium" || hasBundledChromium()) {
+  if (mode === "chromium") {
     return runLaunch(base, mode);
   }
 
   let depsError = null;
   let fallbackError = null;
+  try {
+    return await runLaunch(base, "chromium");
+  } catch (error) {
+    if (error.code === "BROWSER_DEPS_MISSING") depsError = error;
+    else if (error.code !== "BROWSER_MISSING") fallbackError = error;
+  }
+
   for (const channel of ["chrome", "msedge"]) {
     try {
       return await launchChannel(channel, mode);
@@ -107,6 +115,11 @@ export async function launchBrowser({
   throw commandError("BROWSER_MISSING", "No usable browser found (Playwright Chromium, Google Chrome, or Microsoft Edge).", {
     hint: "Run tabretake setup (or tabretake setup --with-deps on Linux) to install Chromium, or install Chrome/Edge.",
   });
+}
+
+export async function verifyBrowser(browser = "auto") {
+  const instance = await launchBrowser({ browser, timeout: 10_000 });
+  await instance.close();
 }
 
 export async function newContext(browser, options) {
@@ -139,7 +152,7 @@ export async function newContext(browser, options) {
 export async function openRecordedPage(
   browser,
   contextOptions,
-  { ffmpegPath = getFfmpegPath(), makeContext = (opts) => newContext(browser, opts) } = {},
+  { ffmpegPath, makeContext = (opts) => newContext(browser, opts) } = {},
 ) {
   let context = await makeContext(contextOptions);
   try {
@@ -147,18 +160,30 @@ export async function openRecordedPage(
     return { context, page };
   } catch (error) {
     const match = /Executable doesn't exist at ([^\r\n]+)/.exec(String(error?.message || ""));
-    if (!match || !/Video rendering requires ffmpeg binary/.test(error.message) || !ffmpegPath || !existsSync(ffmpegPath)) {
-      await context.close().catch(() => {});
+    await context.close().catch(() => {});
+    if (!match || !/Video rendering requires ffmpeg binary/.test(error.message)) {
       throw error;
     }
+    const source = ffmpegPath ?? getFfmpegPath();
+    if (!existsSync(source)) throw error;
     const targetPath = match[1].trim();
-    await context.close().catch(() => {});
-    await mkdir(path.dirname(targetPath), { recursive: true });
-    await copyFile(ffmpegPath, targetPath);
-    await chmod(targetPath, 0o755).catch(() => {});
+    try {
+      await mkdir(path.dirname(targetPath), { recursive: true });
+      await copyFile(source, targetPath);
+      if (process.platform !== "win32") await chmod(targetPath, 0o755);
+    } catch (cause) {
+      throw commandError("BROWSER_CACHE_UNWRITABLE", "Could not prepare FFmpeg in the Playwright browser cache.", {
+        cause,
+        hint: "Set PLAYWRIGHT_BROWSERS_PATH to a writable directory, or run tabretake setup.",
+      });
+    }
     context = await makeContext(contextOptions);
-    const page = await context.newPage();
-    return { context, page };
+    try {
+      return { context, page: await context.newPage() };
+    } catch (retryError) {
+      await context.close().catch(() => {});
+      throw retryError;
+    }
   }
 }
 

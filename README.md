@@ -55,7 +55,7 @@ Use **Node.js 22 or 24**. On Linux without a working browser, run
 On Windows or macOS without Chrome or Edge, run `tabretake setup` first.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.6
+npm install --global @gnawbit/tabretake@0.5.7
 tabretake demo --preset daylight
 ```
 
@@ -105,10 +105,10 @@ edit and run again after a release.
 
 ## Install
 
-Use **Node.js 22 or 24** and install the CLI from npm.
+Use **Node.js 22 or 24** and install the CLI from npm. The minimum is Node.js 20.10.0.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.6
+npm install --global @gnawbit/tabretake@0.5.7
 ```
 
 TabRetake can use an existing Chrome or Edge installation. If you need Chromium
@@ -118,7 +118,17 @@ for browser recording, set it up before running the demo.
 - **Windows or macOS** — `tabretake setup` installs Playwright's Chromium.
 
 Run `tabretake demo` from your working directory to generate output in
-`./demo`. FFmpeg and ffprobe are included as dependencies.
+`./demo`. With a working browser, you can try the demo without a global install:
+
+```bash
+npm exec --yes --package=@gnawbit/tabretake@0.5.7 -- tabretake demo --preset daylight
+```
+
+FFmpeg and ffprobe binaries are installed through optional npm packages. If
+`tabretake doctor` reports a missing media binary, install with
+`npm install --global --include=optional @gnawbit/tabretake@0.5.7` or point
+`TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH` to external executables.
+Native Windows ARM64 requires external binaries.
 
 If downloading Chromium is slow or times out in restricted networks, pass `--proxy <url>`
 or use a Playwright download mirror:
@@ -148,7 +158,7 @@ replace `node bin/tabretake.mjs` with `tabretake`.
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.7" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -159,7 +169,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.6"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.7"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -370,7 +380,7 @@ For agents, `capabilities --json` and `doctor --json` emit one JSON object on
 stdout with `schemaVersion: 1` and the installed version. Diagnostic checks have
 stable `id`, `required`, `status` and recovery `hint` fields on failure. Exit code
 `1` means a required check failed; missing caption fonts are warnings (exit `0`
-if required checks pass). Browser presence is checked without launching a window.
+if required checks pass). The browser check launches and closes a headless browser.
 
 `doctor` checks the whole toolkit (set `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` to override the bundled media binaries, and `TABRETAKE_MEDIA_TIMEOUT_MS` to change the 300-second per-process media timeout). Rendering an existing recording or saved
 timeline does not need a browser: if `chromium` is the only failed required

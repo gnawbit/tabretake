@@ -27,13 +27,11 @@ jobs:
 
       - name: Verify release metadata
         shell: bash
-        env:
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -e
           version="$(node -p "require('./package.json').version")"
           echo "package version: $version"
-          if [ "$EVENT_NAME" = "release" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+          if [ "$GITHUB_REF_TYPE" != "tag" ] || [ "v$version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version v$version"
             exit 1
           fi

@@ -1,20 +1,35 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
-import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
-import ffprobeInstaller from "@ffprobe-installer/ffprobe";
 import { commandError } from "./report.mjs";
 
+const require = createRequire(import.meta.url);
 export const DEFAULT_MEDIA_TIMEOUT_MS = 300_000;
 
+export function mediaBinaryHint(tool) {
+  const envKey = `TABRETAKE_${tool.toUpperCase()}_PATH`;
+  return `Reinstall @gnawbit/tabretake with --include=optional, or set ${envKey} to your ${tool} executable.`;
+}
+
+export function getMediaPath(tool) {
+  const override = process.env[`TABRETAKE_${tool.toUpperCase()}_PATH`];
+  if (override) return override;
+  try {
+    return require(`@${tool}-installer/${tool}`).path;
+  } catch {
+    throw commandError("MEDIA_BINARY_MISSING", `Bundled ${tool} is unavailable for this installation.`, {
+      hint: mediaBinaryHint(tool),
+    });
+  }
+}
+
 export function getFfmpegPath() {
-  return process.env.TABRETAKE_FFMPEG_PATH || ffmpegInstaller.path;
+  return getMediaPath("ffmpeg");
 }
 
 export function getFfprobePath() {
-  return process.env.TABRETAKE_FFPROBE_PATH || ffprobeInstaller.path;
+  return getMediaPath("ffprobe");
 }
-
-export const FFMPEG = getFfmpegPath();
 
 /** Media timeout, overridable per run via TABRETAKE_MEDIA_TIMEOUT_MS. */
 export function getMediaTimeout(env = process.env) {

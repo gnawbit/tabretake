@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.7 — 2026-12-01
+
+- Set the minimum Node.js version to 20.10.0 and report unsupported versions before loading native dependencies. Recommend Node.js 22 or 24.
+- Check that Chromium can start before reporting setup success. The doctor checks browser launch too, and automatic browser selection can recover from an incomplete Chromium installation by using Chrome or Edge.
+- Honor FFmpeg and ffprobe overrides when their optional packages are absent. Report actionable errors for missing media binaries or an unwritable browser cache.
+- Redact proxy credentials from streamed setup output.
+- Keep temporary browser video in a per-take directory so recording preserves existing files in the output directory's `raw` folder.
+- Lock the tested direct dependencies, use the public npm registry in the source lockfile, and verify a clean install and first demo from the packaged tarball.
+
 ## 0.5.6 — 2026-12-01
 
 - Capture same-document native HTML drops and canvas strokes as editable `drag` steps with a pointer origin and optional waypoints.

@@ -140,12 +140,11 @@ for (const location of ["visible", "below fold", "scroll container"]) {
   }
 }
 
-test("launchBrowser falls back to system chrome/msedge when bundled chromium is absent", async () => {
+test("launchBrowser falls back to system chrome/msedge when bundled Chromium cannot start", async () => {
   const calls = [];
   const fakeBrowser = { close: async () => {} };
   const result = await launchBrowser({
     browser: "auto",
-    hasBundledChromium: () => false,
     launch: async (opts) => {
       calls.push(opts.channel || "chromium");
       if (opts.channel === "msedge") return fakeBrowser;
@@ -153,7 +152,7 @@ test("launchBrowser falls back to system chrome/msedge when bundled chromium is 
     },
   });
   assert.equal(result, fakeBrowser);
-  assert.deepEqual(calls, ["chrome", "msedge"]);
+  assert.deepEqual(calls, ["chromium", "chrome", "msedge"]);
 
   await assert.rejects(
     launchBrowser({ browser: "safari" }),
@@ -163,7 +162,6 @@ test("launchBrowser falls back to system chrome/msedge when bundled chromium is 
   await assert.rejects(
     launchBrowser({
       browser: "auto",
-      hasBundledChromium: () => false,
       launch: async ({ channel }) => {
         throw new Error(`Chromium distribution '${channel}' is not found at /missing`);
       },
@@ -174,7 +172,6 @@ test("launchBrowser falls back to system chrome/msedge when bundled chromium is 
   await assert.rejects(
     launchBrowser({
       browser: "auto",
-      hasBundledChromium: () => false,
       launch: async ({ channel }) => {
         if (channel === "chrome") throw new Error("error while loading shared libraries: libnss3.so");
         throw new Error("Chromium distribution 'msedge' is not found");
@@ -206,7 +203,6 @@ test("launchBrowser falls back to system chrome/msedge when bundled chromium is 
   await assert.rejects(
     launchBrowser({
       browser: "auto",
-      hasBundledChromium: () => false,
       launch: async ({ channel }) => {
         if (channel === "chrome") throw new Error("EACCES permission denied");
         throw new Error("Chromium distribution 'msedge' is not found");
@@ -251,7 +247,6 @@ test("launchBrowser falls back to detected system executablePath when Playwright
   const fakeBrowser = { close: async () => {} };
   const result = await launchBrowser({
     browser: "auto",
-    hasBundledChromium: () => false,
     systemBrowser: ({ channel }) => (channel === "chrome" ? { channel: "chrome", path: "/custom/bin/google-chrome" } : null),
     launch: async (opts) => {
       attempts.push({ channel: opts.channel || null, executablePath: opts.executablePath || null });
@@ -261,6 +256,7 @@ test("launchBrowser falls back to detected system executablePath when Playwright
   });
   assert.equal(result, fakeBrowser);
   assert.deepEqual(attempts, [
+    { channel: null, executablePath: null },
     { channel: "chrome", executablePath: null },
     { channel: null, executablePath: "/custom/bin/google-chrome" },
   ]);
@@ -318,6 +314,17 @@ test("openRecordedPage seeds missing Playwright ffmpeg from bundled ffmpeg and r
   assert.equal(attempts, 2);
   assert.equal(result.page, fakePage);
   assert.equal(await readFile(target, "utf8"), "ffmpeg-binary-bytes");
+
+  const blocked = path.join(source, "ffmpeg");
+  await assert.rejects(openRecordedPage({}, {}, {
+    ffmpegPath: source,
+    makeContext: async () => ({
+      close: async () => {},
+      newPage: async () => {
+        throw new Error(`Executable doesn't exist at ${blocked}\nVideo rendering requires ffmpeg binary.`);
+      },
+    }),
+  }), (error) => error.code === "BROWSER_CACHE_UNWRITABLE" && /PLAYWRIGHT_BROWSERS_PATH/.test(error.hint));
 });
 
 test("selectOption selects by value or label and installCursor follows theme accent", async (t) => {

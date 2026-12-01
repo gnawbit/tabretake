@@ -53,7 +53,7 @@
 `tabretake setup --with-deps`，再运行示例。Windows 或 macOS 上如果未安装 Chrome 或 Edge，先运行 `tabretake setup`。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.6
+npm install --global @gnawbit/tabretake@0.5.7
 tabretake demo --preset daylight
 ```
 
@@ -102,10 +102,10 @@ tabretake demo --preset daylight
 
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，从 npm 安装 CLI。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。从 npm 安装 CLI。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.6
+npm install --global @gnawbit/tabretake@0.5.7
 ```
 
 TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录制浏览器时，请在运行示例前配置。
@@ -113,7 +113,16 @@ TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录�
 - **Linux** 用 `tabretake setup --with-deps` 安装 Playwright 的 Chromium 及其系统依赖。
 - **Windows 或 macOS** 用 `tabretake setup` 安装 Playwright 的 Chromium。
 
-在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。FFmpeg 和 ffprobe 随依赖安装。
+在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
+
+```bash
+npm exec --yes --package=@gnawbit/tabretake@0.5.7 -- tabretake demo --preset daylight
+```
+
+FFmpeg 和 ffprobe 通过 npm 可选依赖安装。如果 `tabretake doctor` 报告缺少媒体二进制文件，
+运行 `npm install --global --include=optional @gnawbit/tabretake@0.5.7` 重新安装，
+或通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定外部可执行文件。
+原生 Windows ARM64 需要提供外部媒体二进制文件。
 
 若直连 Playwright 官方下载源较慢或超时，可使用 `--proxy <url>` 或指定国内镜像源：
 
@@ -144,7 +153,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.7" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -154,7 +163,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.6"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.7"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -354,7 +363,7 @@ demo/
 Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的单个 JSON
 对象，包含 `schemaVersion: 1` 和已安装版本。诊断包含稳定的 `id`、`required`、
 `status`，失败时提供修复提示 `hint`。必需检查失败返回退出码 `1`；缺少字体仅警告，
-必需项通过时退出码仍为 `0`。浏览器仅检查是否存在，不实际启动。
+必需项通过时退出码仍为 `0`。浏览器检查会启动并关闭一个无界面浏览器。
 
 `doctor` 检查整个工具链（可通过环境变量 `TABRETAKE_FFMPEG_PATH` / `TABRETAKE_FFPROBE_PATH` 覆盖内置媒体二进制路径，`TABRETAKE_MEDIA_TIMEOUT_MS` 调整默认 300 秒的单个媒体进程超时）。渲染现有录屏或已保存的时间线不需要浏览器；
 若唯一失败的必需项是 `chromium`，可跳过浏览器安装，继续 `validate` 和

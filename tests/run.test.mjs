@@ -8,7 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { FFMPEG, probe } from "../scripts/lib/ffmpeg.mjs";
+import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -73,7 +73,7 @@ test("run executes record + render in one command with HiDPI scale and select ac
   assert.equal(rawStream.height, 720);
 
   for (const file of ["demo-16x9.mp4", "demo-9x16.mp4"]) {
-    await exec(FFMPEG, ["-v", "error", "-xerror", "-i", path.join(outDir, file), "-f", "null", "-"], {
+    await exec(getFfmpegPath(), ["-v", "error", "-xerror", "-i", path.join(outDir, file), "-f", "null", "-"], {
       windowsHide: true, timeout: 30000,
     });
   }
@@ -82,7 +82,7 @@ test("run executes record + render in one command with HiDPI scale and select ac
   // Sample after videoOffset so pre-navigation blank frames on slower runners do not trigger false failures.
   const framePng = path.join(outDir, "check-2x.png");
   const sampleAt = (timeline.videoOffset || 0) + Math.min(0.3, (timeline.duration || 0) / 2);
-  await exec(FFMPEG, ["-y", "-ss", sampleAt.toFixed(3), "-i", path.join(outDir, "recording.webm"), "-frames:v", "1", framePng]);
+  await exec(getFfmpegPath(), ["-y", "-ss", sampleAt.toFixed(3), "-i", path.join(outDir, "recording.webm"), "-frames:v", "1", framePng]);
   const pixel = await sharp(framePng).extract({ left: 1100, top: 650, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
   assert.ok(pixel[0] > 230 && pixel[1] > 230 && pixel[2] > 230, `2x HiDPI frame must fill bottom-right cleanly, got ${[...pixel]}`);
 });
@@ -99,7 +99,7 @@ test("run supports marks configs directly and validates before running", async (
   );
 
   const source = path.join(dir, "source.mp4");
-  await exec(FFMPEG, ["-y", "-f", "lavfi", "-i", "color=c=navy:s=320x180:r=30:d=0.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", source]);
+  await exec(getFfmpegPath(), ["-y", "-f", "lavfi", "-i", "color=c=navy:s=320x180:r=30:d=0.5", "-c:v", "libx264", "-pix_fmt", "yuv420p", source]);
   const marksPath = path.join(dir, "marks.json");
   await writeFile(marksPath, JSON.stringify({
     video: "source.mp4",

@@ -32,11 +32,14 @@ function extractRelativeTargets(markdown) {
 
 test("package, plugin, skill, docs and site pages stay on the same version", async () => {
   const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  const lock = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
   const plugin = JSON.parse(await readFile(path.join(root, ".claude-plugin/plugin.json"), "utf8"));
   const skill = await readFile(path.join(root, "SKILL.md"), "utf8");
   const siteIndex = await readFile(path.join(root, "site/index.html"), "utf8");
 
   assert.equal(plugin.version, pkg.version);
+  assert.equal(lock.packages[""].version, pkg.version);
+  assert.deepEqual(lock.packages[""].engines, pkg.engines);
   assert.match(skill, new RegExp(`^\\s*version:\\s*"${pkg.version.replace(/\./g, "\\.")}"`, "m"));
   assert.ok(siteIndex.includes(`"softwareVersion": "${pkg.version}"`));
 

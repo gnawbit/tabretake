@@ -4,9 +4,9 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.5.6"
+  version: "0.5.7"
   repository: https://github.com/gnawbit/tabretake
-  compatibility: Node.js 22 or 24 recommended on Windows, macOS, and Linux. Browser recording requires Chrome, Edge, or Playwright Chromium. Target app access is required. Rendering is local.
+  compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
 
 # TabRetake by gnawbit
@@ -29,7 +29,7 @@ For legacy release notes (v0.4.0 and earlier / `demo-reel`), see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global @gnawbit/tabretake@0.5.6`.
+If missing, install with `npm install --global @gnawbit/tabretake@0.5.7`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup`. On Linux, use `tabretake setup --with-deps` to install Chromium
@@ -43,7 +43,7 @@ tabretake doctor --json
 ```
 
 Query `capabilities --json` before choosing flags. `doctor --json` reports required
-errors and optional font warnings; it checks browser presence without launching one.
+errors and optional font warnings. It launches and closes a headless browser to check browser readiness.
 Rendering an existing recording or saved timeline does not need a browser: if `chromium`
 is the only failed required check, continue to `validate` and `render`. Fix other
 required errors first. Chinese captions need a CJK system font.

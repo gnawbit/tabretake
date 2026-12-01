@@ -6,13 +6,14 @@ import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { diagnose } from "../scripts/doctor.mjs";
 import { DEFAULT_MEDIA_TIMEOUT_MS, getMediaTimeout, run as runMedia } from "../scripts/lib/ffmpeg.mjs";
 import { findCjkFont, findFont } from "../scripts/lib/fonts.mjs";
 import { supportsNodeVersion, version } from "../scripts/lib/metadata.mjs";
 import { setup } from "../scripts/setup.mjs";
+import { commandError } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -20,9 +21,16 @@ const run = (args, dir = root) => exec(process.execPath, [path.join(dir, "bin/ta
   cwd: os.tmpdir(), windowsHide: true, timeout: 60000,
 });
 
-test("runtime requirement matches the native image dependency", () => {
-  for (const value of ["18.20.0", "20.0.0", "20.8.9"]) assert.equal(supportsNodeVersion(value), false);
-  for (const value of ["20.9.0", "20.19.0", "22.0.0", "24.18.0"]) assert.equal(supportsNodeVersion(value), true);
+test("unsupported Node is diagnosed before loading native dependencies", async () => {
+  for (const value of ["18.20.0", "20.0.0", "20.9.0"]) assert.equal(supportsNodeVersion(value), false);
+  for (const value of ["20.10.0", "20.19.0", "22.0.0", "24.18.0"]) assert.equal(supportsNodeVersion(value), true);
+  const report = await diagnose({
+    nodeVersion: "20.9.0",
+    load: () => assert.fail("dependencies should not load on unsupported Node"),
+    run: () => assert.fail("media binaries should not run on unsupported Node"),
+  });
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.checks.map((check) => check.id), ["node"]);
 });
 
 test("version and capabilities work outside the checkout", async () => {
@@ -80,23 +88,13 @@ test("missing optional fonts warn; failed native binaries block readiness", asyn
   }
 });
 
-test("diagnose accepts system browser fallback when bundled chromium is missing", async () => {
-  const report = await diagnose({
-    exists: (file) => !String(file).includes("chromium"),
-    load: async (name) => {
-      if (name === "playwright") return { chromium: { executablePath: () => "/missing/chromium" } };
-      if (name === "@ffmpeg-installer/ffmpeg" || name === "@ffprobe-installer/ffprobe") {
-        return { default: { path: "/fake/bin" } };
-      }
-      return import(name);
-    },
-    run: async () => ({ stdout: "ffmpeg version 7.0", stderr: "" }),
-    fonts: { latin: () => "Arial", cjk: () => "SimHei" },
-    systemBrowser: () => ({ channel: "chrome", path: "/usr/bin/google-chrome" }),
-  });
+test("doctor detects missing system libraries even with Chromium installed", async () => {
+  const report = await diagnose({ checkBrowser: async () => {
+    throw commandError("BROWSER_DEPS_MISSING", "Browser failed to start", { hint: "Run tabretake setup --with-deps." });
+  } });
   const check = report.checks.find((c) => c.id === "chromium");
-  assert.equal(check.status, "ok");
-  assert.match(check.detail, /chrome fallback/);
+  assert.equal(check.status, "error");
+  assert.match(check.hint, /setup --with-deps/);
 });
 
 test("an installation with no dependencies can still diagnose itself", async (t) => {
@@ -117,6 +115,17 @@ test("an installation with no dependencies can still diagnose itself", async (t)
     }
     return true;
   });
+  await exec(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    const { getMediaPath } = await import(process.argv[1]);
+    for (const tool of ["ffmpeg", "ffprobe"]) {
+      const envKey = "TABRETAKE_" + tool.toUpperCase() + "_PATH";
+      delete process.env[envKey];
+      assert.throws(() => getMediaPath(tool), { code: "MEDIA_BINARY_MISSING" });
+      process.env[envKey] = "/custom/" + tool;
+      assert.equal(getMediaPath(tool), "/custom/" + tool);
+    }
+  `, pathToFileURL(path.join(dir, "scripts/lib/ffmpeg.mjs")).href], { timeout: 10000 });
 });
 
 function fakeSpawn(emitFn) {
@@ -134,6 +143,8 @@ function fakeSpawn(emitFn) {
 
 test("setup forwards proxy and --with-deps and classifies network/permission failures", async () => {
   const sink = new PassThrough();
+  let progress = "";
+  sink.on("data", (chunk) => { progress += chunk; });
   const ok = fakeSpawn((child) => {
     child.stdout.end("Downloading Chromium...\n");
     child.stderr.end();
@@ -141,10 +152,18 @@ test("setup forwards proxy and --with-deps and classifies network/permission fai
   });
   await setup(["--with-deps", "--proxy", "http://127.0.0.1:8080"], {
     spawn: ok.spawn, env: {}, stdout: sink, stderr: sink,
+    checkBrowser: async () => {},
   });
   assert.deepEqual(ok.calls[0].args.slice(1), ["install", "chromium", "--with-deps"]);
   assert.equal(ok.calls[0].opts.env.HTTPS_PROXY, "http://127.0.0.1:8080");
   assert.equal(ok.calls[0].opts.env.http_proxy, "http://127.0.0.1:8080");
+  await assert.rejects(
+    setup([], {
+      spawn: ok.spawn, env: {}, stdout: sink, stderr: sink,
+      checkBrowser: async () => { throw commandError("BROWSER_DEPS_MISSING", "Missing system libraries"); },
+    }),
+    { code: "BROWSER_DEPS_MISSING" },
+  );
   await assert.rejects(
     setup(["--proxy", "   "], { spawn: ok.spawn, env: {}, stdout: sink, stderr: sink }),
     { code: "INVALID_CONFIG" },
@@ -167,6 +186,7 @@ test("setup forwards proxy and --with-deps and classifies network/permission fai
       return true;
     },
   );
+  assert.doesNotMatch(progress, /user:secret/, "streamed progress must redact proxy credentials");
 
   const permFail = fakeSpawn((child) => {
     child.stdout.end();
@@ -222,12 +242,7 @@ test("media runner enforces timeouts and doctor supports FFmpeg path overrides",
   process.env.TABRETAKE_FFMPEG_PATH = "/custom/ffmpeg";
   try {
     const report = await diagnose({
-      exists: (file) => file === "/custom/ffmpeg" || !String(file).includes("ffmpeg"),
-      load: async (name) => {
-        if (name === "playwright") return { chromium: { executablePath: () => "/ok/chromium" } };
-        if (name === "@ffprobe-installer/ffprobe") return { default: { path: "/ok/ffprobe" } };
-        return import(name);
-      },
+      checkBrowser: async () => {},
       run: async (file) => ({ stdout: file === "/custom/ffmpeg" ? "ffmpeg version 7.1-custom" : "ffprobe version 7.1", stderr: "" }),
       fonts: { latin: () => "Arial", cjk: () => "SimHei" },
     });
