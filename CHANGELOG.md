@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Capture same-document native HTML drops and canvas strokes as editable `drag` steps with a pointer origin and optional waypoints.
+- Restore capture listeners and the replay cursor when an embedded editor rewrites its document.
+- Ignore synthetic select changes and prefer scoped selectors that avoid focus-dependent ancestor classes.
+- Use warm charcoal and copper in the capture toolbar.
+
 ## 0.5.6 — 2026-12-01
 
 - Prefer unique field attributes and button or link names when capturing controls with generated IDs.

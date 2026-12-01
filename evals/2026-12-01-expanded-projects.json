@@ -1,0 +1,82 @@
+{
+  "date": "2026-12-01",
+  "kind": "Maintainer-run end-to-end checks against unmodified upstream applications",
+  "baselineCommit": "a7ab971",
+  "platform": "Windows x64, Node 24.18.0, system Chrome via Playwright",
+  "externalAdoption": false,
+  "method": "Automated ordinary mouse and keyboard actions within the open-source apps. Validated each captured story, ran preview, recorded and rendered both output layouts with the public CLI, and checked app results separately from command status.",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "cases": [
+    {
+      "app": "TiddlyWiki",
+      "source": "https://github.com/TiddlyWiki/TiddlyWiki5",
+      "version": "5.4.1",
+      "distribution": "Official npm package and a disposable local server wiki",
+      "problem": "The application uses document.open/write to create the body editor inside a same-origin iframe. Baseline preview and record passed, but the persisted note had no body. The replay cursor was also missing from that iframe.",
+      "fixed": "Reinstall document listeners and the replay cursor after the document is rewritten.",
+      "result": "Captured title and body then saved. Both replays persisted the exact fictional body, verified through the local wiki API. The cursor was visible after hovering over the rewritten frame.",
+      "recordedSeconds": 8.864
+    },
+    {
+      "app": "JS Paint",
+      "source": "https://github.com/1j01/jspaint",
+      "commit": "53be67ab8c47cc0d2168899e7481bc04839c4c81",
+      "problem": "Baseline completed preview and rendering, but replaced the pencil stroke with a click. The recorded outcome had zero dark pixels in the checked region along the intended path.",
+      "fixed": "Capture the pointer's element-relative start and intermediate movement, and replay them as a drag without adding the release click.",
+      "result": "A bent stroke beginning away from the center survived preview and recording, each with 33 dark pixels near the bend.",
+      "recordedSeconds": 4.728,
+      "appearanceRetake": {
+        "theme": "Upstream built-in dark theme plus TabRetake paper",
+        "darkPixelsNearBend": 24,
+        "recordedSeconds": 3.371,
+        "decodedFiles": 4,
+        "nonblankPosters": 2
+      }
+    },
+    {
+      "app": "CyberChef",
+      "source": "https://github.com/gchq/CyberChef/releases/tag/v11.6.0",
+      "version": "v11.6.0",
+      "archiveSha256": "6b6518c620d43776c19bf5cea1fd4a505b018bc829f7e88f7f77be38d64598d9",
+      "problem": "An HTML drop was omitted. Synthetic select changes during initialization became steps. The CodeMirror input path included its ancestor's focus-only class and failed in a fresh browser.",
+      "fixed": "Capture same-document HTML drops, omit synthetic select changes, and use a short selector anchored to a stable ancestor when available.",
+      "result": "Drag To Base64 into the recipe, type a fictional checklist, bake it, and wait for the expected Base64 output before taking the screenshot. Both replays passed.",
+      "recordedSeconds": 6.618
+    }
+  ],
+  "priorCaseRetake": {
+    "app": "Vikunja",
+    "version": "v2.8.0",
+    "baselineResult": "Earlier captured stories left the newly created card in To-Do.",
+    "result": "The captured story now contains a native drag. Verified directly in the application that both new cards reached Doing after preview and recording."
+  },
+  "media": {
+    "fullNewAppRuns": 3,
+    "fullyDecodedMp4AndGifFiles": 12,
+    "checkedNonblankPosters": 6,
+    "layouts": [
+      [
+        1920,
+        1080
+      ],
+      [
+        1080,
+        1920
+      ]
+    ],
+    "visualReview": "Inspected portrait frames from the three apps and the additional JS Paint dark-theme retake. TabRetake packaging used the cream and amber paper preset. The capture toolbar used warm charcoal and copper. Upstream app source and styling were used as shipped."
+  },
+  "suite": {
+    "passed": 100,
+    "failed": 0,
+    "platformSkipped": 1
+  },
+  "limits": [
+    "The verified gestures used mouse input. Custom non-native drag implementations and drops across documents need separate validation.",
+    "Drag coordinates and canvas trajectories depend on app layout. Results here use the recorded viewport.",
+    "Only the local Windows and Chrome runs were verified against upstream apps."
+  ]
+}
