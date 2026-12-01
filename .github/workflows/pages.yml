@@ -23,13 +23,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     if: github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      ready: ${{ steps.release.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +50,16 @@ jobs:
         if: steps.release.outputs.ready == 'true'
         with:
           path: ./site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy project page
         id: deployment
-        if: steps.release.outputs.ready == 'true'
         uses: actions/deploy-pages@v4
