@@ -208,7 +208,7 @@ function installCaptureScript(context) {
       }
       if (hudFocusBtn) {
         hudFocusBtn.textContent = focusMode ? "Click element to focus…" : "Pin focus";
-        hudFocusBtn.style.background = focusMode ? "#6c5ce7" : "rgba(255,255,255,0.1)";
+        hudFocusBtn.style.background = focusMode ? "#8f4b15" : "rgba(255,255,255,0.1)";
       }
       if (hudNoteEl) {
         hudNoteEl.textContent = statusNote;
@@ -343,10 +343,10 @@ function installCaptureScript(context) {
       shadow.innerHTML = `
         <style>
           .bar { display:flex; align-items:center; gap:6px; padding:6px 10px; border-radius:11px;
-            background:rgba(13,17,23,0.92); color:#f1f5f9; border:1px solid rgba(255,255,255,0.14);
+            background:rgba(28,25,23,0.94); color:#fafaf9; border:1px solid rgba(255,255,255,0.14);
             box-shadow:0 12px 32px rgba(0,0,0,0.45); font-size:12px; backdrop-filter:blur(8px); }
           .dot { width:8px; height:8px; border-radius:50%; background:#ef4444; box-shadow:0 0 8px #ef4444; }
-          button { border:0; border-radius:7px; padding:4px 8px; color:#f8fafc; background:rgba(255,255,255,0.1);
+          button { border:0; border-radius:7px; padding:4px 8px; color:#fafaf9; background:rgba(255,255,255,0.1);
             cursor:pointer; font:inherit; font-weight:500; white-space:nowrap; }
           button:hover { background:rgba(255,255,255,0.18); }
           .save { background:#10b981; color:#052e16; font-weight:600; }
