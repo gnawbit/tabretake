@@ -241,6 +241,18 @@ function installCaptureScript(context) {
       if (el.id && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
         return `#${CSS.escape(el.id)}`;
       }
+      const classes = [...el.classList].slice(0, 2).map((name) => `.${CSS.escape(name)}`).join("");
+      const leaf = `${el.tagName.toLowerCase()}${classes}`;
+      const uniquelyMatches = (selector) => {
+        const matches = document.querySelectorAll(selector);
+        return matches.length === 1 && matches[0] === el;
+      };
+      if (uniquelyMatches(leaf)) return leaf;
+      const anchor = el.parentElement?.closest("[id]");
+      if (anchor) {
+        const scoped = `#${CSS.escape(anchor.id)} ${leaf}`;
+        if (uniquelyMatches(scoped)) return scoped;
+      }
       const parts = [];
       let node = el;
       while (node && node.nodeType === 1 && parts.length < 5) {
@@ -545,7 +557,7 @@ function installCaptureScript(context) {
     }, true);
 
     document.addEventListener("change", (event) => {
-      if (isHudEvent(event)) return;
+      if (!event.isTrusted || isHudEvent(event)) return;
       const el = event.target;
       if (!el || el.tagName !== "SELECT") return;
       const { target, locator } = buildLocator(el);

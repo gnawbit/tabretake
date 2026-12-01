@@ -82,6 +82,7 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
       <button id="go">Launch</button>
       <div id="result" style="margin-top:20px;padding:12px">Result box</div>
       <script>
+        document.getElementById("tier").dispatchEvent(new Event("change", { bubbles: true }));
         document.getElementById("go").addEventListener("click", () => {
           document.getElementById("result").textContent = "Created: " + document.getElementById("name").value;
         });
@@ -107,7 +108,7 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
       await page.type("#name", "Alpha");
       await page.click("#secret");
       await page.type("#secret", secret);
-      await page.selectOption("#tier", "team");
+      await page.locator("#tier").press("End");
       await page.click("#go");
       // Trigger focus mode via HUD button inside shadow root, then click #result
       await page.locator("#__tabretake_capture_hud").evaluate((host) => {
@@ -298,10 +299,14 @@ test("capture replays editor-managed input and a button with a regenerated ID", 
     const buttonId = `save-${++pageLoads}`;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.end(`<!doctype html>
-      <div id="editor" role="textbox" contenteditable="true" aria-placeholder="Write a memo" style="min-height:32px"></div>
+      <section id="editor-pane"><div class="editor">
+        <div class="editor-value" role="textbox" contenteditable="true" style="min-height:32px"></div>
+      </div></section>
+      <section id="output-pane"><div class="editor"><div class="editor-value" role="textbox"></div></div></section>
       <button id="${buttonId}" aria-label="Save memo">Save</button>
       <script>
-        const editor = document.getElementById("editor");
+        const editor = document.querySelector("#editor-pane .editor-value");
+        editor.addEventListener("focus", () => editor.parentElement.classList.add("focused"));
         editor.addEventListener("beforeinput", (event) => {
           if (event.inputType !== "insertText" || event.data === null) return;
           event.preventDefault();
@@ -320,7 +325,7 @@ test("capture replays editor-managed input and a button with a regenerated ID", 
     url,
     headless: true,
     onReady: async ({ page }) => {
-      const editor = page.getByRole("textbox");
+      const editor = page.locator("#editor-pane").getByRole("textbox");
       await editor.click();
       await editor.pressSequentially("Release memo");
       const saved = page.waitForResponse((response) => new URL(response.url()).pathname === "/save");
@@ -332,7 +337,7 @@ test("capture replays editor-managed input and a button with a regenerated ID", 
 
   assert.deepEqual(story.steps.map(({ action }) => action), ["type", "click"]);
   assert.equal(story.steps[0].value, "Release memo");
-  assert.equal(story.steps[0].selector, 'div[aria-placeholder="Write a memo"]');
+  assert.equal(story.steps[0].selector, "#editor-pane div.editor-value");
   assert.equal(story.steps[1].role, "button");
   assert.equal(story.steps[1].name, "Save memo");
   const storyPath = path.join(dir, "memo.json");
