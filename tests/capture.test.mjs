@@ -127,7 +127,7 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
   const serialized = JSON.stringify(result.story);
   assert.equal(serialized.includes(secret), false, "password must never be stored in captured story");
   assert.deepEqual(result.story.steps.map((s) => s.action), ["type", "select", "click", "focus"]);
-  assert.equal(result.story.steps[0].selector, "#name");
+  assert.equal(result.story.steps[0].selector, 'input[name="project-name"]');
   assert.equal(result.story.steps[0].value, "Alpha");
   assert.equal(result.story.steps[1].selector, "#tier");
   assert.equal(result.story.steps[1].value, "team");
@@ -207,6 +207,7 @@ test("runCaptureSession captures nested iframe interactions without duplicating 
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-frame-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const submitted = [];
+  let generation = 0;
   const server = createServer((req, res) => {
     const reqUrl = new URL(req.url, "http://localhost");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -216,13 +217,14 @@ test("runCaptureSession captures nested iframe interactions without duplicating 
       return;
     }
     if (reqUrl.pathname === "/inner") {
+      const fieldId = `task-input-${++generation}`;
       res.end(`<!doctype html>
-        <input id="task-input" placeholder="Embedded task">
+        <input id="${fieldId}" placeholder="Embedded task">
         <button id="add-btn" type="button">Add task</button>
         <div id="status"></div>
         <script>
           document.getElementById("add-btn").addEventListener("click", () => {
-            const val = document.getElementById("task-input").value;
+            const val = document.getElementById("${fieldId}").value;
             document.getElementById("status").textContent = "Saved: " + val;
             fetch("/save?task=" + encodeURIComponent(val));
           });
@@ -245,8 +247,8 @@ test("runCaptureSession captures nested iframe interactions without duplicating 
     onReady: async ({ page }) => {
       const frame = page.frameLocator("#embed");
       childHudCount = await frame.locator("#__tabretake_capture_hud").count();
-      await frame.locator("#task-input").click();
-      await frame.locator("#task-input").type("Inside frame");
+      await frame.getByPlaceholder("Embedded task").click();
+      await frame.getByPlaceholder("Embedded task").type("Inside frame");
       await frame.locator("#add-btn").click();
       await page.waitForTimeout(80);
       hostHudText = await page.locator("#__tabretake_capture_hud").evaluate((host) => {
@@ -262,6 +264,7 @@ test("runCaptureSession captures nested iframe interactions without duplicating 
   assert.match(hostHudText, /2 steps/);
   assert.equal(inspectConfig(result.story, { kind: "story" }).ok, true);
   assert.deepEqual(result.story.steps.map((s) => s.action), ["type", "click"]);
+  assert.equal(result.story.steps[0].selector, 'input[placeholder="Embedded task"]');
   assert.equal(result.story.steps[0].frame, "#embed");
   assert.equal(result.story.steps[1].frame, "#embed");
 

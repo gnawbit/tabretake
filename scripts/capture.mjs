@@ -216,7 +216,8 @@ function installCaptureScript(context) {
       return path.some((node) => node && node.id === HUD_ID);
     };
 
-    const escapeAttr = (value) => String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+    const escapeAttr = (value) => String(value).replace(/[\\"]/g, "\\$&")
+      .replace(/[\n\r\f]/g, (char) => CSS.escape(char));
     const cleanText = (value) => String(value || "").replace(/\s+/g, " ").trim();
 
     function cssPath(el) {
@@ -271,12 +272,21 @@ function installCaptureScript(context) {
           if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
         }
       }
+      const tag = target.tagName.toLowerCase();
+      if (tag === "input" || tag === "textarea" || target.isContentEditable) {
+        // Forms can regenerate element IDs on each load while field attributes stay the same.
+        for (const attr of ["name", "placeholder", "aria-placeholder", "aria-label"]) {
+          const value = target.getAttribute(attr);
+          if (!value) continue;
+          const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
+          if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
+        }
+      }
       if (target.id && document.querySelectorAll(`#${CSS.escape(target.id)}`).length === 1) {
         return { target, locator: { selector: `#${CSS.escape(target.id)}` } };
       }
-      const tag = target.tagName.toLowerCase();
       const nameAttr = target.getAttribute?.("name");
-      if ((tag === "input" || tag === "textarea" || tag === "select") && nameAttr) {
+      if (tag === "select" && nameAttr) {
         const sel = `${tag}[name="${escapeAttr(nameAttr)}"]`;
         if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
       }
