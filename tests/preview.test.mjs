@@ -55,8 +55,11 @@ test("preview executes the story and preserves existing recordings, including on
     assert.equal(report.command, "preview");
     assert.equal(report.error.code, "TARGET_NOT_FOUND");
     assert.equal(report.error.step.index, 2);
+    assert.equal(report.error.diagnostics.snapshotPath, path.join(out, "diagnostics", "step-3-snapshot.txt"));
+    assert.equal(report.error.diagnostics.screenshotPath, path.join(out, "diagnostics", "step-3-failure.png"));
     return true;
   });
+  assert.deepEqual((await readdir(path.join(out, "diagnostics"))).sort(), ["step-3-failure.png", "step-3-snapshot.txt"]);
   assert.equal(await readFile(path.join(out, "raw/keep.webm"), "utf8"), "existing recording");
   story.steps.pop();
   await writeFile(config, JSON.stringify(story));

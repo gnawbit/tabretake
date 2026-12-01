@@ -22,6 +22,10 @@ export function sanitizeUrl(rawUrl) {
   return raw.split(/[?#]/)[0];
 }
 
+function sanitizeTextUrls(text) {
+  return String(text || "").replace(/https?:\/\/[^\s<>"'\\]+/gi, sanitizeUrl);
+}
+
 export function extractLocatorSpec(step) {
   if (!step || typeof step !== "object") return null;
   const spec = {};
@@ -136,8 +140,19 @@ async function inspectTargetAndOcclusion(page, step, resolvedLocator) {
         const cx = r.left + r.width / 2;
         const cy = r.top + r.height / 2;
         if (cx >= 0 && cy >= 0 && cx < win.innerWidth && cy < win.innerHeight) {
-          const top = doc.elementFromPoint(cx, cy);
-          if (top && el !== top && !el.contains(top) && !top.contains(el)) {
+          let top = doc.elementFromPoint(cx, cy);
+          while (top?.shadowRoot) {
+            const inner = top.shadowRoot.elementFromPoint(cx, cy);
+            if (!inner || inner === top) break;
+            top = inner;
+          }
+          const includes = (ancestor, node) => {
+            for (let current = node; current; current = current.assignedSlot || current.parentElement || current.getRootNode().host) {
+              if (current === ancestor) return true;
+            }
+            return false;
+          };
+          if (top && !includes(el, top) && !includes(top, el)) {
             const tr = top.getBoundingClientRect();
             coveredBy = {
               tag: top.tagName.toLowerCase(),
@@ -192,6 +207,13 @@ function redactSecrets(text, secrets) {
   return out;
 }
 
+function redactAriaSnapshot(tree, secrets) {
+  // The accessibility tree emits link destinations as /url properties.
+  // Keep the accessible link names and omit the underlying destinations.
+  const withoutLinkDestinations = tree.replace(/^[ \t]*-[ \t]+\/url:[^\r\n]*(?:\r?\n|$)/gm, "");
+  return redactSecrets(sanitizeTextUrls(withoutLinkDestinations), secrets);
+}
+
 async function capturePageSnapshot(page, step, snapshotPath, meta) {
   const pageSecrets = await page.evaluate(() =>
     [...document.querySelectorAll('input[type="password"]')].map((el) => el.value).filter(Boolean),
@@ -211,9 +233,9 @@ async function capturePageSnapshot(page, step, snapshotPath, meta) {
     : "";
   const rawVisibleText = await page.evaluate(() => String(document.body?.innerText || "").replace(/\r\n/g, "\n").trim()).catch(() => "");
 
-  const ariaTree = redactSecrets(rawAriaTree, secrets);
-  const frameTree = redactSecrets(rawFrameTree, secrets);
-  const visibleText = redactSecrets(rawVisibleText, secrets);
+  const ariaTree = redactAriaSnapshot(rawAriaTree, secrets);
+  const frameTree = redactAriaSnapshot(rawFrameTree, secrets);
+  const visibleText = redactSecrets(sanitizeTextUrls(rawVisibleText), secrets);
 
   const sections = [
     "TabRetake Failure Snapshot",
@@ -285,7 +307,7 @@ function buildDiagnosticHint(code, diagnostics, diagnosticsDir, baseHint) {
   const location = saved.length
     ? `Diagnostics saved in ${diagnosticsDir} (${saved.join(", ")}).`
     : `Diagnostics directory: ${diagnosticsDir}.`;
-  return `${lead} ${location} Review the screenshot before sharing publicly, as it captures current page contents.`;
+  return `${lead} ${location} Review the snapshot and screenshot before sharing publicly, as they can contain current page contents.`;
 }
 
 /**
@@ -306,7 +328,7 @@ export async function collectStepFailureDiagnostics({
 
   const rawUrl = await Promise.resolve().then(() => page.url()).catch(() => "");
   const title = await page.title().catch(() => "");
-  const pageInfo = { url: sanitizeUrl(rawUrl), title: String(title || "") };
+  const pageInfo = { url: sanitizeUrl(rawUrl), title: sanitizeTextUrls(title) };
   const locator = extractLocatorSpec(step);
   const view = { width: viewport.width, height: viewport.height };
 

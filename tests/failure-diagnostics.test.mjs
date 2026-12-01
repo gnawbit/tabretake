@@ -31,7 +31,8 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
     const reqUrl = new URL(req.url, "http://127.0.0.1");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     if (reqUrl.pathname === "/iframe") {
-      res.end('<!doctype html><button id="inner-btn" style="width:120px;height:40px">Inner action</button>');
+      res.end('<!doctype html><button id="inner-btn" style="width:120px;height:40px">Inner action</button>' +
+        '<a href="/share?token=fixture-frame-query">Frame share link</a>');
       return;
     }
     if (reqUrl.pathname === "/iframe-covered") {
@@ -42,10 +43,24 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
     }
     const mode = reqUrl.pathname.slice(1);
     const covered = mode === "covered";
+    if (mode === "shadow" || mode === "shadow-covered") {
+      const markup = '<div id="nested"></div>';
+      const control = mode === "shadow"
+        ? '<button id="shadow-button" disabled>Shadow action</button>'
+        : '<button id="shadow-button">Shadow action</button><div id="shadow-blocker" style="position:fixed;inset:0;z-index:1">Loading</div>';
+      res.end(`<!doctype html><title>Shadow Fixture</title><div id="host"></div><script>
+        document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(markup)};
+        document.querySelector('#host').shadowRoot.querySelector('#nested')
+          .attachShadow({ mode: 'open' }).innerHTML = ${JSON.stringify(control)};
+      </script>`);
+      return;
+    }
     res.end(`<!doctype html>
       <title>Failure Fixture</title>
       <main>
         <h1>Workspace</h1>
+        <a href="/invite?token=fixture-link-query#fixture-link-fragment">Workspace invite</a>
+        <p>https://demo:fixture-url-password@example.invalid/share?token=fixture-visible-query</p>
         <input id="secret" type="password" value="super-secret-pass">
         <button id="submit-btn" style="position:absolute;left:40px;top:100px;width:160px;height:44px">Save changes</button>
         <button id="hidden-btn" style="display:none">Hidden action</button>
@@ -110,6 +125,23 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
       },
     },
     {
+      name: "shadow-disabled",
+      path: "/shadow?token=secret-query-token",
+      step: { action: "click", selector: "#shadow-button", timeout: 180, pause: 0 },
+      expectedCode: "STEP_TIMEOUT",
+      checkDiag: (d) => {
+        assert.equal(d.resolved.text, "Shadow action");
+        assert.equal(d.coveredBy, null);
+      },
+    },
+    {
+      name: "shadow-covered",
+      path: "/shadow-covered?token=secret-query-token",
+      step: { action: "click", selector: "#shadow-button", timeout: 180, pause: 0 },
+      expectedCode: "STEP_TIMEOUT",
+      checkDiag: (d) => assert.equal(d.coveredBy?.selector, "#shadow-blocker"),
+    },
+    {
       name: "iframe-covered",
       path: "/iframe-covered?token=secret-query-token",
       step: { action: "click", frame: "#embed", selector: "#inner-btn", timeout: 180, pause: 0 },
@@ -168,6 +200,15 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
     assert.match(snapshotText, /Visible Text Excerpt/);
     assert.ok(!snapshotText.includes("secret-query-token"));
     assert.ok(!snapshotText.includes("super-secret-pass"));
+    assert.doesNotMatch(snapshotText, /fixture-(?:link-query|link-fragment|frame-query|url-password|visible-query)/);
+    if (item.name === "covered") {
+      assert.match(snapshotText, /link "Workspace invite"/);
+      assert.match(snapshotText, /https:\/\/example\.invalid\/share/);
+    }
+    if (item.name === "iframe-covered") {
+      assert.match(snapshotText, /Frame Accessibility Snapshot/);
+      assert.match(snapshotText, /Frame share link/);
+    }
 
     const shotMeta = await sharp(path.join(outJson, "diagnostics", "step-2-failure.png")).metadata();
     assert.equal(shotMeta.format, "png");
