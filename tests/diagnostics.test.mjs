@@ -54,7 +54,12 @@ test("version and capabilities work outside the checkout", async () => {
 test("doctor JSON is a single report and rejects unknown arguments", async () => {
   const result = await run(["doctor", "--json"]).catch((error) => error);
   const report = JSON.parse(result.stdout);
-  assert.equal(result.stderr, "");
+  // Node 20.10 emits this warning when Sharp loads its JSON metadata.
+  const stderr = result.stderr.replace(
+    /^\(node:\d+\) ExperimentalWarning: Importing JSON modules is an experimental feature and might change at any time\r?\n(?:\(Use `node --trace-warnings \.\.\.` to show where the warning was created\)\r?\n)?/gm,
+    "",
+  );
+  assert.equal(stderr, "");
   assert.equal(report.version, version);
   assert.equal(report.checks.length, 8);
   assert.equal(report.ok, report.summary.errors === 0);
