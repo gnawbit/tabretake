@@ -72,8 +72,9 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
     main { display:grid; grid-template-columns:1.6fr 1fr; gap:16px; padding:16px 20px; flex:1; min-height:0; }
     @media (max-width:900px) { main { grid-template-columns:1fr; } }
     .stage { display:flex; flex-direction:column; gap:12px; }
-    .player-wrap { position:relative; background:#000; border-radius:12px; overflow:hidden; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; }
-    video { display:block; max-width:100%; max-height:68vh; width:100%; }
+    .player-wrap { position:relative; width:100%; max-width:calc(68vh * var(--video-ratio, 1) + 2px); align-self:center;
+      background:#000; border-radius:12px; overflow:hidden; border:1px solid var(--line); }
+    video { display:block; width:100%; height:auto; max-height:68vh; }
     .overlay { position:absolute; inset:0; cursor:crosshair; }
     .pin { position:absolute; width:20px; height:20px; border-radius:50%; border:2px solid #fff; background:rgba(108,92,231,0.55); transform:translate(-50%,-50%); pointer-events:none; box-shadow:0 0 0 4px rgba(108,92,231,0.28); }
     .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--panel); padding:10px 12px; border-radius:10px; border:1px solid var(--line); font-size:13px; }
@@ -145,6 +146,12 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
     const presetEl = document.getElementById("preset");
     const displayUrlEl = document.getElementById("displayUrl");
     const verticalEl = document.getElementById("vertical");
+    const fitVideo = () => {
+      const width = video.videoWidth || BOOT.width;
+      const height = video.videoHeight || BOOT.height;
+      if (width > 0 && height > 0) video.parentElement.style.setProperty("--video-ratio", String(width / height));
+    };
+    fitVideo();
     presetEl.value = BOOT.preset;
     displayUrlEl.value = BOOT.initialDisplayUrl || "your-app.com";
     document.getElementById("meta").textContent = BOOT.videoName + " · " + BOOT.width + "×" + BOOT.height + " · " + BOOT.duration.toFixed(2) + "s";
@@ -203,6 +210,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
     }
 
     overlay.addEventListener("click", (e) => {
+      if (!video.videoWidth || !video.videoHeight) return;
       video.pause();
       const rect = overlay.getBoundingClientRect();
       const x = round3(Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)));
@@ -218,7 +226,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
     document.getElementById("fwd").addEventListener("click", () => { video.pause(); video.currentTime = Math.min(video.duration || BOOT.duration, video.currentTime + 0.1); syncTime(); });
     seek.addEventListener("input", () => { video.currentTime = Number(seek.value); syncTime(); });
     video.addEventListener("timeupdate", syncTime);
-    video.addEventListener("loadedmetadata", syncTime);
+    video.addEventListener("loadedmetadata", () => { fitVideo(); syncTime(); });
     window.addEventListener("keydown", (e) => {
       if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
       if (e.code === "Space") { e.preventDefault(); video.paused ? video.play() : video.pause(); }
