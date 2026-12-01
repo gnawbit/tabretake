@@ -198,6 +198,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               Number(step.steps || 24),
               0,
               Number(step.timeout ?? 20000),
+              { from: step.from, waypoints: step.waypoints },
             );
             pushEvent("drag", point, { label: step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 600));

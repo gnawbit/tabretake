@@ -54,8 +54,8 @@ required errors first. Node.js 20.9+ is required; Chinese captions need a CJK sy
   `tabretake mark --video recording.mp4` for interactive timestamp picking. Read
   [recording input and branding](references/rendering.md); do not invent marks.
 - **Interactive capture:** `tabretake capture --url https://your-app.com --out demo.json --run`
-  Add drag gestures as `drag` steps in the saved story. Add `waitFor` after a
-  move or save to verify the expected result.
+  Capture records canvas strokes and same-document native HTML drops. Add any
+  missing gestures manually and use `waitFor` after a move or save.
   lets the user perform the steps in a visible browser and saves a reusable story.
 - **Example requested:** `tabretake demo --story readme|onboarding|release --port 0`
   runs a fictional bundled app (not evidence of external adoption).
@@ -127,7 +127,7 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
   authorized login state for 401/403. Dependency checks do not prove page access,
   and an HTTP error page is not a completed demo.
 - Missing runtime or fonts: inspect `doctor --json` and its recovery hints.
-- Captcha, anti-bot block, unresolvable cross-origin iframe, or canvas-only flow: use a user-provided
+- Captcha, anti-bot block, unresolvable cross-origin iframe, or an unsupported canvas interaction: use a user-provided
   recording with marks instead of trying to bypass the restriction.
   For standard nested iframes and double-click edits, use `frame` and `dblclick`.
 

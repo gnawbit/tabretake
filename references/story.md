@@ -36,7 +36,7 @@ An editable story:
 | `focus` | locator, `pause`, `caption`, `zoom`; measure the target after scrolling into view |
 | `type` | locator, `value`, `pause`, `caption`, `zoom` |
 | `select` | locator, `value` or `text`, `pause`, `caption`, `zoom` |
-| `drag` | locator, `dx`, `dy`, `steps`, `pause`, `caption`, `zoom` |
+| `drag` | locator, `dx`, `dy`, `from`, `waypoints`, `steps`, `pause`, `caption`, `zoom` |
 | `scroll` | `y`, `pause`, `caption`, `zoom` |
 | `press` | `key`, `pause`, `caption`, `zoom` |
 | `waitFor` | `selector`, `text` or `url`; optional `timeout`, `pause` |
@@ -50,6 +50,13 @@ partial). This keeps noninteractive headings behind controls. Each candidate
 selects its first visible match; hidden exact matches do not block a visible
 partial match. Use a scoped selector when labels repeat or overlap.
 `type` clears the field before typing.
+
+A drag starts at the locator's center by default. Use `from: { "x": 30, "y": 40 }`
+for a start measured in CSS pixels from the top-left of the element's padding box.
+`dx` and `dy` are the final displacement from the start. Optional `waypoints`
+give intermediate displacements in replay order. The straight path uses the
+`steps` count when waypoints are absent. Keep the recording viewport when replaying
+coordinate-sensitive gestures.
 
 `click` waits for an enabled, unobstructed target; its optional `timeout` is in
 milliseconds (default 20,000). Persistent blocking returns `STEP_TIMEOUT`.

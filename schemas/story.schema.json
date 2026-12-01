@@ -14,6 +14,15 @@
     }
   ],
   "definitions": {
+    "dragPoint": {
+      "type": "object",
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
     "brand": {
       "type": "object",
       "properties": {
@@ -208,6 +217,17 @@
         },
         "dy": {
           "type": "number"
+        },
+        "from": {
+          "$ref": "#/definitions/dragPoint",
+          "description": "Drag start in CSS pixels from the target's padding-box corner. Defaults to the target center."
+        },
+        "waypoints": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/dragPoint" },
+          "minItems": 1,
+          "maxItems": 256,
+          "description": "Intermediate drag offsets in CSS pixels from the starting pointer. The final offset is dx/dy."
         },
         "y": {
           "type": "number"

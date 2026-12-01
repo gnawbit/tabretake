@@ -47,6 +47,11 @@ function toStep(event, pause) {
 
   if (event.action === "type" || event.action === "select") {
     step.value = String(event.value ?? "");
+  } else if (event.action === "drag") {
+    step.dx = event.dx;
+    step.dy = event.dy;
+    if (event.from) step.from = event.from;
+    if (event.waypoints?.length) step.waypoints = event.waypoints;
   } else if (event.action === "press") {
     step.key = String(event.key || "Enter");
   } else if (event.action === "wait") {
@@ -445,6 +450,89 @@ function installCaptureScript(context) {
     }, true);
     document.addEventListener("keyup", () => flushEditableInput(), true);
 
+    let canvasDrag = null;
+    let pointerOrigin = null;
+    let nativeDrag = null;
+    let lastDragRelease = null;
+    const coordinate = (value) => Math.round(value * 100) / 100;
+    function offsetFromStart(drag, event) {
+      return { x: coordinate(event.clientX - drag.x), y: coordinate(event.clientY - drag.y) };
+    }
+    function dragOrigin(target, locator, event) {
+      const box = target.getBoundingClientRect();
+      const style = getComputedStyle(target);
+      return {
+        target, locator, x: event.clientX, y: event.clientY,
+        from: {
+          x: coordinate(event.clientX - box.left - parseFloat(style.borderLeftWidth)),
+          y: coordinate(event.clientY - box.top - parseFloat(style.borderTopWidth)),
+        },
+      };
+    }
+    function reportDrag(drag, event, waypoints) {
+      const end = offsetFromStart(drag, event);
+      lastDragRelease = { x: event.clientX, y: event.clientY };
+      stepCount += 1;
+      syncHud();
+      report({ kind: "step", action: "drag", ...drag.locator, from: drag.from,
+        dx: end.x, dy: end.y, waypoints, at: Date.now() });
+    }
+
+    document.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary || event.button !== 0) return;
+      lastDragRelease = null;
+      pointerOrigin = null;
+      if (isHudEvent(event) || focusMode) return;
+      const el = event.target;
+      if (el.nodeType !== 1) return;
+      const canvas = el.closest("canvas");
+      if (canvas) {
+        canvasDrag = { ...dragOrigin(canvas, { selector: cssPath(canvas) }, event), pointer: event.pointerId, points: [] };
+        return;
+      }
+      const { target, locator } = buildLocator(el);
+      pointerOrigin = dragOrigin(target, locator, event);
+    }, true);
+
+    document.addEventListener("pointermove", (event) => {
+      if (canvasDrag?.pointer !== event.pointerId) return;
+      const point = offsetFromStart(canvasDrag, event);
+      const previous = canvasDrag.points.at(-1);
+      if (point.x !== previous?.x || point.y !== previous?.y) canvasDrag.points.push(point);
+    }, true);
+
+    document.addEventListener("pointercancel", (event) => {
+      if (canvasDrag?.pointer === event.pointerId) canvasDrag = null;
+    }, true);
+
+    document.addEventListener("pointerup", (event) => {
+      if (event.isPrimary) pointerOrigin = null;
+      if (canvasDrag?.pointer !== event.pointerId) return;
+      const drag = canvasDrag;
+      canvasDrag = null;
+      const end = offsetFromStart(drag, event);
+      if (Math.hypot(end.x, end.y) < 3 && !drag.points.some(({ x, y }) => Math.hypot(x, y) >= 3)) return;
+      const stride = Math.max(1, Math.ceil(drag.points.length / 256));
+      const waypoints = drag.points.filter((_, index) => index % stride === 0);
+      reportDrag(drag, event, waypoints);
+    }, true);
+
+    document.addEventListener("dragstart", (event) => {
+      const source = event.target;
+      if (focusMode || isHudEvent(event) || source.getAttribute?.("draggable") !== "true") return;
+      // Read the source locator from before the drag so temporary styles and
+      // classes added by a sortable list do not become part of the story.
+      if (pointerOrigin && source.contains(pointerOrigin.target)) nativeDrag = pointerOrigin;
+    }, true);
+    document.addEventListener("drop", (event) => {
+      if (nativeDrag) reportDrag(nativeDrag, event);
+      nativeDrag = null;
+    }, true);
+    document.addEventListener("dragend", () => {
+      nativeDrag = null;
+      pointerOrigin = null;
+    }, true);
+
     document.addEventListener("change", (event) => {
       if (isHudEvent(event)) return;
       const el = event.target;
@@ -467,6 +555,8 @@ function installCaptureScript(context) {
     document.addEventListener("click", (event) => {
       flushEditableInput();
       if (isHudEvent(event)) return;
+      if (lastDragRelease && event.detail > 0 &&
+        Math.hypot(event.clientX - lastDragRelease.x, event.clientY - lastDragRelease.y) <= 2) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;
       const { target, locator } = buildLocator(rawTarget);

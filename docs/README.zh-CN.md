@@ -182,7 +182,7 @@ tabretake run --config demo.json --vertical --scale 2
 ```
 
 `capture` 会打开真实浏览器窗口，让你像平时一样点击、输入、选下拉框、快捷键标 `focus`（密码框自动脱敏不落盘），结束即生成可编辑的 `demo.json`，加上 `--run` 还可直接出片。
-拖动需要在保存的故事中手动添加 `drag` 步骤。移动看板卡片或保存表单后，加上 `waitFor` 来验证重放是否达到预期结果。
+画布笔划和同一文档内的原生 HTML 拖放会记录为 `drag` 步骤。其他手势可手动补写。移动看板卡片或保存表单后，加上 `waitFor` 验证重放结果。
 `init --auto` 会自动扫描目标网页，跳过空导航链接与危险按钮，优先主区域表单和主操作按钮生成多步骤故事。
 `run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看完整 DOM 控件清单（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
 `name` 仍是 HTML 属性，`selector` 是建议使用的 CSS 定位器。这是 DOM 清单，不是完整的无障碍树。

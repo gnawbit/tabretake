@@ -423,27 +423,37 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
   return { x, y };
 }
 
-export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600, timeout = 20000) {
+export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600, timeout = 20000, { from, waypoints } = {}) {
   const remaining = createDeadline(timeout, "drag");
 
   await locator.waitFor({ state: "visible", timeout: remaining() });
   await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
-  await locator.hover({ trial: true, timeout: remaining() });
+  await locator.hover({ trial: true, position: from, timeout: remaining() });
   const box = await locator.boundingBox({ timeout: remaining() });
   if (!box) throw new Error("Element has no bounding box");
 
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const origin = from ? await locator.evaluate((el, point) => {
+    const style = getComputedStyle(el);
+    return { x: point.x + parseFloat(style.borderLeftWidth), y: point.y + parseFloat(style.borderTopWidth) };
+  }, from, { timeout: remaining() }) : { x: box.width / 2, y: box.height / 2 };
+  const x = box.x + origin.x;
+  const y = box.y + origin.y;
   const endX = x + Number(dx || 0);
   const endY = y + Number(dy || 0);
 
   await page.mouse.move(x, y, { steps: 12 });
   await page.waitForTimeout(100);
   await page.mouse.down();
-  await page.waitForTimeout(80);
-  await page.mouse.move(endX, endY, { steps: Number(steps || 24) });
-  await page.waitForTimeout(120);
-  await page.mouse.up();
+  try {
+    await page.waitForTimeout(80);
+    for (const point of waypoints ?? []) {
+      await page.mouse.move(x + point.x, y + point.y);
+    }
+    await page.mouse.move(endX, endY, { steps: waypoints?.length ? 1 : Number(steps || 24) });
+    await page.waitForTimeout(120);
+  } finally {
+    await page.mouse.up();
+  }
   await page.waitForTimeout(pause);
 
   return { x: endX, y: endY };

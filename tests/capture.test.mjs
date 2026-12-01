@@ -204,6 +204,81 @@ test("runCaptureSession captures dblclick edits and replays them end-to-end", { 
   assert.deepEqual(savedValues, ["Final release note"]);
 });
 
+test("capture replays off-center canvas strokes and explicit HTML drops", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-drag-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const results = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/result") {
+      results.push(JSON.parse(url.searchParams.get("value")));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <canvas id="board" width="240" height="160" style="border:2px solid;display:block"></canvas>
+      <div role="button" id="tile" draggable="true" style="width:90px;padding:8px">Place tile</div>
+      <div id="slot" style="width:200px;height:100px;background:#eee">Target</div>
+      <script>
+        const board = document.getElementById("board");
+        const saveResult = (value) => fetch("/result?value=" + encodeURIComponent(JSON.stringify(value)));
+        const positions = [];
+        board.addEventListener("pointerdown", (event) => positions.push([event.offsetX, event.offsetY]));
+        board.addEventListener("pointermove", (event) => {
+          if (event.buttons === 1) positions.push([event.offsetX, event.offsetY]);
+        });
+        board.addEventListener("pointerup", () => saveResult(positions));
+        const tile = document.getElementById("tile");
+        const slot = document.getElementById("slot");
+        tile.addEventListener("dragstart", (event) => event.dataTransfer.setData("text/plain", "tile"));
+        slot.addEventListener("dragover", (event) => event.preventDefault());
+        slot.addEventListener("drop", (event) => {
+          event.preventDefault();
+          saveResult(event.dataTransfer.getData("text/plain"));
+        });
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const box = await page.locator("#board").boundingBox();
+      await page.mouse.move(box.x + 42, box.y + 62);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 73, box.y + 92);
+      await page.mouse.move(box.x + 122, box.y + 32);
+      const stroke = page.waitForResponse((response) => response.url().includes("/result"));
+      await page.mouse.up();
+      await stroke;
+      const drop = page.waitForResponse((response) => response.url().includes("/result"));
+      const source = await page.locator("#tile").boundingBox();
+      const dest = await page.locator("#slot").boundingBox();
+      await page.mouse.move(source.x + 30, source.y + 14);
+      await page.mouse.down();
+      await page.mouse.move(dest.x + 60, dest.y + 51, { steps: 24 });
+      await page.mouse.up();
+      await drop;
+      await page.locator("#__tabretake_capture_hud").getByRole("button", { name: "Save & Finish" }).click();
+    },
+  });
+  assert.deepEqual(story.steps.map(({ action }) => action), ["drag", "drag"]);
+  assert.deepEqual(story.steps[0].from, { x: 40, y: 60 });
+  assert.ok(story.steps[0].waypoints.some(({ x, y }) => x === 31 && y === 30));
+  assert.equal(story.steps[1].name, "Place tile");
+  const storyPath = path.join(dir, "drag.json");
+  await writeFile(storyPath, JSON.stringify(story));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.equal(results.length, 4);
+  assert.deepEqual(results[2][0], [40, 60]);
+  assert.ok(results[2].some(([x, y]) => x === 71 && y === 90));
+  assert.ok(results[2].some(([x, y]) => x === 120 && y === 30));
+  assert.equal(results[3], "tile");
+});
+
 test("capture replays editor-managed input and a button with a regenerated ID", { timeout: 45000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-editor-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
