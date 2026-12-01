@@ -51,7 +51,7 @@ Already have a screen recording? Supply timestamp marks to
 ### 🚀 Quick Taste (Zero-Wait with Local Chrome/Edge)
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.5
+npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo --preset daylight
 ```
 
@@ -106,7 +106,7 @@ edit and run again after a release.
 Install the CLI from npm.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.5
+npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo
 ```
 
@@ -144,7 +144,7 @@ replace `node bin/tabretake.mjs` with `tabretake`.
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.5" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -155,7 +155,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.5"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.6"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -188,6 +188,7 @@ tabretake run --config demo.json --vertical --scale 2
 ```
 
 `capture` opens a browser window so you can click, type, select, and pin focus points directly — saving an editable `demo.json` (never storing password values) and optionally rendering immediately with `--run`.
+Add drag gestures as `drag` steps in the saved story. Follow a board move or save with `waitFor` to verify the result on replay.
 `init --auto` scans your target page, skips navigation dead links and destructive actions, prioritizes main form/CTA controls, and generates a runnable multi-step story with captions.
 `run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect all DOM controls (including ARIA/HTML `label` and native select `options`).
 `name` remains the HTML attribute and `selector` is the suggested CSS locator; this is a DOM inventory rather than a full accessibility tree.
@@ -217,8 +218,9 @@ demo/
 Run `tabretake preview --config demo.json` to execute the story in a visible
 browser before recording. Preview performs the actual clicks and edits against
 your app. Use disposable demo data and reset it before recording. It reports
-each step, preserves existing recordings, and writes only explicit `screenshot`
-steps. Add `--headless --json` for automation and `--storage-state auth.json`
+each step and preserves existing recordings. A `screenshot` step saves an image,
+and a failed step saves a diagnostic screenshot and text snapshot.
+Add `--headless --json` for automation and `--storage-state auth.json`
 for authenticated flows.
 
 After an action reveals a result, wait for it and focus the camera on it.
@@ -329,7 +331,7 @@ TabRetake mark. Chinese text automatically uses a CJK font.
 
 Both 16:9 landscape and 9:16 portrait outputs fit the source video's aspect ratio
 and reserve dedicated space below the content for captions. For a mobile flow,
-inspect with `plan --viewport 390x844`, then record at the same viewport.
+inspect with `plan --viewport 390x844`, then preview at the same viewport. Add steps for controls that move into responsive menus.
 For a compact desktop form, try `--viewport 1080x720` or `--vertical --zoom 1 --vertical-zoom 1.35`–`1.8` to keep landscape overview while enlarging portrait focus targets (`vertical.zoom` saves it in config; the CLI flag takes precedence). Steps with `zoom: false` keep the full view. Review the result for cropped context.
 
 ## Commands
@@ -378,8 +380,9 @@ to your config.
 
 `init`, `capture`, `plan`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr).
 Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs;
-step failures include `error.diagnostics` (`locator`, `resolved`, `coveredBy`, sanitized `page`, `viewport`) and save an accessibility/text snapshot plus failure PNG under `<out>/diagnostics/` (review screenshots before sharing publicly);
-captions start when an action completes and hold during its `pause`.
+Step failures include `error.diagnostics` (`locator`, `resolved`, `coveredBy`, sanitized `page`, `viewport`) and save an accessibility/text snapshot plus failure PNG under `<out>/diagnostics/`.
+The snapshot omits accessibility link destinations and strips credentials, queries and fragments from HTTP(S) URLs in page text. Review both files before sharing since they can still include app content.
+Captions start when an action completes and hold during its `pause`.
 Run manual `--login` in an interactive terminal without `--json`, then reuse `--storage-state` in automation.
 
 ```bash

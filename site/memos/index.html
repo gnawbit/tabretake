@@ -19,7 +19,7 @@
 <h1>Write a memo and find it again</h1><p>Write in the real rich-text editor, save the memo, open Search, find it by a phrase, then focus the camera on the matching content.</p>
 <p>Maintainer-run reproduction using the unmodified <a href="https://github.com/usememos/memos/releases/tag/26.11.2">Memos 26.11.2 official release</a> and fictional local data. Upstream development and branding belong to the project authors. External adoption is tracked separately.</p>
 <p><a class="download" href="story.json" download="memos-story.json">Download the story</a></p>
-<h2>Install TabRetake</h2><pre><code>npm install --global @gnawbit/tabretake@0.5.5
+<h2>Install TabRetake</h2><pre><code>npm install --global @gnawbit/tabretake@0.5.6
 tabretake setup</code></pre>
 <h2>Start a local instance</h2><p>These Windows PowerShell commands were tested with the x64 official release. Run them in a new disposable directory. Other platforms can use the matching <a href="https://github.com/usememos/memos/releases/tag/26.11.2">upstream release</a>.</p>
 <pre><code>Invoke-WebRequest https://github.com/usememos/memos/releases/download/26.11.2/memos_26.11.2_windows_amd64.zip -OutFile app.zip
@@ -37,6 +37,7 @@ tabretake render --config demo-memos/record.json --vertical --json</code></pre>
 <h2>Preview and retake</h2><pre><code>tabretake preview --config memos-story.json --storage-state auth.json</code></pre>
 <p>Preview executes the same app changes. Remove the previously created demo entry before repeating the same story, or use a unique name consistently across its steps. Replace every occurrence of “check keyboard navigation” with “verify mobile layout” in a copy of the story. This updates both the memo content and the search phrase.</p>
 <h2>Observed result</h2><p>Windows verification on 2026-11-23 produced two takes lasting 11.8 and 11.1 seconds. Both were rendered into landscape and portrait MP4, GIF and posters. The second take reused the same step structure with new fictional content. The application and saved login state were reused.</p>
+<p>For a 390 × 844 browser viewport, add an <code>Escape</code> press after typing to dismiss hashtag suggestions before Save. Add a click on <strong>Open navigation</strong> before Search. Preview the adapted story at that viewport before recording.</p>
 <p class="note">Inspect your rendered output at its intended viewing size. The desktop layout retains small text in the portrait frame. The checked flow uses English UI labels and the pinned upstream version.</p>
 <footer><a href="../">All examples</a> · <a href="https://github.com/usememos/memos">Memos source</a> · <a href="https://github.com/gnawbit/tabretake">TabRetake source</a></footer>
 </main></body></html>

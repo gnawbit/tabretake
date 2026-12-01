@@ -19,7 +19,7 @@
 <h1>Create a task and move it across a real Kanban board</h1><p>Create a task in Inbox, switch to Kanban, drag it into Doing, wait for the card in its destination column, then focus the camera on the result.</p>
 <p>Maintainer-run reproduction using the unmodified <a href="https://github.com/go-vikunja/vikunja/releases/tag/v2.8.0">Vikunja v2.8.0 official release</a> and fictional local data. Upstream development and branding belong to the project authors. External adoption is tracked separately.</p>
 <p><a class="download" href="story.json" download="vikunja-story.json">Download the story</a></p>
-<h2>Install TabRetake</h2><pre><code>npm install --global @gnawbit/tabretake@0.5.5
+<h2>Install TabRetake</h2><pre><code>npm install --global @gnawbit/tabretake@0.5.6
 tabretake setup</code></pre>
 <h2>Start a local instance</h2><p>These Windows PowerShell commands were tested with the x64 official release. Run them in a new disposable directory. Other platforms can use the matching <a href="https://github.com/go-vikunja/vikunja/releases/tag/v2.8.0">upstream release</a>.</p>
 <pre><code>Invoke-WebRequest https://github.com/go-vikunja/vikunja/releases/download/v2.8.0/vikunja-v2.8.0-windows-4.0-amd64.exe-full.zip -OutFile app.zip
@@ -43,6 +43,7 @@ tabretake render --config demo-vikunja/record.json --vertical --json</code></pre
 <p>Keep auth.json local and add it to your project's ignore list. The story and application may create real entries in this disposable instance.</p>
 <h2>Preview and retake</h2><pre><code>tabretake preview --config vikunja-story.json --storage-state auth.json</code></pre>
 <p>Preview executes the same app changes. Remove the previously created demo entry before repeating the same story, or use a unique name consistently across its steps. Replace every occurrence of “Draft launch announcement” with “Review launch checklist” in a copy of the story. Keep the 1280 × 800 viewport because the drag uses a 316-pixel horizontal offset. The waitFor step verifies the destination column.</p>
+<p>Add the <code>drag</code> step manually when you start from an interactive capture. Keep the destination check so a replay only passes after the card appears in Doing.</p>
 <h2>Observed result</h2><p>Windows verification on 2026-11-23 produced two takes lasting 9.0 and 8.9 seconds. Both were rendered into landscape and portrait MP4, GIF and posters. The second take reused the same step structure with new fictional content. The application and saved login state were reused.</p>
 <p class="note">Inspect your rendered output at its intended viewing size. The desktop layout retains small text in the portrait frame. The checked flow uses English UI labels and the pinned upstream version.</p>
 <footer><a href="../">All examples</a> · <a href="https://github.com/go-vikunja/vikunja">Vikunja source</a> · <a href="https://github.com/gnawbit/tabretake">TabRetake source</a></footer>

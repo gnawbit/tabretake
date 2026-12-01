@@ -9,6 +9,9 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 
 ## Behavioral Changes by Release
 
+* **v0.5.6**:
+  * New captures prefer unique text-field attributes and button or link names. Editors that consume `beforeinput` can capture plain text even if they skip the native `input` event.
+  * Failure snapshots omit accessibility link destinations and redact URL credentials, queries and fragments from HTTP(S) page text. Obstruction diagnostics inspect nested open shadow roots.
 * **v0.5.5**:
   * Step failures in `record`, `preview`, `run`, `capture --run`, and `demo` emit structured `error.diagnostics` (`stepIndex`, `action`, `locator`, `resolved`, `coveredBy`, sanitized `page.url`, `page.title`, `viewport`, `snapshotPath`, `screenshotPath`) and save `<out>/diagnostics/step-<N>-snapshot.txt` plus `step-<N>-failure.png` (never written on success).
 * **v0.5.4**:

@@ -1,0 +1,125 @@
+{
+  "date": "2026-12-01",
+  "kind": "Maintainer-run capture, replay, and render check against unmodified upstream applications",
+  "targetVersion": "0.5.6",
+  "baselineCommit": "6f4cbf3",
+  "platform": "Windows x64",
+  "browser": "System Chrome in Playwright",
+  "node": "24.18.0",
+  "externalAdoption": false,
+  "setup": "Automated real browser interactions through the capture session. Separate disposable SQLite instances and local test accounts for the two authenticated apps. Replays used fresh browser contexts and unique fictional values when the app persisted records.",
+  "cases": [
+    {
+      "application": "TodoMVC",
+      "upstreamCommit": "ff43b02e59dfa604386bb382034b2cd07c2bcd8a",
+      "story": "site/todomvc/story.json",
+      "viewport": [
+        640,
+        560
+      ],
+      "capturedActions": [
+        "type",
+        "press",
+        "dblclick",
+        "type",
+        "press"
+      ],
+      "captureReplay": "The unchanged capture passed preview and run. A separate preview with a result condition verified the edited task.",
+      "curatedReplay": "Task creation, completion, filtering and return to the full list passed preview and export.",
+      "exportedDurationSeconds": 13.046
+    },
+    {
+      "application": "Vikunja",
+      "upstreamVersion": "v2.8.0",
+      "story": "site/vikunja/story.json",
+      "viewport": [
+        1280,
+        800
+      ],
+      "baseline": "The task textarea ID changed after reload. The captured ID failed at step 1 with TARGET_NOT_FOUND.",
+      "captureReplay": "A unique placeholder locator let preview and run pass. The live capture moved its card into Doing, but the saved story contained type, click, click. Both replays left their newly created cards in To-Do.",
+      "curatedReplay": "The manual 316-pixel drag plus destination waitFor passed at 1280x800, 800x700 and 390x844 with this app version and data. Export was checked at 1280x800.",
+      "exportedDurationSeconds": 9.563
+    },
+    {
+      "application": "Memos",
+      "upstreamVersion": "26.11.2",
+      "story": "site/memos/story.json",
+      "viewport": [
+        1280,
+        800
+      ],
+      "baseline": "The new-account welcome guide blocked the editor until skipped. After that, capture omitted the memo body and saved generated button IDs. Preview failed on Save.",
+      "editorEvents": {
+        "beforeinput": 26,
+        "input": 0,
+        "keydown": 26,
+        "keyup": 26
+      },
+      "captureReplay": "After adding the controlled editor fallback and stable named controls, preview and run both passed. An explicit result condition verified that the new memo was found after search.",
+      "curatedReplay": "Write, save, search and focus passed preview and export after saving the login state with onboarding dismissed.",
+      "exportedDurationSeconds": 12.537,
+      "narrowReplay": {
+        "viewport": [
+          390,
+          844
+        ],
+        "desktopStory": "Failed at Search. The button had moved into the navigation drawer.",
+        "navigationOnly": "Preview passed on a fresh account. The next recording timed out on Save when a previously saved hashtag triggered suggestions over the button.",
+        "adaptedStory": "Press Escape after typing and click Open navigation before Search. Preview and export both passed in a disposable instance, with different phrases across the two takes.",
+        "exportedDurationSeconds": 15.073
+      }
+    }
+  ],
+  "releaseChanges": [
+    "Prefer unique text-field attributes or named buttons and links ahead of generated IDs.",
+    "Capture plain text from editors that update content during beforeinput without emitting input.",
+    "Omit accessibility link destinations and strip HTTP(S) credentials, query strings and fragments from snapshot text.",
+    "Distinguish open shadow roots' hosts from actual blockers. Document the additional snapshot and screenshot on failed preview."
+  ],
+  "media": {
+    "verifiedRuns": 4,
+    "fullyDecodedMp4AndGifFiles": 16,
+    "checkedNonblankPosters": 8,
+    "layouts": [
+      [
+        1920,
+        1080
+      ],
+      [
+        1080,
+        1920
+      ]
+    ],
+    "visualReview": "Reviewed frames from the portrait exports at 360x640. Desktop Vikunja and Memos text was small. The Memos narrow capture improved readability but the focused frame cropped the start of a line. The Vikunja 1.85x portrait focus rerender made board labels and cards larger, cropped surrounding context, and left the earlier overview unchanged."
+  },
+  "windowsRegressionSuite": {
+    "passed": 98,
+    "failed": 0,
+    "platformSkipped": 1
+  },
+  "remaining": [
+    {
+      "priority": 1,
+      "finding": "Interactive capture omits drag. A green preview or run can miss the intended move.",
+      "currentWorkaround": "Add drag and a destination waitFor to the saved story.",
+      "followUp": "Evaluate capturing the drag source and destination and verify the resulting app state on both native and pointer-driven sortable controls."
+    },
+    {
+      "priority": 2,
+      "finding": "Responsive menus and app state change what can be clicked. Memos onboarding and hashtag suggestions caused distinct failures.",
+      "currentWorkaround": "Dismiss onboarding before saving login state, preview with the final viewport, and include modal or drawer steps when needed."
+    },
+    {
+      "priority": 3,
+      "finding": "Portrait overview and focus need separate visual checks. Zoom can crop targets and nearby context, while a wide overview squeezes text.",
+      "currentWorkaround": "Record a suitable viewport and use per-step zoom settings. Inspect the real export at its delivery size.",
+      "followUp": "Compare readability and text clipping across the maintained real app examples before changing defaults."
+    }
+  ],
+  "scopeLimits": [
+    "The Memos scenario verified plain text typed into a rich editor. Preserving rich formatting, pasted objects and arbitrary shortcuts was outside this run.",
+    "The 390-pixel viewport was exercised in a desktop browser. No physical mobile device or other operating system was used for the upstream applications.",
+    "Preview changes app state. Local state persisted between takes, and real user first success, repeat use and external adoption remain unmeasured."
+  ]
+}

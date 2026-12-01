@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.5.5"
+  version: "0.5.6"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.9+, local Chrome/Edge or Chromium via tabretake setup, Windows/macOS/Linux. Target app access is required. Rendering is local.
 ---
@@ -13,7 +13,8 @@ metadata:
 
 Use `tabretake preview --config story.json --headless --json` to check steps
 before recording. It executes real app changes; reset demo data before a retake.
-It preserves recordings and writes only explicitly requested screenshots.
+It preserves recordings. A `screenshot` step saves an image, and a failed step
+saves a diagnostic screenshot and text snapshot.
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
 
@@ -28,7 +29,7 @@ For legacy release notes (v0.4.0 and earlier / `demo-reel`), see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global @gnawbit/tabretake@0.5.5`.
+If missing, install with `npm install --global @gnawbit/tabretake@0.5.6`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup [--proxy <url>] [--json]` (if download times out in restricted networks,
@@ -53,6 +54,8 @@ required errors first. Node.js 20.9+ is required; Chinese captions need a CJK sy
   `tabretake mark --video recording.mp4` for interactive timestamp picking. Read
   [recording input and branding](references/rendering.md); do not invent marks.
 - **Interactive capture:** `tabretake capture --url https://your-app.com --out demo.json --run`
+  Add drag gestures as `drag` steps in the saved story. Add `waitFor` after a
+  move or save to verify the expected result.
   lets the user perform the steps in a visible browser and saves a reusable story.
 - **Example requested:** `tabretake demo --story readme|onboarding|release --port 0`
   runs a fictional bundled app (not evidence of external adoption).
@@ -92,7 +95,8 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`), or output orientation.
    pass `--scale 2` for HiDPI Retina recording when zooming in.
    Use `--vertical --zoom 1 --vertical-zoom 1.8` to keep landscape overview while
    enlarging portrait focus targets (`vertical.zoom` saves it in config; `zoom: false`
-   keeps full view). Record narrow viewports (e.g. `390x844`) for mobile flows.
+   keeps full view). Preview mobile stories at the intended viewport (e.g. `390x844`)
+   and add steps for any controls that move into responsive menus.
 
 4. Inspect the generated poster and video, then return clickable paths to the actual
    artifacts. Re-record after flow changes; re-render `record.json` after caption,
@@ -114,8 +118,8 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
   sanitized `page`, `viewport`, `snapshotPath`, `screenshotPath`). Step failures
   write a text/accessibility snapshot and PNG screenshot under `<out>/diagnostics/`
   (never on success); read the snapshot or screenshot to fix the locator or
-  blocking overlay before retrying (`Hint:` warns to inspect screenshots before
-  sharing publicly). Do not repeat an unchanged failing command.
+  blocking overlay before retrying. Review both diagnostic files before sharing
+  publicly, since they can include app content. Do not repeat an unchanged failing command.
   `click` waits for an enabled, unobstructed target using step `timeout`
   (milliseconds; default 20,000).
 - `PAGE_UNREACHABLE`: check the URL, local app server and browser network/proxy

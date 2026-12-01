@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.6 — 2026-12-01
+
+- Prefer unique field attributes and button or link names when capturing controls with generated IDs.
+- Capture plain text from editors that handle `beforeinput` and update the editor without emitting `input`.
+- Omit accessibility link destinations and strip HTTP(S) credentials, queries and fragments from failure snapshot text. Ask users to review both diagnostic files before sharing.
+- Follow hit testing into nested open shadow roots to distinguish a real blocker from the target's own host.
+- Document the diagnostic files written on preview failure and how to verify manually added drag steps.
+
 ## 0.5.5 — 2026-11-30
 
 - Emit failure-only step diagnostics in `record`, `preview`, `run`, `capture --run`, and `demo` without altering any success-path output or artifacts:

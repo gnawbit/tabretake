@@ -50,7 +50,7 @@
 ### 🚀 零等待极速体验（自动适配本机 Chrome/Edge）
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.5
+npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo --preset daylight
 ```
 
@@ -104,7 +104,7 @@ tabretake demo --preset daylight
 从 npm 安装 CLI。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.5
+npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo
 ```
 
@@ -141,7 +141,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.5" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -151,7 +151,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.5" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.5"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.6"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -182,6 +182,7 @@ tabretake run --config demo.json --vertical --scale 2
 ```
 
 `capture` 会打开真实浏览器窗口，让你像平时一样点击、输入、选下拉框、快捷键标 `focus`（密码框自动脱敏不落盘），结束即生成可编辑的 `demo.json`，加上 `--run` 还可直接出片。
+拖动需要在保存的故事中手动添加 `drag` 步骤。移动看板卡片或保存表单后，加上 `waitFor` 来验证重放是否达到预期结果。
 `init --auto` 会自动扫描目标网页，跳过空导航链接与危险按钮，优先主区域表单和主操作按钮生成多步骤故事。
 `run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看完整 DOM 控件清单（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
 `name` 仍是 HTML 属性，`selector` 是建议使用的 CSS 定位器。这是 DOM 清单，不是完整的无障碍树。
@@ -210,7 +211,7 @@ demo/
 
 录制前运行 `tabretake preview --config demo.json`，可在可见浏览器中执行故事并查看步骤进度。
 预览会实际点击和修改应用数据，请使用演示数据并在录制前重置。
-已有录制会保留，只有显式 `screenshot` 步骤写出截图。
+已有录制会保留。`screenshot` 步骤会保存截图，步骤失败时也会自动保存诊断截图和文本快照。
 自动化可加 `--headless --json`，登录后流程可加 `--storage-state auth.json`。
 
 操作后先等待结果出现，再把镜头聚焦到结果元素。
@@ -313,7 +314,7 @@ demo/
 中文会自动用 CJK 字体。
 
 横屏（16:9）与竖屏（9:16）均会按源视频比例自适应留白，并在画面下方留出专用字幕区。
-移动端流程可先用 `plan --viewport 390x844` 检查布局，再用相同 viewport 录制。
+移动端流程可先用 `plan --viewport 390x844` 检查布局，再用相同视口预览。控件收进响应式菜单时，需要在故事里补上打开菜单的步骤。
 对于紧凑表单桌面页，可尝试 `--viewport 1080x720` 或 `--vertical --zoom 1 --vertical-zoom 1.35`–`1.8` 以保持横屏全景、单独放大竖屏焦点；故事中的 `vertical.zoom` 可保存竖屏倍率，命令行参数优先；`zoom: false` 的步骤仍显示全景。放大后需检查是否裁掉顶部标题或上下文。
 
 首次在自己的项目试用后，可[反馈首次演示结果](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)，
@@ -362,7 +363,8 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 `"$schema": "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json"`。
 
 `init`、`capture`、`plan`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr）。
-导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR` 且不回显敏感 URL；步骤失败会在错误正文与 `--json` `error.diagnostics` 中输出 `locator`、`resolved`、`coveredBy`、脱敏页面信息与视口，并在 `<out>/diagnostics/` 保存可访问性/文本快照与失败截图（公开分享截图前请先检查页面内容）；动作完成后字幕即刻显示并在 `pause` 期间保持。
+导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。步骤失败会输出 `locator`、`resolved`、`coveredBy`、脱敏页面信息与视口，结果也会出现在 `--json` 的 `error.diagnostics` 中。`<out>/diagnostics/` 会保存可访问性/文本快照与失败截图。
+文本快照省略可访问性树的链接地址，并剔除页面文本中 HTTP(S) 地址的凭据、查询参数和片段。两个文件仍可能包含页面内容，公开分享前都应检查。字幕在动作完成后显示，并在 `pause` 期间保持。
 手动 `--login` 需在交互终端运行且不带 `--json`，自动调用使用 `--storage-state`。
 
 ```bash
