@@ -71,6 +71,18 @@ accuracy or directory ranking.
 Open an issue with the bug template. Redact URLs, cookies and customer data
 from logs and configs.
 
+## Publishing a release
+
+When pinned install commands change, publish the release tag at the verified
+commit on the release branch. Check that the public npm registry serves the new
+`latest` archive and that a clean install works before advancing `main`. This
+keeps the GitHub README's install commands usable during registry propagation.
+
+Pages deploys the version pinned on `main` after checking its Git tag, npm
+`latest`, and archive integrity. It checks again after a successful Release run.
+If npm is still propagating after that run's retries, rerun Pages once the
+archive is available.
+
 ## Security
 
 If you find a vulnerability, follow [SECURITY.md](SECURITY.md) instead of
