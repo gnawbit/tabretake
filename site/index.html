@@ -158,13 +158,15 @@
           into README GIFs, MP4s and PNG posters in 16:9 and 9:16. Add click zooms
           and captions locally, then re-run editable JSON steps after UI changes.
         </p>
+        <p class="note">Use Node.js 22 or 24. On Linux without a working browser,
+          run <code>tabretake setup --with-deps</code> after installing the CLI and before the demo.</p>
         <div class="install">
           <code id="cli-commands">npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo --preset daylight</code>
           <button type="button" data-copy="cli-commands" aria-label="Copy CLI commands">Copy</button>
         </div>
-        <p class="note">CLI: Node 20.9+ on Windows, macOS &amp; Linux.
-          Uses local Chrome/Edge automatically or pinned Chromium via <code>tabretake setup</code>.
+        <p class="note">TabRetake can use local Chrome or Edge. On Windows and macOS,
+          <code>tabretake setup</code> installs pinned Chromium.
           FFmpeg and ffprobe are included. Output videos have no audio.
           <a href="https://github.com/gnawbit/tabretake#install">Installation details</a>.
         </p>
@@ -174,7 +176,7 @@ tabretake demo --preset daylight</code>
             <code id="skill-command">npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill tabretake</code>
             <button type="button" data-copy="skill-command" aria-label="Copy Skill command">Copy</button>
           </div>
-          <p class="note">Run in your target project after installing the CLI. Skills CLI needs Node 22.20+.
+          <p class="note">Run in your target project after installing the CLI. Use Node 22.20 or later in the 22 series, or Node 24.
             <a href="https://github.com/gnawbit/tabretake#install">Client selection and Claude Code plugin</a> ·
             <a href="llms.txt">llms.txt</a>
           </p>
@@ -190,17 +192,17 @@ tabretake demo --preset daylight</code>
       <section class="workflows" aria-label="Choose your input">
         <div class="card">
           <h2>Web app URL + JSON steps</h2>
-          <p>Runs with local Chrome/Edge immediately or pinned Chromium via <code>tabretake setup</code>.
-            Use <code>capture</code> to record clicks interactively, or <code>init --auto</code> and <code>plan</code>,
-            then <code>run --vertical --scale 2</code>.</p>
-          <p>Keep the story with your app and update its steps when the UI changes.
+          <p>Use <code>capture</code> to record clicks interactively, or start with
+            <code>init --auto</code> and <code>plan</code>.</p>
+          <p>Use <code>tabretake run --config demo.json</code> to record and export.
+            When the UI changes, update the story as needed and run it again.
             <a href="https://github.com/gnawbit/tabretake#quickstart">Record a web flow</a>.</p>
         </div>
         <div class="card">
           <h2>Existing recording + timestamp marks</h2>
           <p>Supply a local video and click directly on zoom targets using
             <code>tabretake mark --video recording.mp4</code>, or author a JSON <code>marks</code>
-            file and render it locally.</p>
+            file. Use <code>tabretake render</code> to export from the existing video or a saved timeline.</p>
           <p>Rendering uses no Chromium. If the browser is the only failed
             <code>doctor</code> check, you can continue; fix other required errors first.
             <a href="https://github.com/gnawbit/tabretake#use-an-existing-screen-recording">Render an existing recording</a>.</p>

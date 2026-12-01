@@ -6,7 +6,7 @@ metadata:
   author: gnawbit
   version: "0.5.6"
   repository: https://github.com/gnawbit/tabretake
-  compatibility: Node.js 20.9+, local Chrome/Edge or Chromium via tabretake setup, Windows/macOS/Linux. Target app access is required. Rendering is local.
+  compatibility: Node.js 22 or 24 recommended on Windows, macOS, and Linux. Browser recording requires Chrome, Edge, or Playwright Chromium. Target app access is required. Rendering is local.
 ---
 
 # TabRetake by gnawbit
@@ -32,8 +32,9 @@ Use an installed `tabretake` CLI when available. For a source checkout, replace
 If missing, install with `npm install --global @gnawbit/tabretake@0.5.6`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
-`tabretake setup [--proxy <url>] [--json]` (if download times out in restricted networks,
-use `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright`).
+`tabretake setup`. On Linux, use `tabretake setup --with-deps` to install Chromium
+and its system dependencies. If the download times out in restricted networks,
+pass `--proxy <url>` or use `PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright`.
 
 ```bash
 tabretake --version
@@ -45,7 +46,7 @@ Query `capabilities --json` before choosing flags. `doctor --json` reports requi
 errors and optional font warnings; it checks browser presence without launching one.
 Rendering an existing recording or saved timeline does not need a browser: if `chromium`
 is the only failed required check, continue to `validate` and `render`. Fix other
-required errors first. Node.js 20.9+ is required; Chinese captions need a CJK system font.
+required errors first. Chinese captions need a CJK system font.
 
 ## Choose the input
 

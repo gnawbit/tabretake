@@ -3,7 +3,7 @@
 [English](../README.md) · 简体中文
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D20.9-339933?logo=node.js&logoColor=white)](../package.json)
+[![推荐 Node.js 22 或 24](https://img.shields.io/badge/node-22%20or%2024-339933?logo=node.js&logoColor=white)](#安装)
 [![最新发行版](https://img.shields.io/github/v/release/gnawbit/tabretake?label=latest%20release&color=6c5ce7)](https://github.com/gnawbit/tabretake/releases/latest)
 [![npm 版本](https://img.shields.io/npm/v/@gnawbit/tabretake?color=6c5ce7&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
 [![npm 周下载](https://img.shields.io/npm/dw/@gnawbit/tabretake?color=339933&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
@@ -28,10 +28,10 @@
 
 | 维度 | 规格说明 |
 |---|---|
-| **运行环境与协议** | Node.js `>=20.9.0`，MIT 协议，100% 本地运行（无云端上传、无遥测收集） |
+| **运行环境与协议** | 推荐 Node.js 22 或 24，MIT 协议，100% 本地运行（无云端上传、无遥测收集） |
 | **浏览器引擎** | Playwright Chromium，支持未执行 `setup` 时自动回退本机 **Chrome / Edge**（`--browser auto`） |
 | **双输入模式** | (1) 交互式 `capture` / `init --auto` / 可编辑 JSON 步骤 · (2) 已有录屏（OBS/QuickTime）+ 可视化 `mark` 打点 |
-| **输出产物** | `16:9` 1080p MP4、`README GIF`（9–12 秒短片段约 400–900 KB）、`9:16` 竖屏 MP4/GIF、PNG 封面、`record.json`（支持 2x HiDPI `--scale 2`） |
+| **输出产物** | `16:9` 1080p MP4、README GIF、`9:16` 竖屏 MP4/GIF、PNG 封面、`record.json`（支持 2x HiDPI `--scale 2`） |
 | **内置品牌主题** | `midnight`（暗夜紫）、`daylight`（浅色极简）、`paper`（暖纸复古）、`slate`（石板翠绿）、`glass`（玻璃白） |
 | **平台与智能体** | Windows、macOS、Linux · 支持 Claude Code、Codex、Cursor 及所有 [Agent Skills](https://agentskills.io) 客户端 |
 
@@ -39,22 +39,23 @@
 
 | 常见痛点 | 传统手动录屏与剪辑 | TabRetake 自动化工作流 |
 |---|---|---|
-| **界面改版重录** | 手工重新操作、重新剪辑、补字幕（耗费 2 小时+） | 修改 1 行 JSON 或让 Agent 重跑（`tabretake render`，10秒搞定） |
+| **界面改版重录** | 手工重新操作、剪辑和导出 | 按需更新故事，用 `tabretake run --config demo.json` 重新录制并导出 |
 | **竖屏发布 (9:16)** | 画面裁切变形或需重新单独录制 | 单次录制同时导出 16:9 与 9:16，支持竖屏独立放大倍率 |
 | **字幕遮挡操作** | 悬浮字幕遮挡输入框或按钮 | 自动按源比例适配留白，字幕固定居于内容下方 |
 | **多端与自动化** | 纯人工操作，无法纳入自动化流程 | 本地 Playwright CLI + AI 编程助手（Claude Code / Cursor / Codex） |
 
-故事文件与代码一起保存，界面更新后即可重新生成演示。
-已有录屏也可配合时间标记渲染相同产物，无需浏览器自动化；详见[用已有录屏](#用已有录屏)。
+故事文件与代码一起保存，界面更新后可重新执行故事。用 `tabretake render`
+从已保存的时间线或[带时间标记的已有录屏](#用已有录屏)导出。
 
-### 🚀 零等待极速体验（自动适配本机 Chrome/Edge）
+### 🚀 体验内置示例
+
+推荐使用 **Node.js 22 或 24**。Linux 上如果没有可用的浏览器，安装 CLI 后先运行
+`tabretake setup --with-deps`，再运行示例。Windows 或 macOS 上如果未安装 Chrome 或 Edge，先运行 `tabretake setup`。
 
 ```bash
 npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo --preset daylight
 ```
-
-> 电脑上装有 Chrome 或 Edge 即可直接开跑，无需等待下载额外浏览器。若需固定版本的独立 Chromium，可随时运行 `tabretake setup`。
 
 ### 🎯 真实开源项目实测展台 (Real-World Showcase)
 
@@ -101,16 +102,18 @@ tabretake demo --preset daylight
 
 ## 安装
 
-从 npm 安装 CLI。
+推荐使用 **Node.js 22 或 24**，从 npm 安装 CLI。
 
 ```bash
 npm install --global @gnawbit/tabretake@0.5.6
-tabretake demo
 ```
 
-要求 Node 20.9+。在工作目录运行 `tabretake`，内置示例会将结果写入 `./demo`。
-若未安装 Playwright Chromium，TabRetake 会自动回退调用本机已安装的 Chrome 或 Edge（`--browser auto`）；
-需要固定版本浏览器时运行 `tabretake setup`（Linux 缺系统依赖时加 `--with-deps`）。ffmpeg/ffprobe 随依赖安装。
+TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录制浏览器时，请在运行示例前配置。
+
+- **Linux** 用 `tabretake setup --with-deps` 安装 Playwright 的 Chromium 及其系统依赖。
+- **Windows 或 macOS** 用 `tabretake setup` 安装 Playwright 的 Chromium。
+
+在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。FFmpeg 和 ffprobe 随依赖安装。
 
 若直连 Playwright 官方下载源较慢或超时，可使用 `--proxy <url>` 或指定国内镜像源：
 
@@ -145,7 +148,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill t
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
-选择客户端。Skills CLI 1.9.0 需要 Node 22.20+，TabRetake 自身需要 Node 20.9+。
+选择客户端。使用 Skills CLI 1.9.0 时，请选择 Node 22.20 或更新的 22.x 版本，或 Node 24。
 将全局 CLI 或源码目录的位置告知编程助手，CLI 和 Skill 应从同一修订版本安装。
 
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
@@ -334,7 +337,7 @@ demo/
 | `tabretake plan --url <url>` | 截图 + 列出可交互元素 |
 | `tabretake record --config demo.json` | 录制故事 |
 | `tabretake preview --config demo.json` | 在可见浏览器中执行步骤，提前检查故事 |
-| `tabretake render --config demo/record.json [--preset <name>]` | 渲染 MP4 + GIF |
+| `tabretake render --config demo/record.json [--preset <name>]` | 使用已保存的录像导出 MP4、GIF 和封面 |
 | `tabretake run --config demo.json [--vertical] [--scale 2]` | 一条命令完成校验、录制与渲染出片 |
 | `tabretake mark --video recording.mp4 [--out story-video.json]` | 打开本地可视化打点器，点击视频画面自动生成 `marks` |
 | `tabretake serve [--dir <path>] [--port <n>]` | 启动本地目录静态服务（相对当前工作目录）或内置 demo 站点 |

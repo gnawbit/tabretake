@@ -3,7 +3,7 @@
 English · [简体中文](docs/README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%3E%3D20.9-339933?logo=node.js&logoColor=white)](package.json)
+[![Node.js 22 or 24 recommended](https://img.shields.io/badge/node-22%20or%2024-339933?logo=node.js&logoColor=white)](#install)
 [![Latest release](https://img.shields.io/github/v/release/gnawbit/tabretake?label=latest%20release&color=6c5ce7)](https://github.com/gnawbit/tabretake/releases/latest)
 [![npm version](https://img.shields.io/npm/v/@gnawbit/tabretake?color=6c5ce7&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
 [![npm downloads](https://img.shields.io/npm/dw/@gnawbit/tabretake?color=339933&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
@@ -28,10 +28,10 @@ Turn editable JSON steps or AI Agent instructions into crisp **16:9 README GIFs*
 
 | Spec | Value |
 |---|---|
-| **Runtime & License** | Node.js `>=20.9.0`, MIT License, 100% local execution (zero cloud upload, zero telemetry) |
+| **Runtime & License** | Node.js 22 or 24 recommended, MIT License, 100% local execution (zero cloud upload, zero telemetry) |
 | **Browser Engine** | Playwright Chromium with automatic fallback to local **Chrome / Edge** (`--browser auto`) |
 | **Input Modes** | (1) Interactive browser `capture`, `init --auto`, or editable JSON steps · (2) Existing MP4/WebM + visual `mark` studio |
-| **Output Artifacts** | `16:9` 1080p MP4, `README GIF` (~400–900 KB for short 9–12s clips), `9:16` portrait MP4/GIF, PNG posters, `record.json` (1x or 2x HiDPI `--scale 2`) |
+| **Output Artifacts** | `16:9` 1080p MP4, README GIF, `9:16` portrait MP4/GIF, PNG posters, `record.json` (1x or 2x HiDPI `--scale 2`) |
 | **Theme Presets** | `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (slate-emerald), `glass` (frosted white) |
 | **Platforms & Agents** | Windows, macOS, Linux · Claude Code, Codex, Cursor, and any [Agent Skills](https://agentskills.io) client |
 
@@ -39,23 +39,25 @@ Turn editable JSON steps or AI Agent instructions into crisp **16:9 README GIFs*
 
 | Challenge | Traditional Screen Recording | TabRetake Automated Workflow |
 |---|---|---|
-| **UI Changes** | Re-record manually, re-edit, re-export (2+ hours) | Edit 1 line of JSON or ask your agent (`tabretake render`, 10s) |
+| **UI Changes** | Re-record, edit, and export manually | Update the story as needed, then use `tabretake run --config demo.json` to record and export again |
 | **Mobile (9:16)** | Clunky manual cropping or separate recording | Simultaneous 16:9 + 9:16 export with independent focus zoom |
 | **Captions** | Text overlays obstructing interactive UI elements | Dedicated bottom caption band fitted to source aspect ratio |
 | **Automation** | Purely manual busywork | Headless Playwright CLI + AI Coding Agents (Claude Code, Cursor, Codex) |
 
-Keep the story with your code and re-run it when the UI changes.
-Already have a screen recording? Supply timestamp marks to
-[render the same outputs without browser automation](#use-an-existing-screen-recording).
+Keep the story with your code and run it again when the UI changes. Use
+`tabretake render` to export from a saved timeline or an
+[existing recording with timestamp marks](#use-an-existing-screen-recording).
 
-### 🚀 Quick Taste (Zero-Wait with Local Chrome/Edge)
+### 🚀 Try the bundled demo
+
+Use **Node.js 22 or 24**. On Linux without a working browser, run
+`tabretake setup --with-deps` after installing the CLI and before running the demo.
+On Windows or macOS without Chrome or Edge, run `tabretake setup` first.
 
 ```bash
 npm install --global @gnawbit/tabretake@0.5.6
 tabretake demo --preset daylight
 ```
-
-> Already have Chrome or Edge installed? `tabretake demo` works immediately without waiting for a separate browser download. Run `tabretake setup` anytime if you want Playwright's pinned Chromium.
 
 ### 🎯 Real-World Showcase: Proven on Production Open-Source Apps
 
@@ -103,18 +105,20 @@ edit and run again after a release.
 
 ## Install
 
-Install the CLI from npm.
+Use **Node.js 22 or 24** and install the CLI from npm.
 
 ```bash
 npm install --global @gnawbit/tabretake@0.5.6
-tabretake demo
 ```
 
-Requires Node 20.9+. Run `tabretake` from your working directory;
-the bundled demo writes its output to `./demo`. If Playwright Chromium is not
-installed, TabRetake automatically falls back to local Chrome or Edge
-(`--browser auto`). Run `tabretake setup` (or `tabretake setup --with-deps` on Linux)
-to install Playwright's pinned Chromium. ffmpeg and ffprobe are included as dependencies.
+TabRetake can use an existing Chrome or Edge installation. If you need Chromium
+for browser recording, set it up before running the demo.
+
+- **Linux** — `tabretake setup --with-deps` installs Playwright's Chromium and its system dependencies.
+- **Windows or macOS** — `tabretake setup` installs Playwright's Chromium.
+
+Run `tabretake demo` from your working directory to generate output in
+`./demo`. FFmpeg and ffprobe are included as dependencies.
 
 If downloading Chromium is slow or times out in restricted networks, pass `--proxy <url>`
 or use a Playwright download mirror:
@@ -148,8 +152,8 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.6" --skill t
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
-`--agent cursor` to select a client. Skills CLI 1.9.0 needs Node 22.20+, while
-TabRetake itself needs Node 20.9+. Tell your agent whether to use the global CLI
+`--agent cursor` to select a client. With Skills CLI 1.9.0, use Node 22.20 or
+later in the 22 series, or Node 24. Tell your agent whether to use the global CLI
 or a source checkout. Install the CLI and Skill from the same revision.
 
 Claude Code users can install the plugin instead (CLI 2.1.292+):
@@ -348,7 +352,7 @@ For a compact desktop form, try `--viewport 1080x720` or `--vertical --zoom 1 --
 | `tabretake plan --url <url>` | Screenshot + list interactive elements |
 | `tabretake record --config demo.json` | Record the story |
 | `tabretake preview --config demo.json` | Execute steps in a visible browser before recording |
-| `tabretake render --config demo/record.json [--preset <name>]` | Render MP4 + GIF |
+| `tabretake render --config demo/record.json [--preset <name>]` | Export MP4, GIF, and poster from a saved recording |
 | `tabretake run --config demo.json [--vertical] [--scale 2]` | Validate, record, and render in one command |
 | `tabretake mark --video recording.mp4 [--out story-video.json]` | Open local visual studio to click-mark timestamps & zoom points |
 | `tabretake serve [--dir <path>] [--port <n>]` | Serve a local directory (relative to cwd) or the bundled demo app |

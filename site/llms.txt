@@ -7,13 +7,13 @@ TabRetake turns editable JSON steps (or an existing screen recording with timest
 ## Technical Specifications
 
 - **Package**: `@gnawbit/tabretake` (npm, MIT License)
-- **Runtime**: Node.js `>=20.9.0` (Windows, macOS, Linux)
-- **Browser Engine**: Playwright Chromium (or automatic zero-setup fallback to local Chrome / Edge via `--browser auto`)
+- **Runtime**: Node.js 22 or 24 recommended on Windows, macOS, and Linux
+- **Browser Engine**: Playwright Chromium or local Chrome / Edge via `--browser auto`
 - **Media Engine**: Bundled `@ffmpeg-installer/ffmpeg`, `@ffprobe-installer/ffprobe`, and `sharp`
 - **Inputs**:
   1. Live web URL + editable JSON story (`steps`: `wait`, `goto`, `click`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`, `waitFor`, `screenshot`) or interactive `tabretake capture`
   2. Existing local video (`--video recording.mp4`) + JSON `marks` (`t`, `x`, `y`, `caption`, `zoom`) or visual `tabretake mark` studio
-- **Outputs**: `demo-16x9.mp4` (1920x1080), `demo.gif` (~400–900 KB for short 9–12s clips), `poster.png`, and optional `--vertical` 9:16 portrait outputs (`demo-9x16.mp4`, `demo-9x16.gif`, `poster-9x16.png`) + `record.json` timeline
+- **Outputs**: `demo-16x9.mp4` (1920x1080), `demo.gif`, `poster.png`, and optional `--vertical` 9:16 portrait outputs (`demo-9x16.mp4`, `demo-9x16.gif`, `poster-9x16.png`) + `record.json` timeline
 - **Themes (`brand.preset` / `--preset`)**: `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (dark slate-emerald), `glass` (frosted white), plus `brand.frame` (`auto`, `browser`, `phone`, `none`) and HiDPI `--scale 2`
 - **Privacy**: 100% local execution; supports authenticated flows via `--login` and `--storage-state auth.json`
 
@@ -23,6 +23,13 @@ TabRetake turns editable JSON steps (or an existing screen recording with timest
 - **Do not use for**: Browser functional/regression test assertions (use Playwright Test), text-to-video AI generation, general multi-track audio/video editing (outputs have no audio).
 
 ## Quickstart CLI Commands
+
+On Linux without a working browser, run `tabretake setup --with-deps` after
+installing the CLI and before the demo. On Windows and macOS, use
+`tabretake setup` if you need Chromium.
+
+`tabretake run` executes a story and records new footage before exporting.
+`tabretake render` exports from an existing recording or a saved timeline.
 
 ```bash
 npm install --global @gnawbit/tabretake
