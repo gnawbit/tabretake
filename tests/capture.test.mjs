@@ -342,6 +342,66 @@ test("capture replays editor-managed input and a button with a regenerated ID", 
   assert.deepEqual(submitted, ["Release memo", "Release memo"]);
 });
 
+test("captures text in an iframe rewritten by the app and removed on save", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-rewritten-frame-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const saved = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/save") {
+      saved.push({ body: url.searchParams.get("body"), cursor: url.searchParams.get("cursor") });
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><button id="open">Create editor</button><button id="save">Save draft</button>
+      <script>
+        let frame;
+        document.getElementById("open").addEventListener("click", () => {
+          frame = document.createElement("iframe");
+          frame.id = "notes";
+          document.body.append(frame);
+          const editorDoc = frame.contentDocument;
+          editorDoc.open();
+          editorDoc.write('<!doctype html><textarea id="note"></textarea>');
+          editorDoc.close();
+        });
+        document.getElementById("save").addEventListener("click", () => {
+          const doc = frame.contentDocument;
+          const result = new URLSearchParams({ body: doc.getElementById("note").value,
+            cursor: Boolean(doc.getElementById("__tabretake_cursor")) });
+          fetch("/save?" + result);
+          frame.remove();
+        });
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.getByRole("button", { name: "Create editor" }).click();
+      await page.frameLocator("#notes").locator("#note").fill("Keep the draft body");
+      const response = page.waitForResponse((item) => new URL(item.url()).pathname === "/save");
+      await page.getByRole("button", { name: "Save draft" }).click();
+      await response;
+      await page.locator("#__tabretake_capture_hud").getByRole("button", { name: "Save & Finish" }).click();
+    },
+  });
+  assert.deepEqual(story.steps.map(({ action }) => action), ["click", "type", "click"]);
+  assert.equal(story.steps[1].frame, "#notes");
+  assert.equal(story.steps[1].value, "Keep the draft body");
+  const storyPath = path.join(dir, "draft.json");
+  await writeFile(storyPath, JSON.stringify(story));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.deepEqual(saved, [
+    { body: "Keep the draft body", cursor: "false" },
+    { body: "Keep the draft body", cursor: "true" },
+  ]);
+});
+
 test("runCaptureSession captures nested iframe interactions without duplicating HUD and replays them", { timeout: 45000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-frame-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

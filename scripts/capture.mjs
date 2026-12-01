@@ -177,9 +177,20 @@ export function buildCapturedStory({
 }
 
 function installCaptureScript(context) {
-  return context.addInitScript(() => {
-    if (window.__tabretakeCaptureInstalled) return;
-    window.__tabretakeCaptureInstalled = true;
+  return context.addInitScript(function captureDocument() {
+    const probe = "__tabretake_capture_listener_probe";
+    const listenersInstalled = () => !document.dispatchEvent(new Event(probe, { cancelable: true }));
+    if (listenersInstalled()) return;
+    document.addEventListener(probe, (event) => event.preventDefault());
+
+    // A same-origin editor can use document.open/write to replace the document's
+    // contents and remove its listeners without navigating the frame.
+    const observeReset = new MutationObserver(() => {
+      if (listenersInstalled()) return;
+      observeReset.disconnect();
+      captureDocument();
+    });
+    observeReset.observe(document, { childList: true });
 
     const HUD_ID = "__tabretake_capture_hud";
     let focusMode = false;

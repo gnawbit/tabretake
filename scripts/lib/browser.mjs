@@ -174,9 +174,18 @@ function accentRgba(hex, alpha) {
 export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
   const rippleBg = accentRgba(accent, 0.35);
   const rippleBorder = accentRgba(accent, 0.85);
-  await page.addInitScript(({ rippleBg, rippleBorder }) => {
-    if (window.__tabretakeCursorInstalled) return;
-    window.__tabretakeCursorInstalled = true;
+  await page.addInitScript(function installFrameCursor(colors) {
+    const { rippleBg, rippleBorder } = colors;
+    const probe = "__tabretake_cursor_listener_probe";
+    const listenersInstalled = () => !document.dispatchEvent(new Event(probe, { cancelable: true }));
+    if (listenersInstalled()) return;
+    document.addEventListener(probe, (event) => event.preventDefault());
+    const observeReset = new MutationObserver(() => {
+      if (listenersInstalled()) return;
+      observeReset.disconnect();
+      installFrameCursor(colors);
+    });
+    observeReset.observe(document, { childList: true });
 
     // Every frame draws its own cursor: once the pointer is over an iframe the
     // top document stops receiving mousemove/mousedown, so a single top-level
