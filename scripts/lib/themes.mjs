@@ -124,10 +124,10 @@ export function hexToRgb(hex, fallback = "#070a12") {
 
 export function resolveTheme(brand = {}, overridePreset) {
   const presetName = overridePreset || brand?.preset || "midnight";
-  const base = BRAND_PRESETS[presetName];
-  if (!base) {
+  if (!Object.hasOwn(BRAND_PRESETS, presetName)) {
     throw new Error(`Unknown brand preset "${presetName}". Choose ${PRESET_NAMES.join(", ")}.`);
   }
+  const base = BRAND_PRESETS[presetName];
   return {
     ...base,
     background: (!overridePreset && brand?.background) || base.background,

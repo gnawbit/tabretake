@@ -30,5 +30,7 @@ test("explicit brand colors override preset defaults, while --preset overrides c
 });
 
 test("resolveTheme rejects unknown preset names", () => {
-  assert.throws(() => resolveTheme({ preset: "neon-invalid" }), /Unknown brand preset/);
+  for (const name of ["neon-invalid", "constructor", "__proto__"]) {
+    assert.throws(() => resolveTheme({}, name), /Unknown brand preset/);
+  }
 });
