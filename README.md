@@ -32,7 +32,7 @@ Turn editable JSON steps or AI Agent instructions into crisp **16:9 README GIFs*
 | **Browser Engine** | Playwright Chromium with automatic fallback to local **Chrome / Edge** (`--browser auto`) |
 | **Input Modes** | (1) Interactive browser `capture`, `init --auto`, or editable JSON steps · (2) Existing MP4/WebM + visual `mark` studio |
 | **Output Artifacts** | `16:9` 1080p MP4, `README GIF` (~400–900 KB for short 9–12s clips), `9:16` portrait MP4/GIF, PNG posters, `record.json` (1x or 2x HiDPI `--scale 2`) |
-| **Theme Presets** | `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (slate-emerald) |
+| **Theme Presets** | `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (slate-emerald), `glass` (frosted white) |
 | **Platforms & Agents** | Windows, macOS, Linux · Claude Code, Codex, Cursor, and any [Agent Skills](https://agentskills.io) client |
 
 ### ⚡ Why TabRetake vs Traditional Screen Recording?
@@ -311,7 +311,7 @@ trimmed output, starting at zero, and must be shorter than the video.
 
 ### Theme presets & vertical branding
 
-Choose a built-in `brand.preset` (`midnight`, `daylight`, `paper`, or `slate`) in your config or override it at render time with `--preset <name>`. Cursor click ripples automatically follow the theme's `accent` color, and `brand.frame` supports `"auto"` (default), `"browser"`, `"phone"` (lightweight portrait bezel), or `"none"`. Explicit `brand.background` and `brand.accent` override preset colors unless `--preset` is passed on the CLI. Use `"scale": 2` (or `--scale 2`) for HiDPI 2x recording so zoomed shots stay crisp.
+Choose a built-in `brand.preset` (`midnight`, `daylight`, `paper`, `slate`, or `glass`) in your config or override it at render time with `--preset <name>`. Cursor click ripples automatically follow the theme's `accent` color, and `brand.frame` supports `"auto"` (default), `"browser"`, `"phone"` (lightweight portrait bezel), or `"none"`. Explicit `brand.background` and `brand.accent` override preset colors unless `--preset` is passed on the CLI. Use `"scale": 2` (or `--scale 2`) for HiDPI 2x recording so zoomed shots stay crisp.
 
 ```json
 "brand": {
@@ -387,7 +387,7 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 
 ```bash
 --browser auto          # auto (bundled Chromium or local Chrome/Edge), chromium, chrome, msedge
---preset daylight       # midnight (default), daylight, paper, slate
+--preset glass          # midnight (default), daylight, paper, slate, glass
 --login                 # open a visible browser, log in once
 --storage-state auth.json
 --proxy http://127.0.0.1:8080
@@ -549,7 +549,7 @@ are yours or licensed.
 
 - [x] 9:16 vertical export
 - [x] Screen-recording input (`--video` + `marks`)
-- [x] Brand presets (`midnight`, `daylight`, `paper`, `slate`)
+- [x] Brand presets (`midnight`, `daylight`, `paper`, `slate`, `glass`)
 - [x] Interactive capture (`capture`), visual marker studio (`mark`), and lightweight frames (`browser`, `phone`)
 - [ ] Full device bezels (iPhone, Android, macOS)
 - [ ] Voiceover (TTS)

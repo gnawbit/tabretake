@@ -8,7 +8,7 @@ import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig } from "./lib/config.mjs";
 import { probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { commandError, createReporter } from "./lib/report.mjs";
-import { resolveTheme } from "./lib/themes.mjs";
+import { PRESET_NAMES, resolveTheme } from "./lib/themes.mjs";
 import { executeRender } from "./render.mjs";
 
 const VIDEO_MIME = {
@@ -63,34 +63,40 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>TabRetake Mark Studio</title>
   <style>
-    :root { --bg:#0b0f17; --panel:#121826; --line:#243046; --text:#eef2f8; --muted:#94a3b8; --accent:#6c5ce7; }
+    :root { color-scheme:light; --panel:rgba(255,255,255,0.82); --line:#d7d7d7; --text:#202020; --muted:#565656; --accent:#272727; }
     * { box-sizing:border-box; }
-    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
-    header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; border-bottom:1px solid var(--line); background:var(--panel); }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:linear-gradient(145deg,#f8f8f8,#e7e7e7);
+      color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 20px; border-bottom:1px solid var(--line); }
+    header, .controls, .sidebar { background:var(--panel); backdrop-filter:blur(16px); }
     header h1 { font-size:15px; margin:0; }
     .meta { color:var(--muted); font-size:12px; }
-    main { display:grid; grid-template-columns:1.6fr 1fr; gap:16px; padding:16px 20px; flex:1; min-height:0; }
-    @media (max-width:900px) { main { grid-template-columns:1fr; } }
+    main { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:16px; padding:16px 20px; flex:1; min-height:0; }
+    @media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } }
     .stage { display:flex; flex-direction:column; gap:12px; }
     .player-wrap { position:relative; width:100%; max-width:calc(68vh * var(--video-ratio, 1) + 2px); align-self:center;
       background:#000; border-radius:12px; overflow:hidden; border:1px solid var(--line); }
     video { display:block; width:100%; height:auto; max-height:68vh; }
     .overlay { position:absolute; inset:0; cursor:crosshair; }
-    .pin { position:absolute; width:20px; height:20px; border-radius:50%; border:2px solid #fff; background:rgba(108,92,231,0.55); transform:translate(-50%,-50%); pointer-events:none; box-shadow:0 0 0 4px rgba(108,92,231,0.28); }
-    .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--panel); padding:10px 12px; border-radius:10px; border:1px solid var(--line); font-size:13px; }
-    .controls button, .actions button { border:0; border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; background:#1e293b; color:var(--text); }
-    .controls button:hover, .actions button:hover { background:#334155; }
-    .primary { background:var(--accent)!important; color:#fff!important; font-weight:600; }
-    .done { background:#10b981!important; color:#052e16!important; font-weight:600; }
-    .sidebar { display:flex; flex-direction:column; gap:12px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px; }
+    .pin { position:absolute; width:20px; height:20px; border-radius:50%; border:2px solid #fff; background:rgba(28,28,28,0.6);
+      transform:translate(-50%,-50%); pointer-events:none; box-shadow:0 0 0 3px rgba(0,0,0,0.42); }
+    .controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; border-radius:14px; border:1px solid var(--line); font-size:13px; }
+    button { border:0; border-radius:8px; padding:7px 12px; font:inherit; cursor:pointer; background:#e8e8e8; color:var(--text); }
+    button:hover { background:#dbdbdb; }
+    .actions .primary { background:var(--accent); color:#fff; font-weight:600; }
+    .actions .primary:hover { background:#404040; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid #383838; outline-offset:2px; }
+    .sidebar { display:flex; flex-direction:column; gap:12px; border:1px solid var(--line); border-radius:16px; padding:14px; }
     .marks { display:flex; flex-direction:column; gap:10px; overflow:auto; max-height:56vh; }
-    .mark-row { border:1px solid var(--line); border-radius:9px; padding:10px; background:#0e1420; display:flex; flex-direction:column; gap:8px; }
+    .mark-row { border:1px solid var(--line); border-radius:9px; padding:10px; background:rgba(255,255,255,0.72); display:flex; flex-direction:column; gap:8px; }
     .mark-head { display:flex; justify-content:space-between; align-items:center; font-size:12px; color:var(--muted); }
-    input, select { width:100%; padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:#090d14; color:var(--text); font:inherit; font-size:13px; }
+    .mark-head button { padding:3px 7px; border-radius:6px; }
+    input, select { width:100%; padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:#fff; color:var(--text); font:inherit; font-size:13px; }
+    input[type="range"], input[type="checkbox"] { width:auto; accent-color:var(--accent); }
     .row-opts { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
     .row-opts label { display:flex; align-items:center; gap:4px; cursor:pointer; }
     .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:auto; }
-    .status { font-size:12px; color:#93c5fd; min-height:18px; word-break:break-word; }
+    .status { font-size:12px; color:var(--muted); min-height:18px; word-break:break-word; }
   </style>
 </head>
 <body>
@@ -118,10 +124,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
         <label style="flex:1">Display URL <input id="displayUrl" value="your-app.com"></label>
         <label style="width:130px">Preset
           <select id="preset">
-            <option value="midnight">midnight</option>
-            <option value="daylight">daylight</option>
-            <option value="paper">paper</option>
-            <option value="slate">slate</option>
+            ${PRESET_NAMES.map((name) => `<option value="${name}">${name}</option>`).join("")}
           </select>
         </label>
       </div>
@@ -131,7 +134,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
       <div class="actions">
         <button id="save" type="button">Save JSON</button>
         <button id="render" class="primary" type="button">Save &amp; Render</button>
-        <button id="done" class="done" type="button">Finish &amp; Close</button>
+        <button id="done" type="button">Finish &amp; Close</button>
       </div>
     </aside>
   </main>
@@ -190,8 +193,8 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
         row.className = "mark-row";
         row.innerHTML = \`
           <div class="mark-head">
-            <button type="button" data-jump="\${i}" style="padding:2px 7px;background:#1e293b;color:#fff;border:0;border-radius:5px;cursor:pointer">t = \${mark.t.toFixed(2)}s (\${mark.x}, \${mark.y})</button>
-            <button type="button" data-del="\${i}" style="padding:2px 7px;background:#7f1d1d;color:#fecaca;border:0;border-radius:5px;cursor:pointer">Remove</button>
+            <button type="button" data-jump="\${i}">t = \${mark.t.toFixed(2)}s (\${mark.x}, \${mark.y})</button>
+            <button type="button" data-del="\${i}">Remove</button>
           </div>
           <input placeholder="Caption (optional)" value="">
           <div class="row-opts">

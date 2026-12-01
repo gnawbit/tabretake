@@ -5,7 +5,9 @@
 - Capture same-document native HTML drops and canvas strokes as editable `drag` steps with a pointer origin and optional waypoints.
 - Restore capture listeners and the replay cursor when an embedded editor rewrites its document.
 - Ignore synthetic select changes and prefer scoped selectors that avoid focus-dependent ancestor classes.
-- Use warm charcoal and copper in the capture toolbar.
+- Use frosted-white surfaces in capture and Mark Studio. Capture controls wrap at narrow viewport widths.
+- Add the neutral `glass` theme for landscape and portrait exports.
+- Keep Mark Studio's clickable overlay aligned with the visible video when a portrait source reaches the preview height limit.
 
 ## 0.5.6 — 2026-12-01
 

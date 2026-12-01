@@ -140,13 +140,15 @@ async function makeBackground(file, theme, layout) {
   const base = theme.background || "#070A12";
   const accent = theme.accent || "#6C5CE7";
   const light = Boolean(theme.light);
-  const dark = light ? mix(base, "#94A3B8", 0.14) : mix(base, "#000000", 0.35);
+  const glass = theme.preset === "glass";
+  const shade = glass ? "#999999" : "#94A3B8";
+  const dark = light ? mix(base, shade, glass ? 0.25 : 0.14) : mix(base, "#000000", 0.35);
   const lighter = light ? mix(base, "#FFFFFF", 0.55) : mix(base, "#FFFFFF", 0.08);
   const gridColor = light ? "#000000" : "#ffffff";
-  const gridOpacity = light ? "0.035" : "0.03";
-  const glowOpacity = light ? "0.14" : "0.3";
-  const glowMidOpacity = light ? "0.04" : "0.07";
-  const glow2Opacity = light ? "0.08" : "0.14";
+  const gridOpacity = glass ? "0" : light ? "0.035" : "0.03";
+  const glowOpacity = glass ? "0.06" : light ? "0.14" : "0.3";
+  const glowMidOpacity = glass ? "0.02" : light ? "0.04" : "0.07";
+  const glow2Opacity = glass ? "0" : light ? "0.08" : "0.14";
   const grid = layout.key === "vertical" ? 40 : 44;
 
   const svg = `
@@ -185,6 +187,9 @@ async function makeBrowserFrame(file, hostname, layout, theme) {
   const { x: cx, y: cy, w: cw, h: ch } = layout.content;
   const bar = cy - y;
   const f = theme.frame;
+  const [closeColor, minimizeColor, maximizeColor] = theme.preset === "glass"
+    ? ["#8E8E8E", "#AAAAAA", "#C4C4C4"]
+    : ["#FF5F57", "#FEBC2E", "#28C840"];
   const r = 8;
   const addressWidth = Math.max(0, Math.min(560, w - 128));
   const address = addressWidth >= 120 ? `
@@ -209,9 +214,9 @@ async function makeBrowserFrame(file, hostname, layout, theme) {
   <path d="M${x} ${y + 18}a18 18 0 0 1 18-18h${w - 36}a18 18 0 0 1 18 18v${bar - 18}H${x}z" fill="${f.bar}"/>
   <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="none" stroke="${f.border}" stroke-width="1.5"/>
   <path d="M${x} ${y + bar}H${x + w}" stroke="${f.divider}" stroke-width="1"/>
-  <circle cx="${x + 32}" cy="${y + bar / 2}" r="5.5" fill="#FF5F57"/>
-  <circle cx="${x + 54}" cy="${y + bar / 2}" r="5.5" fill="#FEBC2E"/>
-  <circle cx="${x + 76}" cy="${y + bar / 2}" r="5.5" fill="#28C840"/>
+  <circle cx="${x + 32}" cy="${y + bar / 2}" r="5.5" fill="${closeColor}"/>
+  <circle cx="${x + 54}" cy="${y + bar / 2}" r="5.5" fill="${minimizeColor}"/>
+  <circle cx="${x + 76}" cy="${y + bar / 2}" r="5.5" fill="${maximizeColor}"/>
   ${address}
   <rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="${h - 2}" rx="17" fill="none" stroke="#ffffff" stroke-opacity="${f.edgeOpacity}"/>
   </g>

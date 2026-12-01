@@ -71,6 +71,7 @@ test("mark studio serves HTML, streams Range video, saves marks and renders outp
   assert.equal(pageRes.status, 200);
   const html = await pageRes.text();
   assert.ok(html.includes(session.token));
+  assert.match(html, /<option value="glass">glass<\/option>/);
 
   const rangeRes = await fetch(`${session.url}video`, {
     headers: { Range: "bytes=0-63" },
@@ -92,7 +93,7 @@ test("mark studio serves HTML, streams Range video, saves marks and renders outp
     headers: { "Content-Type": "application/json", "x-tabretake-token": session.token },
     body: JSON.stringify({
       displayUrl: "demo.local",
-      preset: "paper",
+      preset: "glass",
       marks: [{ t: 0.1, x: 0.4, y: 0.5, duration: 0, caption: "Focus point" }],
     }),
   });
@@ -101,7 +102,7 @@ test("mark studio serves HTML, streams Range video, saves marks and renders outp
   const savedCfg = JSON.parse(await readFile(outPath, "utf8"));
   assert.equal(inspectConfig(savedCfg, { kind: "marks" }).ok, true);
   assert.equal(savedCfg.video, "clip.mp4");
-  assert.equal(savedCfg.brand.preset, "paper");
+  assert.equal(savedCfg.brand.preset, "glass");
   assert.equal(savedCfg.marks[0].caption, "Focus point");
 
   const renderReq = () => fetch(`${session.url}api/render`, {
@@ -109,7 +110,7 @@ test("mark studio serves HTML, streams Range video, saves marks and renders outp
     headers: { "Content-Type": "application/json", "x-tabretake-token": session.token },
     body: JSON.stringify({
       displayUrl: "demo.local",
-      preset: "paper",
+      preset: "glass",
       noGif: true,
       vertical: true,
       marks: [{ t: 0.1, x: 0.4, y: 0.5, duration: 0, caption: "Focus point" }],

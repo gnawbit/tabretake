@@ -32,7 +32,8 @@
             "midnight",
             "daylight",
             "paper",
-            "slate"
+            "slate",
+            "glass"
           ]
         },
         "background": {

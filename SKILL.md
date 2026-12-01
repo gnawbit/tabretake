@@ -61,7 +61,7 @@ required errors first. Node.js 20.9+ is required; Chinese captions need a CJK sy
   runs a fictional bundled app (not evidence of external adoption).
 
 Ask only for missing details that affect the result, such as the target flow,
-theme preset (`midnight`, `daylight`, `paper`, `slate`), or output orientation.
+theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orientation.
 
 ## Record a web flow
 
@@ -90,7 +90,7 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`), or output orientation.
    ```
 
    Omit `--vertical` for landscape only; add `--no-gif` to skip GIFs; pass
-   `--preset daylight|paper|slate|midnight` to switch themes without re-recording;
+   `--preset glass|daylight|paper|slate|midnight` to switch themes without re-recording;
    pass `--browser chrome|msedge|chromium|auto` to pick a browser engine;
    pass `--scale 2` for HiDPI Retina recording when zooming in.
    Use `--vertical --zoom 1 --vertical-zoom 1.8` to keep landscape overview while

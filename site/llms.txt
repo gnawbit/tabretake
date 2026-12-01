@@ -14,7 +14,7 @@ TabRetake turns editable JSON steps (or an existing screen recording with timest
   1. Live web URL + editable JSON story (`steps`: `wait`, `goto`, `click`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`, `waitFor`, `screenshot`) or interactive `tabretake capture`
   2. Existing local video (`--video recording.mp4`) + JSON `marks` (`t`, `x`, `y`, `caption`, `zoom`) or visual `tabretake mark` studio
 - **Outputs**: `demo-16x9.mp4` (1920x1080), `demo.gif` (~400–900 KB for short 9–12s clips), `poster.png`, and optional `--vertical` 9:16 portrait outputs (`demo-9x16.mp4`, `demo-9x16.gif`, `poster-9x16.png`) + `record.json` timeline
-- **Themes (`brand.preset` / `--preset`)**: `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (dark slate-emerald), plus `brand.frame` (`auto`, `browser`, `phone`, `none`) and HiDPI `--scale 2`
+- **Themes (`brand.preset` / `--preset`)**: `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (dark slate-emerald), `glass` (frosted white), plus `brand.frame` (`auto`, `browser`, `phone`, `none`) and HiDPI `--scale 2`
 - **Privacy**: 100% local execution; supports authenticated flows via `--login` and `--storage-state auth.json`
 
 ## When to Use / Not Use

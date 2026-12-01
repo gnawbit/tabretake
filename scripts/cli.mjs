@@ -1,4 +1,5 @@
 import { version } from "./lib/metadata.mjs";
+import { PRESET_NAMES } from "./lib/themes.mjs";
 
 const HELP = `
 TabRetake — turn any URL into a polished demo video and GIF.
@@ -9,7 +10,7 @@ Usage:
   tabretake capabilities [--json]
   tabretake doctor [--json]
   tabretake validate --config demo.json [--json]
-  tabretake init    --url <url> [--out demo.json] [--auto] [--preset midnight|daylight|paper|slate]
+  tabretake init    --url <url> [--out demo.json] [--auto] [--preset <name>]
   tabretake capture --url <url> [--out demo.json] [--run] [--vertical] [--preset <name>]
   tabretake plan    --url <url> [--out plan.json] [--login] [--storage-state auth.json]
   tabretake record  --config demo.json [--out demo] [--login] [--storage-state auth.json]
@@ -42,7 +43,7 @@ Options:
   --no-gif            Skip GIF export.
   --no-captions       Suppress captions and portrait text overlays.
   --browser           Browser channel: auto (default), chromium, chrome or msedge.
-  --preset            Brand theme preset: midnight, daylight, paper or slate.
+  --preset            Brand theme preset: ${PRESET_NAMES.join(", ")}.
   --poster-at         Choose the poster time in output seconds, e.g. 4.5.
   --zoom-duration     Ease between click targets in seconds (default 0.35; 0 for cuts).
 `;

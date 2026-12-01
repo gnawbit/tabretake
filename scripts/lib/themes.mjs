@@ -107,6 +107,33 @@ export const BRAND_PRESETS = {
       badgeBoxAlpha: 0.22,
     },
   },
+  glass: {
+    preset: "glass",
+    background: "#ebebeb",
+    accent: "#454545",
+    light: true,
+    frame: {
+      bar: "#FFFFFF",
+      border: "#CDCDCD",
+      divider: "#E3E3E3",
+      addressBg: "#F3F3F3",
+      addressBorder: "#DDDDDD",
+      addressText: "#474747",
+      shadowAlpha: 0.20,
+      edgeOpacity: 0.92,
+    },
+    caption: {
+      fg: "#202020",
+      bg: { r: 255, g: 255, b: 255, alpha: 0.92 },
+    },
+    chrome: {
+      text: "0x202020",
+      muted: "0x555555",
+      watermark: "0x696969",
+      ctaText: "0xFFFFFF",
+      badgeBoxAlpha: 0.12,
+    },
+  },
 };
 
 export const PRESET_NAMES = Object.keys(BRAND_PRESETS);

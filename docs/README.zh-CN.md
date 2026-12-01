@@ -32,7 +32,7 @@
 | **浏览器引擎** | Playwright Chromium，支持未执行 `setup` 时自动回退本机 **Chrome / Edge**（`--browser auto`） |
 | **双输入模式** | (1) 交互式 `capture` / `init --auto` / 可编辑 JSON 步骤 · (2) 已有录屏（OBS/QuickTime）+ 可视化 `mark` 打点 |
 | **输出产物** | `16:9` 1080p MP4、`README GIF`（9–12 秒短片段约 400–900 KB）、`9:16` 竖屏 MP4/GIF、PNG 封面、`record.json`（支持 2x HiDPI `--scale 2`） |
-| **内置品牌主题** | `midnight`（暗夜紫）、`daylight`（浅色极简）、`paper`（暖纸复古）、`slate`（石板翠绿） |
+| **内置品牌主题** | `midnight`（暗夜紫）、`daylight`（浅色极简）、`paper`（暖纸复古）、`slate`（石板翠绿）、`glass`（玻璃白） |
 | **平台与智能体** | Windows、macOS、Linux · 支持 Claude Code、Codex、Cursor 及所有 [Agent Skills](https://agentskills.io) 客户端 |
 
 ### ⚡ 为什么选择 TabRetake？
@@ -295,7 +295,7 @@ demo/
 
 ### 主题预设与竖屏品牌配置
 
-支持在配置中选择内置主题 `brand.preset`（`midnight`、`daylight`、`paper`、`slate`），或在渲染时通过 `--preset <name>` 一键切换皮肤。点击波纹颜色会自动跟随主题 `accent`；`brand.frame` 支持 `"auto"`（默认）、`"browser"`、`"phone"`（轻量竖屏手机边框）或 `"none"`。显式指定的 `brand.background` / `brand.accent` 会覆盖预设颜色（除非传入命令行 `--preset`）。传入 `"scale": 2` 或 `--scale 2` 可开启 2x HiDPI 录制，放大局部时更清晰。
+支持在配置中选择内置主题 `brand.preset`（`midnight`、`daylight`、`paper`、`slate`、`glass`），或在渲染时通过 `--preset <name>` 一键切换皮肤。点击波纹颜色会自动跟随主题 `accent`；`brand.frame` 支持 `"auto"`（默认）、`"browser"`、`"phone"`（轻量竖屏手机边框）或 `"none"`。显式指定的 `brand.background` / `brand.accent` 会覆盖预设颜色（除非传入命令行 `--preset`）。传入 `"scale": 2` 或 `--scale 2` 可开启 2x HiDPI 录制，放大局部时更清晰。
 
 ```json
 "brand": {
@@ -369,7 +369,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 
 ```bash
 --browser auto          # auto（固定 Chromium 或自动回退本机 Chrome/Edge）、chromium、chrome、msedge
---preset daylight       # 主题预设：midnight（默认）、daylight、paper、slate
+--preset glass          # 主题预设：midnight（默认）、daylight、paper、slate、glass
 --login                 # 打开有头浏览器，手动登录一次
 --storage-state auth.json
 --proxy http://127.0.0.1:8080
@@ -515,7 +515,7 @@ Linux 用 Noto Sans CJK。`doctor` 会检查。
 
 - [x] 9:16 竖屏导出
 - [x] 已有录屏输入（`--video` + `marks`）
-- [x] 多套品牌预设（`midnight`、`daylight`、`paper`、`slate`）
+- [x] 多套品牌预设（`midnight`、`daylight`、`paper`、`slate`、`glass`）
 - [x] 交互式捕获（`capture`）、可视化打点（`mark`）与轻量边框（`browser`、`phone`）
 - [ ] 完整设备外框（iPhone、Android、macOS）
 - [ ] 配音（TTS）
