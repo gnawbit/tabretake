@@ -75,8 +75,8 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
       <title>Capture fixture</title>
       <input id="name" name="project-name" placeholder="Project">
       <input id="secret" type="password" aria-label="Password">
-      <select id="tier" aria-label="Tier">
-        <option value="free">Free</option>
+      <select id="tier" aria-label="Tier" size="2">
+        <option value="free" selected>Free</option>
         <option value="team">Team</option>
       </select>
       <button id="go">Launch</button>
@@ -109,7 +109,11 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
       await page.type("#name", "Alpha");
       await page.click("#secret");
       await page.type("#secret", secret);
-      await page.locator("#tier").press("End");
+      // An inline listbox keeps this trusted change independent of platform popup shortcuts.
+      const tier = page.locator("#tier");
+      assert.equal(await tier.inputValue(), "free");
+      await tier.press("ArrowDown");
+      assert.equal(await tier.inputValue(), "team");
       await page.click("#go");
       const hud = page.locator("#__tabretake_capture_hud");
       const focus = hud.locator("#focus");
