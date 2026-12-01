@@ -256,7 +256,8 @@ function installCaptureScript(context) {
         const text = [...el.labels].map((l) => cleanText(l.textContent)).filter(Boolean).join(" ");
         if (text) return text;
       }
-      return cleanText(el.getAttribute?.("placeholder")) || cleanText(el.innerText || el.textContent);
+      return cleanText(el.getAttribute?.("placeholder") || el.getAttribute?.("aria-placeholder")) ||
+        cleanText(el.innerText || el.textContent);
     }
 
     function buildLocator(el) {
@@ -282,6 +283,16 @@ function installCaptureScript(context) {
           if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
         }
       }
+      const role = target.getAttribute("role") || (tag === "button" ? "button" : target.matches("a[href]") ? "link" : "");
+      if (role === "button" || role === "link") {
+        const getName = (node) => cleanText(node.getAttribute("aria-label") || node.innerText);
+        const name = getName(target);
+        if (name && name.length <= 40 && !target.hasAttribute("aria-labelledby")) {
+          const selector = role === "button" ? 'button:not([role]), [role="button"]' : 'a[href]:not([role]), [role="link"]';
+          const matches = [...document.querySelectorAll(selector)].filter((node) => getName(node) === name);
+          if (matches.length === 1 && matches[0] === target) return { target, locator: { role, name } };
+        }
+      }
       if (target.id && document.querySelectorAll(`#${CSS.escape(target.id)}`).length === 1) {
         return { target, locator: { selector: `#${CSS.escape(target.id)}` } };
       }
@@ -289,16 +300,6 @@ function installCaptureScript(context) {
       if (tag === "select" && nameAttr) {
         const sel = `${tag}[name="${escapeAttr(nameAttr)}"]`;
         if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
-      }
-      const explicitRole = target.getAttribute?.("role");
-      const role = explicitRole || (tag === "button" ? "button" : tag === "a" ? "link" : "");
-      const text = cleanText(target.innerText || target.getAttribute?.("aria-label"));
-      if ((role === "button" || role === "link") && text && text.length <= 40) {
-        const candidates = [...document.querySelectorAll("button, a, [role=button], [role=link]")]
-          .filter((node) => cleanText(node.innerText || node.getAttribute?.("aria-label")) === text);
-        if (candidates.length === 1) {
-          return { target, locator: { role, name: text } };
-        }
       }
       return { target, locator: { selector: cssPath(target) } };
     }
@@ -375,7 +376,9 @@ function installCaptureScript(context) {
     if (document.documentElement) mountHud();
     window.addEventListener("DOMContentLoaded", mountHud, true);
 
+    let pendingEditableInput = null;
     window.addEventListener("keydown", (event) => {
+      flushEditableInput();
       if (isHudEvent(event)) return;
       if (event.altKey && (event.key === "f" || event.key === "F")) {
         event.preventDefault();
@@ -390,9 +393,7 @@ function installCaptureScript(context) {
       }
     }, true);
 
-    const handleText = (event) => {
-      if (isHudEvent(event)) return;
-      const el = event.target;
+    function recordText(el) {
       if (!el || el.nodeType !== 1) return;
       if (el.tagName === "SELECT") return;
       const inputType = (el.getAttribute?.("type") || "").toLowerCase();
@@ -419,9 +420,30 @@ function installCaptureScript(context) {
         label: controlLabel(target).slice(0, 40),
         at: Date.now(),
       });
-    };
+    }
 
-    document.addEventListener("input", handleText, true);
+    function flushEditableInput(pending = pendingEditableInput) {
+      if (!pending || pending !== pendingEditableInput) return;
+      pendingEditableInput = null;
+      if (pending.el.isConnected && pending.el.innerText !== pending.previousValue) recordText(pending.el);
+    }
+
+    document.addEventListener("beforeinput", (event) => {
+      const el = event.target;
+      if (isHudEvent(event) || !el?.isContentEditable) return;
+      // Some editors handle beforeinput themselves and change the DOM without firing input.
+      flushEditableInput();
+      const pending = { el, previousValue: el.innerText };
+      pendingEditableInput = pending;
+      setTimeout(() => flushEditableInput(pending), 0);
+    }, true);
+
+    document.addEventListener("input", (event) => {
+      if (isHudEvent(event)) return;
+      if (pendingEditableInput?.el === event.target) pendingEditableInput = null;
+      recordText(event.target);
+    }, true);
+    document.addEventListener("keyup", () => flushEditableInput(), true);
 
     document.addEventListener("change", (event) => {
       if (isHudEvent(event)) return;
@@ -443,6 +465,7 @@ function installCaptureScript(context) {
     }, true);
 
     document.addEventListener("click", (event) => {
+      flushEditableInput();
       if (isHudEvent(event)) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;

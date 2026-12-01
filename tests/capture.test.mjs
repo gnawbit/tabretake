@@ -131,7 +131,8 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
   assert.equal(result.story.steps[0].value, "Alpha");
   assert.equal(result.story.steps[1].selector, "#tier");
   assert.equal(result.story.steps[1].value, "team");
-  assert.equal(result.story.steps[2].selector, "#go");
+  assert.equal(result.story.steps[2].role, "button");
+  assert.equal(result.story.steps[2].name, "Launch");
   assert.equal(result.story.steps[3].selector, "#result");
 });
 
@@ -201,6 +202,69 @@ test("runCaptureSession captures dblclick edits and replays them end-to-end", { 
   await writeFile(storyPath, JSON.stringify(result.story, null, 2));
   await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
   assert.deepEqual(savedValues, ["Final release note"]);
+});
+
+test("capture replays editor-managed input and a button with a regenerated ID", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-editor-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const submitted = [];
+  let pageLoads = 0;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/save") {
+      submitted.push(url.searchParams.get("value"));
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.pathname !== "/") {
+      res.writeHead(404).end();
+      return;
+    }
+    const buttonId = `save-${++pageLoads}`;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <div id="editor" role="textbox" contenteditable="true" aria-placeholder="Write a memo" style="min-height:32px"></div>
+      <button id="${buttonId}" aria-label="Save memo">Save</button>
+      <script>
+        const editor = document.getElementById("editor");
+        editor.addEventListener("beforeinput", (event) => {
+          if (event.inputType !== "insertText" || event.data === null) return;
+          event.preventDefault();
+          editor.textContent += event.data;
+        });
+        document.getElementById("${buttonId}").addEventListener("click", () => {
+          fetch("/save?value=" + encodeURIComponent(editor.textContent));
+        });
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const editor = page.getByRole("textbox");
+      await editor.click();
+      await editor.pressSequentially("Release memo");
+      const saved = page.waitForResponse((response) => new URL(response.url()).pathname === "/save");
+      await page.getByRole("button", { name: "Save memo" }).click();
+      await saved;
+      await page.locator("#__tabretake_capture_hud").getByRole("button", { name: "Save & Finish" }).click();
+    },
+  });
+
+  assert.deepEqual(story.steps.map(({ action }) => action), ["type", "click"]);
+  assert.equal(story.steps[0].value, "Release memo");
+  assert.equal(story.steps[0].selector, 'div[aria-placeholder="Write a memo"]');
+  assert.equal(story.steps[1].role, "button");
+  assert.equal(story.steps[1].name, "Save memo");
+  const storyPath = path.join(dir, "memo.json");
+  await writeFile(storyPath, JSON.stringify(story));
+  await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
+  assert.equal(pageLoads, 2);
+  assert.deepEqual(submitted, ["Release memo", "Release memo"]);
 });
 
 test("runCaptureSession captures nested iframe interactions without duplicating HUD and replays them", { timeout: 45000 }, async (t) => {
