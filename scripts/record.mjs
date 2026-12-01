@@ -1,4 +1,4 @@
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
 import {
@@ -50,12 +50,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
   const theme = resolveTheme(config.brand, values.preset);
 
   const outDir = path.resolve(values.out || config.out || "demo");
-  const rawDir = path.join(outDir, "raw");
-  if (!preview) {
-    await mkdir(rawDir, { recursive: true });
-    await rm(rawDir, { recursive: true, force: true });
-    await mkdir(rawDir, { recursive: true });
-  }
+  if (!preview) await mkdir(outDir, { recursive: true });
 
   let storageState = values["storage-state"];
   if (values.login) {
@@ -74,16 +69,18 @@ export async function executeRecord(values, { command = "record", reporter = cre
     scale,
   });
 
-  let videoPath = null;
+  const recordingPath = path.join(outDir, "recording.webm");
+  let rawDir;
   let events = [];
   let videoOffset = 0;
   let timelineDuration = 0;
 
   try {
+    if (!preview) rawDir = await mkdtemp(path.join(outDir, ".tabretake-record-"));
     const { context, page } = await openRecordedPage(browser, {
       viewport,
       scale,
-      videoDir: preview ? undefined : rawDir,
+      videoDir: rawDir,
       storageState,
     });
     const videoStartedAt = Date.now();
@@ -295,10 +292,16 @@ export async function executeRecord(values, { command = "record", reporter = cre
     await page.close();
     await context.close();
 
-    videoPath = video ? await video.path() : null;
-    if (!preview && !videoPath) throw new Error("Playwright did not produce a video");
+    if (!preview) {
+      if (!video) throw new Error("Playwright did not produce a video");
+      await copyFile(await video.path(), recordingPath);
+    }
   } finally {
-    await browser.close();
+    try {
+      await browser.close();
+    } finally {
+      if (rawDir) await rm(rawDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   if (preview) {
@@ -309,9 +312,6 @@ export async function executeRecord(values, { command = "record", reporter = cre
       recordPath: null,
     };
   }
-
-  const recordingPath = path.join(outDir, "recording.webm");
-  await copyFile(videoPath, recordingPath);
 
   const recordPath = path.join(outDir, "record.json");
   const record = {
@@ -330,8 +330,11 @@ export async function executeRecord(values, { command = "record", reporter = cre
   reporter.log(`\nRecorded ${events.length} interaction(s).`);
   reporter.log(`Video:   ${recordingPath}`);
   reporter.log(`Record:  ${recordPath}`);
-  reporter.log(`\nNext: tabretake render --config ${path.relative(process.cwd(), recordPath)}`);
-  reporter.log(`      (or pass the original --config path)\n`);
+  const renderConfig = path.relative(process.cwd(), recordPath).split(path.sep).join("/");
+  const renderHint = /["\x60$!%\\\r\n]/.test(renderConfig)
+    ? "Pass the Record path above as --config to tabretake render."
+    : `tabretake render --config "${renderConfig}"`;
+  reporter.log(`\nNext: ${renderHint}\n`);
 
   return {
     summary: {
