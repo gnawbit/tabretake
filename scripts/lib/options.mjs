@@ -33,6 +33,7 @@ const recordOptions = {
   ...browserOptions,
   headed: { type: "boolean", default: false },
   scale: { type: "string" },
+  var: { type: "string", multiple: true },
 };
 
 export const commandOptions = {

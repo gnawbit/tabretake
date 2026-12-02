@@ -130,6 +130,11 @@
       },
       "additionalProperties": false
     },
+    "variables": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": { "type": "string" }
+    },
     "step": {
       "type": "object",
       "properties": {
@@ -182,6 +187,11 @@
         "text": {
           "type": "string",
           "minLength": 1
+        },
+        "matchText": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Exact text within the element matched by selector. Supports story variables."
         },
         "value": {
           "type": "string"
@@ -249,6 +259,14 @@
         "action"
       ],
       "allOf": [
+        {
+          "if": { "required": ["matchText"] },
+          "then": {
+            "required": ["selector"],
+            "properties": { "action": { "enum": ["waitFor", "drag", "focus"] } },
+            "not": { "required": ["url"] }
+          }
+        },
         {
           "if": {
             "properties": {
@@ -440,6 +458,7 @@
     "settings": {
       "type": "object",
       "properties": {
+        "variables": { "$ref": "#/definitions/variables" },
         "$schema": {
           "type": "string",
           "minLength": 1
@@ -501,6 +520,7 @@
     "story": {
       "type": "object",
       "properties": {
+        "variables": { "$ref": "#/definitions/variables" },
         "$schema": {
           "type": "string",
           "minLength": 1

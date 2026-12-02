@@ -324,6 +324,9 @@ export function resolveScope(page, frame) {
 
 export function buildLocatorCandidates(page, step) {
   const scope = resolveScope(page, step.frame);
+  if (step.matchText) {
+    return [scope.locator(step.selector).filter({ has: scope.getByText(step.matchText, { exact: true }) })];
+  }
   const candidates = [];
 
   if (step.selector) candidates.push(scope.locator(step.selector));

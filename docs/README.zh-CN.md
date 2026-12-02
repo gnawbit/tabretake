@@ -219,6 +219,15 @@ demo/
 
 ## 故事文件
 
+### 用新数据重拍同一个故事
+
+在故事顶层添加 `"variables": { "task": "整理更新日志" }`，在 `type` 步骤填写
+`"value": "{{task}}"`。用 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`
+等待本轮结果。`matchText` 在选择器范围内精确匹配文本，也适用于 `drag` 和 `focus`。
+`waitFor` 与 `focus` 的 `text` 字段同样支持变量。
+运行 `tabretake run --config demo.json --var "task=检查发布清单" --out take-2`，即可仅在本轮覆盖默认值。
+`preview` 和 `record` 也可以重复传入 `--var`。请用虚构数据，演示值可能出现在录像和诊断中。
+
 ### 预览与聚焦
 
 录制前运行 `tabretake preview --config demo.json`，可在可见浏览器中执行故事并查看步骤进度。

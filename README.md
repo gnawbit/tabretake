@@ -227,6 +227,17 @@ demo/
 
 ## The story file
 
+### Reuse a story with fresh data
+
+Add `"variables": { "task": "Draft release notes" }` to the story and use
+`"value": "{{task}}"` in a `type` step. For example, wait for this run's result with
+`{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`.
+`matchText` matches exact text within the given selector and also works with
+`drag` and `focus`. `waitFor` and `focus` also support variables in `text`.
+Use `tabretake run --config demo.json --var "task=Review the changelog" --out take-2`
+to override the default for one take. `preview` and `record` accept the same
+repeatable flag. Use fictional values because demo data can appear in recordings and diagnostics.
+
 ### Preview and focus
 
 Run `tabretake preview --config demo.json` to execute the story in a visible

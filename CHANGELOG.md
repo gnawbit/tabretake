@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reuse stories with named defaults and per-take `--var` overrides. Match exact result text inside scoped targets for `waitFor`, `drag`, and `focus`.
+
 ## 0.5.7 — 2026-12-01
 
 - Set the minimum Node.js version to 20.10.0 and report unsupported versions before loading native dependencies. Recommend Node.js 22 or 24.

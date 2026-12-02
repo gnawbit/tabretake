@@ -2,6 +2,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
 import {
+  buildLocatorCandidates,
   clickAndType,
   dragBy,
   hover,
@@ -19,6 +20,7 @@ import { assertConfig, readConfig } from "./lib/config.mjs";
 import { collectStepFailureDiagnostics } from "./lib/diagnostics.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { navigate } from "./lib/navigation.mjs";
+import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 
 export async function executeRecord(values, { command = "record", reporter = createReporter(command, Boolean(values?.json)) } = {}) {
@@ -44,7 +46,13 @@ export async function executeRecord(values, { command = "record", reporter = cre
   });
   const scale = parseScale(values.scale, config.scale ?? 1);
   assertConfig({ ...config, url, viewport, scale }, { kind: "story" });
-  const steps = config.steps || [];
+  const { steps, errors: variableErrors } = expandStorySteps(config, parseStoryOverrides(values.var));
+  if (variableErrors.length > 0) {
+    throw commandError("INVALID_STORY_VARIABLE", "Could not apply story variable overrides.", {
+      issues: variableErrors.map((issue) => ({ code: "INVALID_STORY_VARIABLE", ...issue })),
+      hint: "Check the variable name and the value required by the reported story field.",
+    });
+  }
   if (steps.length === 0) throw new Error("Config has no steps");
 
   const theme = resolveTheme(config.brand, values.preset);
@@ -224,6 +232,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const waitTimeout = Number(step.timeout || 20000);
             if (step.url) {
               await page.waitForURL(step.url, { timeout: waitTimeout });
+            } else if (step.matchText) {
+              const [candidate] = buildLocatorCandidates(page, step);
+              resolvedLocator = candidate.filter({ visible: true }).first();
+              await resolvedLocator.waitFor({ state: "visible", timeout: waitTimeout });
             } else if (step.selector) {
               await scope.locator(step.selector).first().waitFor({
                 state: "visible",

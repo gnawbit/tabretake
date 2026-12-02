@@ -5,7 +5,7 @@ import { findFirstMatchingLocator, resolveScope } from "./browser.mjs";
 const MAX_ARIA_CHARS = 12000;
 const MAX_FRAME_ARIA_CHARS = 6000;
 const MAX_TEXT_CHARS = 4000;
-const LOCATOR_KEYS = ["frame", "selector", "role", "name", "text", "key"];
+const LOCATOR_KEYS = ["frame", "selector", "role", "name", "text", "matchText", "key"];
 
 export function sanitizeUrl(rawUrl) {
   if (!rawUrl) return "";

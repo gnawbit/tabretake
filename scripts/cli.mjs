@@ -36,6 +36,7 @@ Options:
   --proxy             Proxy server, e.g. http://127.0.0.1:8080
   --viewport          Viewport, e.g. 1440x810 (default from config)
   --scale             Device pixel scale for crisp zoom: 1 (default) or 2 (HiDPI Retina)
+  --var NAME=VALUE    Override a story variable for run, preview, or record. Repeat for multiple values.
   --headed            Watch the recording happen (default false)
   --vertical          Also render a 9:16 vertical video + GIF.
   --zoom              Landscape focus magnification (1–10; default 1.28).

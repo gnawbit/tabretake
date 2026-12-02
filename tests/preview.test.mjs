@@ -11,6 +11,84 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
+test("story overrides reuse exact scoped targets across takes", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-variables-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const title = '新任务 "A=B"';
+  const previous = ["Default task", `${title} extra`];
+  const dragged = [];
+  let visits = 0;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://fixture.local");
+    if (url.pathname === "/dragged") {
+      dragged.push(url.searchParams.get("title"));
+      res.end();
+      return;
+    }
+    if (url.pathname !== "/") { res.writeHead(404).end(); return; }
+    visits += 1;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <input id="title"><button id="add">Add</button><aside></aside><div id="list"></div>
+      <script>
+        const list = document.querySelector('#list');
+        const input = document.querySelector('#title');
+        const add = (title) => {
+          const card = document.createElement('article');
+          card.innerHTML = '<span></span><small> Details</small>';
+          card.firstChild.textContent = title;
+          card.addEventListener('mousedown', () => fetch('/dragged?title=' + encodeURIComponent(title)));
+          list.append(card);
+        };
+        document.querySelector('aside').textContent = ${JSON.stringify(title)};
+        ${JSON.stringify(previous)}.forEach(add);
+        document.querySelector('#add').onclick = () => setTimeout(() => add(input.value), 80);
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const config = path.join(dir, "story.json");
+  const story = {
+    url: `http://127.0.0.1:${server.address().port}`,
+    variables: { task: "Default task" },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "type", selector: "#title", value: "{{task}}", pause: 0 },
+      { action: "click", selector: "#add", pause: 0 },
+      { action: "waitFor", selector: "#list article", matchText: "{{task}}", timeout: 2000, pause: 0 },
+      { action: "drag", selector: "#list article", matchText: "{{task}}", dx: 20, pause: 0 },
+      { action: "focus", selector: "#list article", matchText: "{{task}}", pause: 0 },
+    ],
+  };
+  const source = JSON.stringify(story);
+  await writeFile(config, source);
+  const invoke = (command, ...args) => exec(process.execPath, [cli, command, "--config", config, "--json", ...args], {
+    cwd: dir, windowsHide: true, timeout: 30000,
+  });
+  assert.equal(JSON.parse((await invoke("validate")).stdout).ok, true);
+  for (const args of [["--var", "missing=x"], ["--var", "task=x", "--var", "task=y"], ["--var", "task="]]) {
+    await assert.rejects(invoke("preview", "--headless", ...args), (error) => {
+      assert.equal(JSON.parse(error.stdout).error.code, "INVALID_STORY_VARIABLE");
+      return true;
+    });
+  }
+  assert.equal(visits, 0);
+  assert.equal(JSON.parse((await invoke("preview", "--headless")).stdout).ok, true);
+  assert.equal(JSON.parse((await invoke("preview", "--headless", "--var", `task=${title}`)).stdout).ok, true);
+  assert.deepEqual(dragged, ["Default task", title]);
+  assert.equal(await readFile(config, "utf8"), source);
+
+  story.steps[0].value = "{{missing}}";
+  await writeFile(config, JSON.stringify(story));
+  await assert.rejects(invoke("validate"), (error) => {
+    assert.equal(JSON.parse(error.stdout).errors[0].path, "/steps/0/value");
+    return true;
+  });
+});
+
 // On slow or loaded runners the CLI child can be killed before it prints its
 // --json result, leaving stdout empty; report the raw output instead of
 // failing with a bare "Unexpected end of JSON input".

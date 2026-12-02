@@ -1,7 +1,7 @@
 import path from "node:path";
 import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
-import { createReporter, requireInteractiveLogin } from "./lib/report.mjs";
+import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { executeRecord } from "./record.mjs";
 import { executeRender } from "./render.mjs";
 
@@ -14,6 +14,9 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
   const inspected = inspectConfig(raw);
   if (!inspected.ok) {
     assertConfig(raw);
+  }
+  if (values.var?.length && inspected.kind !== "story") {
+    throw commandError("INVALID_STORY_VARIABLE", "Use --var with a browser story config.");
   }
 
   const artifacts = [];

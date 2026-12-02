@@ -18,6 +18,11 @@ saves a diagnostic screenshot and text snapshot.
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
 
+For repeated takes with persistent app data, declare fictional defaults in the
+story's `variables`, use `{{name}}` in a `type` value and a scoped `matchText`
+on `waitFor`, `drag` or `focus`, and pass `--var "name=New demo value"` to
+`run`, `record`, or `preview` to override for that take.
+
 Create a repeatable product walkthrough from a web URL, or render an existing
 screen recording with supplied timestamps. Canonical project:
 https://github.com/gnawbit/tabretake.
