@@ -202,6 +202,7 @@ tabretake run --config demo.json --vertical --scale 2
 ```
 
 `capture` opens a browser window so you can click, type, select, and pin focus points directly — saving an editable `demo.json` (never storing password values) and optionally rendering immediately with `--run`.
+`capture --run` repeats the recorded actions after saving. Use disposable demo data for flows that change app state. On failure, follow the retry hint or `error.recovery` in JSON. If recording finished, the retry uses the saved timeline directly.
 Capture records canvas strokes and native HTML drops within the same document as `drag` steps. Add unsupported gestures as manual steps and follow a board move or save with `waitFor` to verify the result on replay.
 `init --auto` scans your target page, skips navigation dead links and destructive actions, prioritizes main form/CTA controls, and generates a runnable multi-step story with captions.
 `run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect all DOM controls (including ARIA/HTML `label` and native select `options`).

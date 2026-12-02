@@ -1,17 +1,91 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { runCapturedStory } from "../scripts/capture.mjs";
 import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
+import { errorReport } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
+
+test("captured story recovery retries the stage that failed", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-retry-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const storyPath = path.join(dir, "capture story.json");
+  const out = path.join(dir, "media out");
+  const blockingFile = path.join(out, "assets");
+  await mkdir(out);
+  await writeFile(blockingFile, "blocks rendering only");
+  await writeFile(path.join(out, "record.json"), "old take");
+
+  let clicks = 0;
+  const server = createServer((req, res) => {
+    if (req.url === "/clicked") {
+      clicks += 1;
+      res.end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html");
+    res.end('<button id="add" onclick="fetch(\'/clicked\')">Add</button>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const warnings = [];
+  const reporter = { log() {}, warn: (message) => warnings.push(message) };
+  const storageState = path.join(dir, "auth.json");
+  await writeFile(storageState, JSON.stringify({ cookies: [], origins: [] }));
+  const reopen = () => runCapturedStory({ "media-out": out, "no-gif": true }, { reporter, storyPath, storageState });
+  const story = {
+    url: `http://127.0.0.1:${server.address().port}`,
+    viewport: { width: 320, height: 180 },
+    initialWait: 0,
+    tail: 250,
+    steps: [{ action: "click", selector: "#missing", pause: 200 }],
+  };
+  await writeFile(storyPath, JSON.stringify(story));
+  await assert.rejects(reopen, (error) => {
+    const info = errorReport("capture", error).error;
+    assert.equal(info.code, "TARGET_NOT_FOUND");
+    assert.equal(info.step.index, 0);
+    assert.ok(info.diagnostics.screenshotPath);
+    assert.match(info.hint, /capture story\.json/);
+    assert.deepEqual(info.recovery, {
+      command: "run", args: ["--config", storyPath, "--out", out, "--no-gif", "--storage-state", storageState], storyPath,
+    });
+    return true;
+  });
+  assert.equal(await readFile(path.join(out, "record.json"), "utf8"), "old take");
+
+  story.steps[0].selector = "#add";
+  await writeFile(storyPath, JSON.stringify(story));
+  let retry;
+  await assert.rejects(reopen, (error) => {
+    const info = errorReport("capture", error).error;
+    retry = info.recovery;
+    assert.deepEqual(retry, {
+      command: "render", args: ["--config", path.join(out, "record.json"), "--out", out, "--no-gif"], storyPath,
+    });
+    return true;
+  });
+  assert.equal(clicks, 1);
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /captured actions again/);
+
+  await unlink(blockingFile);
+  const { stdout } = await exec(process.execPath, [cli, retry.command, ...retry.args, "--json"], {
+    cwd: dir, windowsHide: true, timeout: 60000,
+  });
+  assert.equal(JSON.parse(stdout).ok, true);
+  assert.equal(clicks, 1);
+});
 
 test("run executes record + render in one command with HiDPI scale and select action", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-run-"));

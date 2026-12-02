@@ -5,7 +5,7 @@ import { commandError, createReporter, requireInteractiveLogin } from "./lib/rep
 import { executeRecord } from "./record.mjs";
 import { executeRender } from "./render.mjs";
 
-export async function runPipeline(values, { reporter = createReporter("run", Boolean(values?.json)) } = {}) {
+export async function runPipeline(values, { reporter = createReporter("run", Boolean(values?.json)), onRecorded } = {}) {
   if (!values.config) {
     throw new Error("Provide --config demo.json");
   }
@@ -28,6 +28,7 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     artifacts.push(...recordRes.summary.artifacts);
     eventCount = recordRes.summary.eventCount;
     renderConfigPath = recordRes.recordPath;
+    onRecorded?.(renderConfigPath);
   }
 
   const renderValues = {

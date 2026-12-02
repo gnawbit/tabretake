@@ -821,6 +821,39 @@ export async function runCaptureSession({
   return { discarded: false, story, passwordSkipped };
 }
 
+export async function runCapturedStory(values, { reporter, storyPath, storageState }) {
+  const out = path.resolve(values["media-out"] || "demo");
+  let recordPath;
+  reporter.warn("Replay performs the captured actions again. Use disposable demo data or reset it before replaying.");
+  try {
+    return await runPipeline({ ...values, login: false, "storage-state": storageState, config: storyPath, out }, {
+      reporter,
+      onRecorded: (file) => { recordPath = file; },
+    });
+  } catch (error) {
+    const command = recordPath ? "render" : "run";
+    const args = ["--config", recordPath || storyPath, "--out", out];
+    for (const flag of ["vertical", "no-gif", "no-captions"]) {
+      if (values[flag]) args.push(`--${flag}`);
+    }
+    for (const flag of ["zoom", "vertical-zoom", "zoom-duration", "poster-at", "preset"]) {
+      if (values[flag] !== undefined) args.push(`--${flag}`, values[flag]);
+    }
+    if (!recordPath && storageState) args.push("--storage-state", path.resolve(storageState));
+    if (!recordPath && values.browser && values.browser !== "auto") args.push("--browser", values.browser);
+
+    const safeToQuote = args.every((arg) => /^[\p{L}\p{N} ._/:\\-]+$/u.test(arg));
+    const retry = safeToQuote
+      ? `Retry: tabretake ${command} ${args.map((arg) => arg.includes(" ") ? `"${arg}"` : arg).join(" ")}`
+      : `Retry with tabretake ${command} and these arguments: ${JSON.stringify(args)}`;
+    const proxyHint = !recordPath && values.proxy ? "Pass your original --proxy setting again if needed." : "";
+    error.code ||= "COMMAND_FAILED";
+    error.recovery = { command, args, storyPath };
+    error.hint = [error.hint, `Story saved: ${JSON.stringify(storyPath)}`, retry, proxyHint].filter(Boolean).join("\n");
+    throw error;
+  }
+}
+
 export async function capture(argv) {
   const { values } = parseCommand("capture", argv);
   requireInteractiveLogin(values);
@@ -878,13 +911,7 @@ export async function capture(argv) {
   let extraSummary = {};
 
   if (values.run) {
-    const runResult = await runPipeline({
-      ...values,
-      login: false,
-      "storage-state": storageState,
-      config: outPath,
-      out: values["media-out"] || "demo",
-    }, { reporter });
+    const runResult = await runCapturedStory(values, { reporter, storyPath: outPath, storageState });
     artifacts.push(...runResult.artifacts);
     extraSummary = {
       duration: runResult.duration,

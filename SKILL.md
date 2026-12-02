@@ -15,6 +15,11 @@ Use `tabretake preview --config story.json --headless --json` to check steps
 before recording. It executes real app changes; reset demo data before a retake.
 It preserves recordings. A `screenshot` step saves an image, and a failed step
 saves a diagnostic screenshot and text snapshot.
+
+For `capture --run`, replay performs the captured actions again. On failure,
+use `error.recovery.command` and `error.recovery.args` or follow the CLI hint.
+After a render failure, retry from the saved timeline to reuse the recording.
+
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
 

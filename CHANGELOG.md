@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Reuse stories with named defaults and per-take `--var` overrides. Match exact result text inside scoped targets for `waitFor`, `drag`, and `focus`.
+- Warn before replaying captured actions and report how to retry from the saved story or recording after `capture --run` fails.
 
 ## 0.5.7 — 2026-12-01
 
