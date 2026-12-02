@@ -17,7 +17,7 @@ const renderStyleOptions = {
   "no-gif": { type: "boolean", default: false },
   "no-captions": { type: "boolean", default: false },
   vertical: { type: "boolean", default: false },
-  zoom: { type: "string", default: "1.28" },
+  zoom: { type: "string" },
   "vertical-zoom": { type: "string" },
   "zoom-duration": { type: "string" },
   "poster-at": { type: "string" },

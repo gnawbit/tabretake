@@ -4,7 +4,7 @@ const number = (value) => Number(value.toFixed(8)).toString();
 
 export function buildCameraFilter({
   events, durationSec, videoW, videoH, contentW, contentH,
-  scale = 1, zoom = 1.28, transition = 0.35, videoOffset = 0,
+  scale = 1, zoom = 1.28, focusZoom = zoom, transition = 0.35, videoOffset = 0,
 }) {
   if (transition > 0) transition = Math.max(transition, 1 / 30);
   // Work at twice the output size so integer crop positions move in half pixels.
@@ -16,7 +16,7 @@ export function buildCameraFilter({
   const left = Math.floor((width - sourceW) / 2);
   const top = Math.floor((height - sourceH) / 2);
   const baseZoom = Math.max(width / sourceW, height / sourceH);
-  if (baseZoom * zoom > 10) {
+  if (baseZoom * Math.max(zoom, focusZoom) > 10) {
     throw new Error("Zoom is too large for this video aspect ratio; reduce --zoom");
   }
 
@@ -32,7 +32,7 @@ export function buildCameraFilter({
       key, previous.from[key] + (previous.to[key] - previous.from[key]) *
         (transition === 0 ? 1 : ease((start - previous.start) / transition)),
     ])) : overview;
-    const z = baseZoom * zoom;
+    const z = baseZoom * (event.action === "focus" ? focusZoom : zoom);
     const to = event.zoom === false ? overview : {
       z,
       x: clamp(left + event.x * scale * sourceW / videoW, left + width / z / 2, left + sourceW - width / z / 2),

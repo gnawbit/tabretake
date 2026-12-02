@@ -358,7 +358,11 @@ TabRetake mark. Chinese text automatically uses a CJK font.
 Both 16:9 landscape and 9:16 portrait outputs fit the source video's aspect ratio
 and reserve dedicated space below the content for captions. For a mobile flow,
 inspect with `plan --viewport 390x844`, then preview at the same viewport. Add steps for controls that move into responsive menus.
-For a compact desktop form, try `--viewport 1080x720` or `--vertical --zoom 1 --vertical-zoom 1.35`–`1.8` to keep landscape overview while enlarging portrait focus targets (`vertical.zoom` saves it in config; the CLI flag takes precedence). Steps with `zoom: false` keep the full view. Review the result for cropped context.
+For a horizontal source, explicit `focus` steps default to 1.8× in portrait.
+Other actions use the regular zoom, and `zoom: false` keeps the full view.
+To set portrait magnification, use `--vertical-zoom`, `vertical.zoom` in the
+story, or an explicit `--zoom`, in that order of precedence. Review enlarged
+shots for context near the edges.
 
 ## Commands
 

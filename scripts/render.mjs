@@ -375,6 +375,7 @@ async function renderLayout({
   durationSec,
   videoOffset,
   zoom,
+  focusZoom,
   zoomDuration,
   font,
   cjkFont,
@@ -410,6 +411,7 @@ async function renderLayout({
     videoH,
     scale: Number(record.scale || 1),
     zoom,
+    focusZoom,
     transition: zoomDuration,
     videoOffset,
     contentW: layout.content.w,
@@ -597,7 +599,7 @@ export async function executeRender(values, { reporter = createReporter("render"
     durationSec - Math.min(0.5, durationSec / 10)
   )) * 30) / 30;
 
-  const zoom = Number(values.zoom);
+  const zoom = Number(values.zoom ?? 1.28);
   if (!Number.isFinite(zoom) || zoom < 1 || zoom > 10) {
     throw new Error("--zoom must be a number between 1 and 10");
   }
@@ -607,6 +609,8 @@ export async function executeRender(values, { reporter = createReporter("render"
   if (!Number.isFinite(verticalZoom) || verticalZoom < 1 || verticalZoom > 10) {
     throw new Error("vertical.zoom / --vertical-zoom must be a number between 1 and 10");
   }
+  const useDefaultPortraitFocus = videoW > videoH && values.zoom === undefined &&
+    values["vertical-zoom"] === undefined && record.config?.vertical?.zoom === undefined;
   const zoomDuration = values["zoom-duration"] === undefined
     ? (record.config?.zoomDuration ?? 0.35)
     : (values["zoom-duration"].trim() === "" ? NaN : Number(values["zoom-duration"]));
@@ -640,6 +644,7 @@ export async function executeRender(values, { reporter = createReporter("render"
     durationSec,
     videoOffset,
     zoom: layout.key === "vertical" ? verticalZoom : zoom,
+    focusZoom: layout.key === "vertical" && useDefaultPortraitFocus ? 1.8 : undefined,
     zoomDuration,
     font,
     cjkFont,

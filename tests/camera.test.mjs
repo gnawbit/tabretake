@@ -23,6 +23,19 @@ function marker(frames, index, width = 320, height = 180) {
   return { x: (minX + maxX) / 2, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
+test("camera can magnify focus separately from clicks and restore overview", () => {
+  const { moves, filter } = buildCameraFilter({
+    events: [
+      { t: 200, action: "click", x: 160, y: 90 },
+      { t: 600, action: "focus", x: 160, y: 90 },
+      { t: 1000, action: "focus", zoom: false },
+    ],
+    zoom: 1, focusZoom: 1.8, durationSec: 2, videoW: 320, videoH: 180, contentW: 320, contentH: 180,
+  });
+  assert.deepEqual(moves.map((move) => move.to.z), [1, 1.8, 1]);
+  assert.match(filter, /zoompan=/);
+});
+
 test("camera eases into a click and back without cutting time", { timeout: 60000 }, async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "tabretake-camera-"));
   t.after(() => rm(temp, { recursive: true, force: true }));

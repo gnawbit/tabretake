@@ -337,7 +337,9 @@ demo/
 
 横屏（16:9）与竖屏（9:16）均会按源视频比例自适应留白，并在画面下方留出专用字幕区。
 移动端流程可先用 `plan --viewport 390x844` 检查布局，再用相同视口预览。控件收进响应式菜单时，需要在故事里补上打开菜单的步骤。
-对于紧凑表单桌面页，可尝试 `--viewport 1080x720` 或 `--vertical --zoom 1 --vertical-zoom 1.35`–`1.8` 以保持横屏全景、单独放大竖屏焦点；故事中的 `vertical.zoom` 可保存竖屏倍率，命令行参数优先；`zoom: false` 的步骤仍显示全景。放大后需检查是否裁掉顶部标题或上下文。
+横向源画面的 `focus` 步骤默认在竖屏放大到 1.8 倍。其他操作使用常规倍率，`zoom: false` 保持全景。
+可按 `--vertical-zoom`、故事中的 `vertical.zoom`、显式 `--zoom` 的优先顺序覆盖竖屏倍率。
+请检查放大后的画面边缘是否保留了所需信息。
 
 首次在自己的项目试用后，可[反馈首次演示结果](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)，
 失败同样有用。[试用与记录说明](adoption.md)区分首次成功、重复使用和外部采用。

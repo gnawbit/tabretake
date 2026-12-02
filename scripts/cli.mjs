@@ -40,7 +40,7 @@ Options:
   --headed            Watch the recording happen (default false)
   --vertical          Also render a 9:16 vertical video + GIF.
   --zoom              Landscape focus magnification (1–10; default 1.28).
-  --vertical-zoom     Override portrait focus zoom (1–10; otherwise uses --zoom).
+  --vertical-zoom     Override portrait zoom (1–10; default desktop focus without overrides: 1.8).
   --video             Use an existing screen recording; the config needs "marks".
   --no-gif            Skip GIF export.
   --no-captions       Suppress captions and portrait text overlays.

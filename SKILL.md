@@ -106,9 +106,10 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    `--preset glass|daylight|paper|slate|midnight` to switch themes without re-recording;
    pass `--browser chrome|msedge|chromium|auto` to pick a browser engine;
    pass `--scale 2` for HiDPI Retina recording when zooming in.
-   Use `--vertical --zoom 1 --vertical-zoom 1.8` to keep landscape overview while
-   enlarging portrait focus targets (`vertical.zoom` saves it in config; `zoom: false`
-   keeps full view). Preview mobile stories at the intended viewport (e.g. `390x844`)
+   For horizontal sources, explicit `focus` steps use 1.8× by default in
+   portrait. Override with `--vertical-zoom`, `vertical.zoom`, or an explicit
+   `--zoom`, in that order. The step's `zoom: false` keeps the full view.
+   Preview mobile stories at the intended viewport (e.g. `390x844`)
    and add steps for any controls that move into responsive menus.
 
 4. Inspect the generated poster and video, then return clickable paths to the actual
