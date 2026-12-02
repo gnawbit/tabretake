@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-02",
+  "kind": "maintainer source-change retake and visual review",
+  "tabretakeCommit": "f9b3c5b4cd43cc9bc637741763adafef22f5d5b9",
+  "platform": "Windows x64, Node 24.18.0, Playwright Chromium, 1280 x 800 source viewport",
+  "localSuite": {
+    "passed": 109,
+    "failed": 0,
+    "skipped": 1
+  },
+  "projects": [
+    {
+      "name": "LOOPY",
+      "upstream": "https://github.com/ncase/loopy",
+      "upstreamCommit": "2d8e13f0a006f4024f27ad1712d7f9c2c1ad7cd9",
+      "storySha256": "d95729e263143877af6be4edc1abbab7c90038af09764deb47dcc335d12f9f96",
+      "changes": {
+        "ui": "Renamed Play to Run model",
+        "behavior": "Increased the node click delta from 0.33 to 0.55"
+      },
+      "baseline": {
+        "playLabel": "Play",
+        "initial": 0.25,
+        "orders": 0.58,
+        "production": 0.58,
+        "recordedBluePixels": 2756
+      },
+      "changed": {
+        "playLabel": "Run model",
+        "initial": 0.25,
+        "orders": 0.8,
+        "production": 0.8,
+        "recordedBluePixels": 5044
+      }
+    },
+    {
+      "name": "Editor.md",
+      "upstream": "https://github.com/pandao/editor.md",
+      "upstreamCommit": "63786e671e2c1a1fd2be25b54a8910cd3bbc7c0a",
+      "storySha256": "d8445c500e3c46ce30a9eb786fe3129e61dbe6953a712dba860d5477e34e8f43",
+      "changes": {
+        "ui": "Renamed the example header to Release checklist studio",
+        "behavior": "Enabled native Markdown task-list checkboxes"
+      },
+      "baseline": {
+        "header": "Simple example",
+        "markdown": "- [x] OK",
+        "previewText": "[x] OK",
+        "checkedCheckbox": false
+      },
+      "changed": {
+        "header": "Release checklist studio",
+        "markdown": "- [x] OK",
+        "previewText": "OK",
+        "checkedCheckbox": true
+      }
+    }
+  ],
+  "verification": {
+    "rawRecordingsDecoded": 4,
+    "exportsDecoded": 16,
+    "reviewedFrames": [
+      "opening",
+      "action",
+      "result",
+      "poster"
+    ]
+  },
+  "wideFocus": {
+    "upstream": "TiddlyWiki",
+    "bounds": {
+      "x": 42,
+      "y": 42,
+      "width": 888,
+      "height": 218.4375
+    },
+    "originalZoom": 1.8027040560841263,
+    "fitZoom": 1.4056171977264142,
+    "sameRawRecording": true,
+    "landscapeBytesIdentical": true,
+    "fullyDecodedExports": 8
+  },
+  "visibleText": "A regression fixture with a visible card containing a hidden stale result now waits for and selects the new visible result.",
+  "editorLimit": "Editor.md uses a covered CodeMirror textarea. The verified story clicks the visible editor surface and sends keyboard steps.",
+  "scope": "Reproduced locally in pinned upstream source copies with fictional data. Original recordings and visual comparisons are stored locally.",
+  "loopyCanvasCloseup": {
+    "zoom": 1.55,
+    "nodeWidthsAtDefault": [
+      66,
+      66
+    ],
+    "nodeWidthsWithOverride": [
+      142,
+      124
+    ],
+    "retainedBothNodes": true
+  }
+}
