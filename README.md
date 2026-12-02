@@ -55,7 +55,7 @@ Use **Node.js 22 or 24**. On Linux without a working browser, run
 On Windows or macOS without Chrome or Edge, run `tabretake setup` first.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.7
+npm install --global @gnawbit/tabretake@0.5.8
 tabretake demo --preset daylight
 ```
 
@@ -108,7 +108,7 @@ edit and run again after a release.
 Use **Node.js 22 or 24** and install the CLI from npm. The minimum is Node.js 20.10.0.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.7
+npm install --global @gnawbit/tabretake@0.5.8
 ```
 
 TabRetake can use an existing Chrome or Edge installation. If you need Chromium
@@ -121,12 +121,12 @@ Run `tabretake demo` from your working directory to generate output in
 `./demo`. With a working browser, you can try the demo without a global install:
 
 ```bash
-npm exec --yes --package=@gnawbit/tabretake@0.5.7 -- tabretake demo --preset daylight
+npm exec --yes --package=@gnawbit/tabretake@0.5.8 -- tabretake demo --preset daylight
 ```
 
 FFmpeg and ffprobe binaries are installed through optional npm packages. If
 `tabretake doctor` reports a missing media binary, install with
-`npm install --global --include=optional @gnawbit/tabretake@0.5.7` or point
+`npm install --global --include=optional @gnawbit/tabretake@0.5.8` or point
 `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH` to external executables.
 Native Windows ARM64 requires external binaries.
 
@@ -158,7 +158,7 @@ replace `node bin/tabretake.mjs` with `tabretake`.
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.7" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.8" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -169,7 +169,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.7"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.8"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
