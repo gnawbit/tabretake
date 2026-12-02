@@ -1,0 +1,141 @@
+{
+  "date": "2026-12-02",
+  "kind": "maintainer source-change retake verification",
+  "tabretakeCommit": "f0c0de2ff5ce5f25f8fa98aca61762c02192f233",
+  "platform": "Windows x64, Node 24.18.0, Playwright Chromium, 1280 x 800 viewport",
+  "method": [
+    "Clone and pin each upstream Git revision, record the unmodified application, apply local UI and behavior edits, and record the modified application with the same story file.",
+    "Compare the saved story SHA-256 and verify that both timelines embed the same story. Per-take values and ephemeral local URLs are passed through CLI options.",
+    "Independently check each result, fully decode each raw recording and export, and inspect sampled opening, action, result and cover frames."
+  ],
+  "totals": {
+    "projects": 4,
+    "recordings": 8,
+    "renderedFiles": 32,
+    "rawFilesDecoded": 8
+  },
+  "projects": [
+    {
+      "name": "TiddlyWiki",
+      "upstream": "https://github.com/Jermolene/TiddlyWiki5",
+      "upstreamCommit": "36e5a481a6d143d7fcc5fca4d5d70e50192ec79e",
+      "storySha256": "434f56dbfcc189f81f78f7b6d1dca12ffb14a25d26e77709afb2bfb63ad2b11a",
+      "changes": {
+        "ui": "Renamed the site header to Release Desk",
+        "behavior": "The New Tiddler action applies RetakeVerified before the note is saved"
+      },
+      "baseline": {
+        "heading": "My TiddlyWiki",
+        "title": "Release handbook",
+        "text": "Review the keyboard guide before publishing.",
+        "tags": [],
+        "savedToDisk": true
+      },
+      "changed": {
+        "heading": "Release Desk",
+        "title": "Beta handbook",
+        "text": "Review the mobile guide before publishing.",
+        "tags": [
+          "RetakeVerified"
+        ],
+        "savedToDisk": true
+      }
+    },
+    {
+      "name": "miniPaint",
+      "upstream": "https://github.com/viliusle/miniPaint",
+      "upstreamCommit": "2f3bd1510303371a0f26baab796bb4571e081cb9",
+      "storySha256": "25072fc5c2b83eaa2b478aa8778ca5b2487cd761ff74518f654e500060523e0d",
+      "changes": {
+        "ui": "Renamed the app header and labeled the new tiled canvas dialog",
+        "behavior": "Custom dimensions are padded up to whole 64-pixel tiles"
+      },
+      "baseline": {
+        "title": "New file",
+        "brand": "miniPaint",
+        "canvasSize": "469 x 285",
+        "renderedCanvasSize": [
+          "469px",
+          "285px"
+        ],
+        "recordedGreenBrushPixels": 361
+      },
+      "changed": {
+        "title": "Create tiled canvas (64 px)",
+        "brand": "miniPaint Studio",
+        "canvasSize": "512 x 320",
+        "renderedCanvasSize": [
+          "512px",
+          "320px"
+        ],
+        "recordedGreenBrushPixels": 353
+      }
+    },
+    {
+      "name": "draw.io",
+      "upstream": "https://github.com/jgraph/drawio",
+      "upstreamCommit": "7afea0175e310a1d0ac2dad8ccc3b4ada0b01b38",
+      "storySha256": "fa1efc0bdd2a5978ac27108115dc5c8e4bc624706e82804381d0427ca4c1554e",
+      "changes": {
+        "ui": "Renamed the General palette to Shape Workshop",
+        "behavior": "Rectangles inserted from the palette now default to 180 × 90 and use a cyan fill"
+      },
+      "baseline": {
+        "palette": "General",
+        "width": 120,
+        "height": 60,
+        "fill": "#ffffff",
+        "recordedCyanPixels": 0
+      },
+      "changed": {
+        "palette": "Shape Workshop",
+        "width": 180,
+        "height": 90,
+        "fill": "#cbeef5",
+        "recordedCyanPixels": 16014
+      }
+    },
+    {
+      "name": "IT Tools",
+      "upstream": "https://github.com/CorentinTh/it-tools",
+      "upstreamCommit": "d505845f918e946ec300af7b36efc107e2f66e9e",
+      "storySha256": "803d25314b5802a46ce284f6dd0b84d3be4b64df0f4552e2cfaaebe6f15127fa",
+      "changes": {
+        "ui": "Moved Word count to first and added a visible Word count preview heading",
+        "behavior": "Trimmed edge whitespace before counting words"
+      },
+      "baseline": {
+        "entered": "  release    is ready  ",
+        "displayedCount": 5,
+        "expectedWords": 3,
+        "firstStatistic": "Character count"
+      },
+      "changed": {
+        "entered": "  release    is ready  ",
+        "displayedCount": 3,
+        "expectedWords": 3,
+        "firstStatistic": "Word count"
+      }
+    }
+  ],
+  "negativeReplays": [
+    {
+      "project": "draw.io",
+      "step": 1,
+      "error": "STEP_TIMEOUT",
+      "preservedFiles": 7
+    },
+    {
+      "project": "IT Tools",
+      "step": 4,
+      "error": "STEP_TIMEOUT",
+      "preservedFiles": 7
+    }
+  ],
+  "portraitObservation": {
+    "project": "TiddlyWiki",
+    "finding": "Focusing the entire wide card at default portrait zoom clipped the start of the title, badge and text.",
+    "verifiedAdjustment": "Focusing the heading retained the full title, badge and body in both recorded editions."
+  },
+  "scope": "Local isolated application source copies and fictional data on Windows. These are maintainer reproductions. Original recordings, comparison frames and upstream patches are stored locally."
+}
