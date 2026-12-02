@@ -4,7 +4,7 @@ const number = (value) => Number(value.toFixed(8)).toString();
 
 export function buildCameraFilter({
   events, durationSec, videoW, videoH, contentW, contentH,
-  scale = 1, zoom = 1.28, focusZoom = zoom, transition = 0.35, videoOffset = 0,
+  scale = 1, zoom = 1.28, focusZoom, transition = 0.35, videoOffset = 0,
 }) {
   if (transition > 0) transition = Math.max(transition, 1 / 30);
   // Work at twice the output size so integer crop positions move in half pixels.
@@ -16,11 +16,13 @@ export function buildCameraFilter({
   const left = Math.floor((width - sourceW) / 2);
   const top = Math.floor((height - sourceH) / 2);
   const baseZoom = Math.max(width / sourceW, height / sourceH);
-  if (baseZoom * Math.max(zoom, focusZoom) > 10) {
+  if (baseZoom * Math.max(zoom, focusZoom ?? zoom) > 10) {
     throw new Error("Zoom is too large for this video aspect ratio; reduce --zoom");
   }
 
   const overview = { z: baseZoom, x: left + sourceW / 2, y: top + sourceH / 2 };
+  const cssToX = scale * sourceW / videoW;
+  const cssToY = scale * sourceH / videoH;
   const moves = [];
   for (const event of events.filter((event) => (
     Number.isFinite(event.t) && event.t >= 0 && event.t < durationSec * 1000 &&
@@ -32,11 +34,18 @@ export function buildCameraFilter({
       key, previous.from[key] + (previous.to[key] - previous.from[key]) *
         (transition === 0 ? 1 : ease((start - previous.start) / transition)),
     ])) : overview;
-    const z = baseZoom * (event.action === "focus" ? focusZoom : zoom);
+    const isFocus = event.action === "focus";
+    const bounds = isFocus && focusZoom !== undefined ? event.focusBounds : undefined;
+    const requested = baseZoom * (isFocus ? (focusZoom ?? zoom) : zoom);
+    // Leave a small margin around the visible target when the default focus can fit it.
+    const z = bounds ? Math.max(baseZoom, Math.min(requested,
+      width / ((bounds.width + 24) * cssToX), height / ((bounds.height + 24) * cssToY))) : requested;
+    const x = bounds ? bounds.x + bounds.width / 2 : event.x;
+    const y = bounds ? bounds.y + bounds.height / 2 : event.y;
     const to = event.zoom === false ? overview : {
       z,
-      x: clamp(left + event.x * scale * sourceW / videoW, left + width / z / 2, left + sourceW - width / z / 2),
-      y: clamp(top + event.y * scale * sourceH / videoH, top + height / z / 2, top + sourceH - height / z / 2),
+      x: clamp(left + x * cssToX, left + width / z / 2, left + sourceW - width / z / 2),
+      y: clamp(top + y * cssToY, top + height / z / 2, top + sourceH - height / z / 2),
     };
     moves.push({ start, from, to });
   }

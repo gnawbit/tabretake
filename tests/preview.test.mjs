@@ -146,6 +146,8 @@ test("preview executes the story and preserves existing recordings, including on
   const focus = timeline.events[1];
   assert.equal(focus.action,"focus");
   assert.ok(focus.y > 0 && focus.y < 480, "measure after scrolling into view");
+  assert.ok(focus.focusBounds.width > 0 && focus.focusBounds.height > 0);
+  assert.equal(focus.x, focus.focusBounds.x + focus.focusBounds.width / 2);
   assert.equal(focus.t,focus.tEnd);
   assert.equal(clicks,3, "focus does not click its target");
 });

@@ -106,8 +106,9 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    `--preset glass|daylight|paper|slate|midnight` to switch themes without re-recording;
    pass `--browser chrome|msedge|chromium|auto` to pick a browser engine;
    pass `--scale 2` for HiDPI Retina recording when zooming in.
-   For horizontal sources, explicit `focus` steps use 1.8× by default in
-   portrait. Override with `--vertical-zoom`, `vertical.zoom`, or an explicit
+   For horizontal sources, explicit `focus` steps use up to 1.8× by default in
+   portrait. New recordings reduce zoom to fit wide or tall targets. Override
+   with `--vertical-zoom`, `vertical.zoom`, or an explicit
    `--zoom`, in that order. The step's `zoom: false` keeps the full view.
    Preview mobile stories at the intended viewport (e.g. `390x844`)
    and add steps for any controls that move into responsive menus.

@@ -184,10 +184,16 @@ export async function executeRecord(values, { command = "record", reporter = cre
             if (!box || box.width <= 0 || box.height <= 0) {
               throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.");
             }
+            const left = Math.max(0, box.x);
+            const top = Math.max(0, box.y);
+            const width = Math.min(viewport.width, box.x + box.width) - left;
+            const height = Math.min(viewport.height, box.y + box.height) - top;
+            const focusBounds = width > 0 && height > 0 ? { x: left, y: top, width, height } : undefined;
             const focusedAt = Date.now() - startedAt;
             pushEvent("focus", { x: box.x + box.width / 2, y: box.y + box.height / 2 }, {
               t: focusedAt,
               label: step.text || step.name || step.selector || "",
+              focusBounds,
             }, focusedAt);
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;

@@ -448,6 +448,18 @@
         },
         "label": {
           "type": "string"
+        },
+        "focusBounds": {
+          "type": "object",
+          "description": "Visible focus target bounds in CSS pixels.",
+          "properties": {
+            "x": { "type": "number", "minimum": 0 },
+            "y": { "type": "number", "minimum": 0 },
+            "width": { "type": "number", "exclusiveMinimum": 0 },
+            "height": { "type": "number", "exclusiveMinimum": 0 }
+          },
+          "required": ["x", "y", "width", "height"],
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,

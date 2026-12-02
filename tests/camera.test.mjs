@@ -36,6 +36,23 @@ test("camera can magnify focus separately from clicks and restore overview", () 
   assert.match(filter, /zoompan=/);
 });
 
+test("default portrait focus fits the visible element bounds at device scale", () => {
+  const bounds = { x: 45, y: 150, width: 870, height: 280 };
+  const events = [
+    { t: 100, action: "focus", x: 480, y: 290, focusBounds: bounds },
+    { t: 300, action: "focus", x: 170, y: 160, focusBounds: { x: 60, y: 140, width: 220, height: 40 } },
+    { t: 500, action: "focus", x: 480, y: 290 },
+  ];
+  const source = { events, durationSec: 1, videoW: 2560, videoH: 1600, contentW: 640, contentH: 400, scale: 2 };
+  const [wide, narrow, legacy] = buildCameraFilter({ ...source, focusZoom: 1.8 }).moves.map((move) => move.to);
+  assert.ok(wide.z > 1 && wide.z < 1.8);
+  assert.ok(wide.x - 640 / wide.z <= bounds.x);
+  assert.ok(wide.x + 640 / wide.z >= bounds.x + bounds.width);
+  assert.equal(narrow.z, 1.8);
+  assert.equal(legacy.z, 1.8);
+  assert.equal(buildCameraFilter({ ...source, zoom: 2 }).moves[0].to.z, 2);
+});
+
 test("camera eases into a click and back without cutting time", { timeout: 60000 }, async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "tabretake-camera-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
