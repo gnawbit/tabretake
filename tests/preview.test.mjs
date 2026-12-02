@@ -34,15 +34,17 @@ test("story overrides reuse exact scoped targets across takes", { timeout: 90000
       <script>
         const list = document.querySelector('#list');
         const input = document.querySelector('#title');
-        const add = (title) => {
+        const add = (title, hidden = false) => {
           const card = document.createElement('article');
           card.innerHTML = '<span></span><small> Details</small>';
           card.firstChild.textContent = title;
-          card.addEventListener('mousedown', () => fetch('/dragged?title=' + encodeURIComponent(title)));
+          card.firstChild.hidden = hidden;
+          card.addEventListener('mousedown', () => fetch('/dragged?title=' + encodeURIComponent(hidden ? 'hidden: ' + title : title)));
           list.append(card);
         };
         document.querySelector('aside').textContent = ${JSON.stringify(title)};
-        ${JSON.stringify(previous)}.forEach(add);
+        ${JSON.stringify(previous)}.forEach((value) => add(value));
+        add(${JSON.stringify(title)}, true);
         document.querySelector('#add').onclick = () => setTimeout(() => add(input.value), 80);
       </script>`);
   });

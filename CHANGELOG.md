@@ -6,6 +6,7 @@
 - Warn before replaying captured actions and report how to retry from the saved story or recording after `capture --run` fails.
 - Enlarge explicit focus steps from horizontal sources to 1.8× by default in portrait, with existing zoom overrides and full-view steps respected.
 - Reduce default portrait zoom to fit the visible bounds of large focus targets in new recordings.
+- Ignore hidden text when matching a scoped result with `matchText`.
 
 ## 0.5.7 — 2026-12-01
 

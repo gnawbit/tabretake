@@ -24,7 +24,7 @@ After `waitFor`, use a `focus` step with a selector, caption and pause to frame 
 result instead of the last clicked control. Inspect the rendered clip for framing.
 
 For repeated takes with persistent app data, declare fictional defaults in the
-story's `variables`, use `{{name}}` in a `type` value and a scoped `matchText`
+story's `variables`, use `{{name}}` in a `type` value and a scoped visible-text `matchText`
 on `waitFor`, `drag` or `focus`, and pass `--var "name=New demo value"` to
 `run`, `record`, or `preview` to override for that take.
 
