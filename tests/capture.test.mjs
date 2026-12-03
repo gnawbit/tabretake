@@ -12,6 +12,7 @@ test("capture binds repeated controls to the item across reordering and fails cl
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-list-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   let rows = ["Alpha", "Beta"];
+  let indexed = false;
   const hits = [];
   const server = createServer((req, res) => {
     if (req.url.startsWith("/open/")) {
@@ -19,17 +20,19 @@ test("capture binds repeated controls to the item across reordering and fails cl
       return res.writeHead(204).end();
     }
     res.setHeader("Content-Type", "text/html");
-    res.end("<main><ul>" + rows.map(name =>
-      `<li><span>${name}</span><button onclick="fetch('/open/${name}')">Open</button></li>`
+    res.end("<main><ul>" + rows.map((name, i) =>
+      `<li ${indexed ? `id="row-${i}"` : ""}><span>${i + 1}</span><span>${name}</span>
+        <button ${indexed ? `data-testid="open-${i}"` : ""} onclick="fetch('/open/${name}')">Open</button></li>`
     ).join("") + "</ul></main>");
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}/`;
-  const { story } = await runCaptureSession({ url, headless: true, onReady: async ({ page }) => {
+  const capture = () => runCaptureSession({ url, headless: true, onReady: async ({ page }) => {
     await page.getByRole("button", { name: "Open" }).first().click();
     await page.locator("#__tabretake_capture_hud").locator("#save").click();
   } });
+  const { story } = await capture();
   assert.ok(story.steps[0].within.includes("Alpha"));
   const config = path.join(dir, "story.json");
   const save = () => writeFile(config, JSON.stringify({ ...story, initialWait: 0, tail: 150 }));
@@ -46,6 +49,14 @@ test("capture binds repeated controls to the item across reordering and fails cl
   story.steps = [{ action: "click", selector: "body > main > ul > li:nth-of-type(1) > button" }];
   await save();
   await assert.rejects(replay, { code: "TARGET_AMBIGUOUS" });
+  assert.deepEqual(hits, ["Alpha"]);
+  indexed = true;
+  rows = ["Alpha", "Beta"];
+  story.steps = (await capture()).story.steps;
+  await save();
+  rows.reverse();
+  hits.length = 0;
+  await replay();
   assert.deepEqual(hits, ["Alpha"]);
 });
 

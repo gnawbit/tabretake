@@ -314,34 +314,35 @@ function installCaptureScript(context) {
       const parentId = row.parentElement?.id;
       const group = parentId && document.querySelectorAll(`#${CSS.escape(parentId)}`).length === 1
         ? `#${CSS.escape(parentId)} > ${rowTag}` : rowTag;
-      for (const attr of ["data-testid", "data-test", "data-cy", "data-id", "id", "aria-label"]) {
-        const value = row.getAttribute(attr);
-        if (!value) continue;
-        const selector = `${group}[${attr}="${escapeAttr(value)}"]`;
-        if (document.querySelectorAll(selector).length === 1) { within = selector; break; }
+      // A framework may regenerate row and control IDs from the display index.
+      // Prefer a unique item label over those IDs, and skip plain row numbers.
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const peers = [...row.parentElement.children].filter(el => el !== row && el.matches(rowTag));
+      for (let node; (node = walker.nextNode());) {
+        const el = node.parentElement;
+        const label = cleanText(node.textContent);
+        if (!label || label.length > 100 || /^#?\d+[.)]?$/.test(label) || !el?.getClientRects().length ||
+            el.closest('button, [role="button"], input, textarea, select, [contenteditable], [aria-hidden="true"], script, style') ||
+            peers.some(peer => cleanText(peer.innerText).includes(label))) continue;
+        const exact = `:text-is(${JSON.stringify(label)})`;
+        const childPath = [];
+        for (let part = el; part !== row; part = part.parentElement) childPath.unshift(part.localName);
+        within = childPath.length ? `${group}:has(> ${childPath.join(" > ")}${exact})` : group + exact;
+        break;
       }
       if (!within) {
-        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-        const labels = new Set();
-        for (let node; (node = walker.nextNode());) {
-          const el = node.parentElement;
-          const label = cleanText(node.textContent);
-          if (!label || label.length > 100 || !el?.getClientRects().length ||
-              el.closest('button, input, textarea, select, [contenteditable], [aria-hidden="true"], script, style') ||
-              (target !== row && target.contains(el))) continue;
-          labels.add(label);
-        }
-        const peers = [...document.querySelectorAll(group)].filter(el => el !== row);
-        for (const label of labels) {
-          if (peers.some(el => cleanText(el.innerText).includes(label))) continue;
-          const exact = `:text-is(${JSON.stringify(label)})`;
-          within = `${group}:is(${exact}, :has(${exact}))`;
-          break;
+        for (const attr of ["data-id", "data-testid", "data-test", "data-cy", "aria-label", "id"]) {
+          const value = row.getAttribute(attr);
+          if (!value) continue;
+          if (attr !== "data-id" && peers.length && /^(?:row|item|listitem)[-_]?\d+$/i.test(value)) continue;
+          const selector = `${group}[${attr}="${escapeAttr(value)}"]`;
+          if (document.querySelectorAll(selector).length === 1) { within = selector; break; }
         }
       }
       if (target === row) return { within, selector: ":scope" };
       const name = cleanText(target.getAttribute("aria-label") || target.innerText);
       if ((role === "button" || role === "link") && name) return { within, role, name };
+      if (target.id) return { within, selector: "#" + CSS.escape(target.id) };
       for (const attr of ["data-testid", "data-test", "data-cy", "name", "aria-label", "placeholder", "type"]) {
         const value = target.getAttribute(attr);
         if (value) return { within, selector: `${tag}[${attr}="${escapeAttr(value)}"]` };
@@ -355,6 +356,10 @@ function installCaptureScript(context) {
       if (labelEl?.control && target === el && !["INPUT", "TEXTAREA", "SELECT", "BUTTON", "A"].includes(target.tagName)) {
         target = labelEl.control;
       }
+      const tag = target.tagName.toLowerCase();
+      const role = target.getAttribute("role") || (tag === "button" ? "button" : target.matches("a[href]") ? "link" : "");
+      const scoped = rowLocator(target, tag, role);
+      if (scoped) return { target, locator: scoped };
       for (const attr of ["data-testid", "data-test", "data-cy"]) {
         const val = target.getAttribute?.(attr);
         if (val) {
@@ -362,7 +367,6 @@ function installCaptureScript(context) {
           if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
         }
       }
-      const tag = target.tagName.toLowerCase();
       if (tag === "input" || tag === "textarea" || target.isContentEditable) {
         // Forms can regenerate element IDs on each load while field attributes stay the same.
         for (const attr of ["name", "placeholder", "aria-placeholder", "aria-label"]) {
@@ -371,11 +375,6 @@ function installCaptureScript(context) {
           const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
           if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
         }
-      }
-      const role = target.getAttribute("role") || (tag === "button" ? "button" : target.matches("a[href]") ? "link" : "");
-      if (!target.id || document.querySelectorAll(`#${CSS.escape(target.id)}`).length !== 1) {
-        const scoped = rowLocator(target, tag, role);
-        if (scoped) return { target, locator: scoped };
       }
       if (role === "button" || role === "link") {
         const getName = (node) => cleanText(node.getAttribute("aria-label") || node.innerText);
@@ -591,7 +590,7 @@ function installCaptureScript(context) {
       return buildLocator(target);
     }
     function canvasLocator(canvas) {
-      return (!canvas.id && rowLocator(canvas, "canvas", "")) || { selector: cssPath(canvas) };
+      return rowLocator(canvas, "canvas", "") || { selector: cssPath(canvas) };
     }
     function reportDrag(drag, event, waypoints) {
       const end = offsetFromStart(drag, event);
