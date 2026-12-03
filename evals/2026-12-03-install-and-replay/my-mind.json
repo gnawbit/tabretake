@@ -1,0 +1,33 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "displayUrl": "My Mind",
+  "viewport": { "width": 900, "height": 560 },
+  "scale": 2,
+  "brand": { "preset": "glass" },
+  "variables": { "root": "Release plan", "branch": "Media", "leaf": "检查成片" },
+  "vertical": { "titleLines": ["Review a release plan"], "subtitle": "My Mind", "watermark": false },
+  "steps": [
+    { "action": "dblclick", "selector": "main .item .text" },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "{{root}}" },
+    { "action": "press", "key": "Enter" },
+    { "action": "press", "key": "Tab", "caption": "Create a branch for the release." },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "Draft" },
+    { "action": "press", "key": "Enter" },
+    { "action": "press", "key": "F2", "caption": "Rename the selected branch." },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "{{branch}}" },
+    { "action": "press", "key": "Enter" },
+    { "action": "press", "key": "Tab" },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "{{leaf}}" },
+    { "action": "press", "key": "Enter" },
+    { "action": "press", "key": "Control+z" },
+    { "action": "press", "key": "Control+y" },
+    { "action": "waitFor", "selector": "main .item .item .item .text", "matchText": "{{leaf}}" },
+    { "action": "press", "key": "F2" },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "Temporary" },
+    { "action": "press", "key": "Enter" },
+    { "action": "waitFor", "selector": "main .item .item .item .text", "matchText": "Temporary" },
+    { "action": "press", "key": "Control+z", "caption": "Undo the last rename." },
+    { "action": "waitFor", "selector": "main .item .item .item .text", "matchText": "{{leaf}}" },
+    { "action": "focus", "selector": "main svg > g.item", "pause": 1200, "caption": "The original review item is restored." }
+  ]
+}

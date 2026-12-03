@@ -1,0 +1,24 @@
+{
+  "url": "http://127.0.0.1:4173/nullboard.html",
+  "displayUrl": "Nullboard",
+  "viewport": { "width": 800, "height": 480 },
+  "scale": 2,
+  "brand": { "preset": "glass" },
+  "variables": { "board": "Release desk", "list": "Ready", "review": "Review release\n检查字幕", "next": "Ship preview" },
+  "vertical": { "titleLines": ["Prepare two release cards"], "subtitle": "Nullboard", "zoom": 2.4, "watermark": false },
+  "steps": [
+    { "action": "click", "selector": ".wrap .board > .head > .text", "caption": "Name the release board." },
+    { "action": "type", "selector": ".wrap .board > .head > input.edit", "value": "{{board}}" },
+    { "action": "press", "key": "Enter" },
+    { "action": "click", "selector": ".wrap .list:first-child .head > .text" },
+    { "action": "type", "selector": ".wrap .list:first-child .head > input.edit", "value": "{{list}}" },
+    { "action": "press", "key": "Enter" },
+    { "action": "click", "selector": ".wrap .list:first-child .note:first-child > .text", "caption": "Write a two-line review note." },
+    { "action": "type", "selector": ".wrap .note.editing textarea", "value": "{{review}}" },
+    { "action": "press", "key": "Control+Enter", "caption": "Save the note and add the next card." },
+    { "action": "type", "selector": ".wrap .note.editing textarea", "value": "{{next}}" },
+    { "action": "press", "key": "Shift+Enter" },
+    { "action": "waitFor", "selector": ".wrap .list:first-child .note:nth-child(2) > .text", "matchText": "{{next}}" },
+    { "action": "focus", "selector": ".wrap .list:first-child .note:nth-child(2) > .text", "caption": "The second card is saved directly below the review.", "pause": 1200 }
+  ]
+}
