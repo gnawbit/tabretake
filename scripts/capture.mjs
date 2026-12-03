@@ -278,7 +278,7 @@ function installCaptureScript(context) {
       return parts.join(" > ");
     }
 
-    function controlLabel(el) {
+    function controlLabel(el, includeContent = true) {
       const aria = cleanText(el.getAttribute?.("aria-label"));
       if (aria) return aria;
       if (el.labels?.length) {
@@ -286,7 +286,7 @@ function installCaptureScript(context) {
         if (text) return text;
       }
       return cleanText(el.getAttribute?.("placeholder") || el.getAttribute?.("aria-placeholder")) ||
-        cleanText(el.innerText || el.textContent);
+        (includeContent ? cleanText(el.innerText || el.textContent) : "");
     }
 
     function buildLocator(el) {
@@ -420,10 +420,12 @@ function installCaptureScript(context) {
         syncHud();
         return;
       }
-      if (event.key === "Enter" || event.key === "Escape") {
+      const tab = event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (tab || event.key === "Enter" || event.key === "Escape") {
         stepCount += 1;
         syncHud();
-        report({ kind: "step", action: "press", key: event.key, at: Date.now() });
+        const key = tab && event.shiftKey ? "Shift+Tab" : event.key;
+        report({ kind: "step", action: "press", key, at: Date.now() });
       }
     }, true);
 
@@ -451,7 +453,7 @@ function installCaptureScript(context) {
         action: "type",
         ...locator,
         value,
-        label: controlLabel(target).slice(0, 40),
+        label: controlLabel(target, false).slice(0, 40),
         at: Date.now(),
       });
     }

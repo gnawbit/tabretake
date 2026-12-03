@@ -124,6 +124,9 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
         return left >= 0 && right <= window.innerWidth;
       })), "all capture controls must fit inside a narrow viewport");
       await page.click("#result");
+      await page.locator("#name").focus();
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Shift+Tab");
       await hud.getByRole("button", { name: "Save & Finish" }).click();
     },
   });
@@ -133,7 +136,8 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
   assert.equal(inspectConfig(result.story, { kind: "story" }).ok, true);
   const serialized = JSON.stringify(result.story);
   assert.equal(serialized.includes(secret), false, "password must never be stored in captured story");
-  assert.deepEqual(result.story.steps.map((s) => s.action), ["type", "select", "click", "focus"]);
+  assert.deepEqual(result.story.steps.map((s) => s.action), ["type", "select", "click", "focus", "press", "press"]);
+  assert.deepEqual(result.story.steps.slice(-2).map((s) => s.key), ["Tab", "Shift+Tab"]);
   assert.equal(result.story.steps[0].selector, 'input[name="project-name"]');
   assert.equal(result.story.steps[0].value, "Alpha");
   assert.equal(result.story.steps[1].selector, "#tier");
@@ -385,6 +389,7 @@ test("capture replays editor-managed input and a button with a regenerated ID", 
 
   assert.deepEqual(story.steps.map(({ action }) => action), ["type", "click"]);
   assert.equal(story.steps[0].value, "Release memo");
+  assert.equal(story.steps[0].caption, "Enter text");
   assert.equal(story.steps[0].selector, "#editor-pane div.editor-value");
   assert.equal(story.steps[1].role, "button");
   assert.equal(story.steps[1].name, "Save memo");
