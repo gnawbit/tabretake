@@ -44,6 +44,7 @@ function toStep(event, pause) {
     if (event.name) step.name = event.name;
   } else if (event.name) step.name = event.name;
   else if (event.text) step.text = event.text;
+  if (event.position && (event.action === "click" || event.action === "dblclick")) step.position = event.position;
 
   if (event.action === "type" || event.action === "select") {
     step.value = String(event.value ?? "");
@@ -125,19 +126,19 @@ function pushCapturedEvent(merged, item) {
   return merged;
 }
 
-export function buildCapturedStory({
+export function buildCapturedStory({ rawEvents = [], ...options }) {
+  const merged = [];
+  for (const item of rawEvents) pushCapturedEvent(merged, item);
+  return storyFromMergedEvents(options, merged);
+}
+
+function storyFromMergedEvents({
   url,
   displayUrl,
   viewport = { width: 1440, height: 810 },
   preset,
   scale = 1,
-  rawEvents = [],
-}) {
-  const merged = [];
-  for (const item of rawEvents) {
-    pushCapturedEvent(merged, item);
-  }
-
+}, merged) {
   const steps = [];
   for (let i = 0; i < merged.length; i += 1) {
     const curr = merged[i];
@@ -486,16 +487,23 @@ function installCaptureScript(context) {
     function offsetFromStart(drag, event) {
       return { x: coordinate(event.clientX - drag.x), y: coordinate(event.clientY - drag.y) };
     }
-    function dragOrigin(target, locator, event) {
+    function pointerPosition(target, event) {
       const box = target.getBoundingClientRect();
       const style = getComputedStyle(target);
       return {
-        target, locator, x: event.clientX, y: event.clientY,
-        from: {
-          x: coordinate(event.clientX - box.left - parseFloat(style.borderLeftWidth)),
-          y: coordinate(event.clientY - box.top - parseFloat(style.borderTopWidth)),
-        },
+        x: coordinate(event.clientX - box.left - parseFloat(style.borderLeftWidth)),
+        y: coordinate(event.clientY - box.top - parseFloat(style.borderTopWidth)),
       };
+    }
+    function dragOrigin(target, locator, event) {
+      return { target, locator, x: event.clientX, y: event.clientY, from: pointerPosition(target, event) };
+    }
+    function clickTarget(event) {
+      const target = event.target;
+      if (!focusMode && event.detail > 0 && target.matches("canvas")) {
+        return { target, locator: { selector: cssPath(target), position: pointerPosition(target, event) } };
+      }
+      return buildLocator(target);
     }
     function reportDrag(drag, event, waypoints) {
       const end = offsetFromStart(drag, event);
@@ -587,7 +595,7 @@ function installCaptureScript(context) {
         Math.hypot(event.clientX - lastDragRelease.x, event.clientY - lastDragRelease.y) <= 2) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;
-      const { target, locator } = buildLocator(rawTarget);
+      const { target, locator } = clickTarget(event);
       if (!locator.selector && !locator.name && !locator.text) return;
 
       if (focusMode) {
@@ -631,7 +639,7 @@ function installCaptureScript(context) {
       if (isHudEvent(event) || focusMode) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;
-      const { target, locator } = buildLocator(rawTarget);
+      const { target, locator } = clickTarget(event);
       if (!locator.selector && !locator.name && !locator.text) return;
       const tag = target.tagName.toLowerCase();
       const inputType = (target.getAttribute?.("type") || "").toLowerCase();
@@ -736,7 +744,7 @@ export async function runCaptureSession({
   onReady,
   reporter,
 } = {}) {
-  const rawEvents = [];
+  const merged = [];
   let passwordSkipped = false;
   let discarded = false;
   let settled = false;
@@ -757,7 +765,7 @@ export async function runCaptureSession({
     let frameWarned = false;
 
     await context.exposeBinding("__tabretakeCaptureReport", async (source, payload) => {
-      if (!payload || typeof payload !== "object") return { count: rawEvents.length };
+      if (!payload || typeof payload !== "object") return { count: merged.length };
       let note;
       if (payload.kind === "step") {
         let entry = payload;
@@ -773,9 +781,9 @@ export async function runCaptureSession({
             entry = { ...payload, frame: resolved.frame };
           }
         }
-        pushCapturedEvent(rawEvents, entry);
+        pushCapturedEvent(merged, entry);
       } else if (payload.kind === "undo") {
-        rawEvents.pop();
+        merged.pop();
       } else if (payload.kind === "password-skipped") {
         if (!passwordSkipped) {
           passwordSkipped = true;
@@ -787,9 +795,9 @@ export async function runCaptureSession({
       } else if (payload.kind === "discard") {
         finish(true);
       }
-      const last = rawEvents.at(-1);
+      const last = merged.at(-1);
       const lastSummary = last ? `${last.action}` : "";
-      const hudState = { count: rawEvents.length, lastSummary, ...(note ? { note } : {}) };
+      const hudState = { count: merged.length, lastSummary, ...(note ? { note } : {}) };
       if (source?.frame && page && source.frame !== page.mainFrame()) {
         await page.evaluate((state) => window.__tabretakeSyncHud?.(state), hudState).catch(() => {});
       }
@@ -817,7 +825,7 @@ export async function runCaptureSession({
   }
 
   if (discarded) return { discarded: true, story: null, passwordSkipped };
-  const story = buildCapturedStory({ url, viewport, preset, scale, rawEvents });
+  const story = storyFromMergedEvents({ url, viewport, preset, scale }, merged);
   return { discarded: false, story, passwordSkipped };
 }
 

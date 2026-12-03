@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Preserve off-center canvas clicks and double-clicks during capture and replay.
+
 ## 0.5.8 — 2026-12-02
 
 - Reuse stories with named defaults and per-take `--var` overrides. Match exact result text inside scoped targets for `waitFor`, `drag`, and `focus`.

@@ -389,18 +389,27 @@ function createDeadline(timeout, kind) {
   };
 }
 
-export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1 } = {}) {
+// Playwright positions use the padding box. The mouse and timeline use the main viewport.
+async function pointerPoint(locator, box, position, timeout) {
+  if (!position) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const border = await locator.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { x: parseFloat(style.borderLeftWidth), y: parseFloat(style.borderTopWidth) };
+  }, undefined, { timeout });
+  return { x: box.x + border.x + position.x, y: box.y + border.y + position.y };
+}
+
+export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1, position } = {}) {
   const isDouble = clickCount === 2;
   const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
-  const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, ...opts }) : locator.click({ delay: 70, ...opts }));
+  const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, position, ...opts }) : locator.click({ delay: 70, position, ...opts }));
 
   // Wait before measuring: loading overlays or disabled controls may also move.
-  await locator.click({ trial: true, timeout: remaining() });
+  await locator.click({ trial: true, position, timeout: remaining() });
   const box = await locator.boundingBox({ timeout: remaining() });
   if (!box) throw new Error("Element has no bounding box");
 
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const { x, y } = await pointerPoint(locator, box, position, remaining());
 
   await page.mouse.move(x, y, { steps: 18 });
   await page.waitForTimeout(120);
@@ -417,15 +426,18 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
       }
     } else {
       // Hovering can trigger an infinite CSS animation (e.g. shake/pulse on :hover);
-      // allow the click only if the target is still enabled and unobstructed at its center.
-      const safe = await locator.evaluate((el) => {
+      // Check the requested click point before bypassing the stability check.
+      const safe = await locator.evaluate((el, pos) => {
         if (!el.isConnected || el.matches(":disabled") || el.getAttribute("aria-disabled") === "true") return false;
         const r = el.getBoundingClientRect();
         if (r.width <= 0 || r.height <= 0) return false;
         const doc = el.ownerDocument || document;
-        const top = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        const style = getComputedStyle(el);
+        const x = pos ? pos.x + parseFloat(style.borderLeftWidth) : r.width / 2;
+        const y = pos ? pos.y + parseFloat(style.borderTopWidth) : r.height / 2;
+        const top = doc.elementFromPoint(r.left + x, r.top + y);
         return Boolean(top && (el === top || el.contains(top) || top.contains(el)));
-      }).catch(() => false);
+      }, position).catch(() => false);
       if (!safe) throw error;
       await performClick({ force: true, timeout: remaining() });
     }
@@ -435,8 +447,8 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
   return { x, y };
 }
 
-export function moveAndDblClick(page, locator, pause = 700, timeout = 20000) {
-  return moveAndClick(page, locator, pause, timeout, { clickCount: 2 });
+export function moveAndDblClick(page, locator, pause = 700, timeout = 20000, position) {
+  return moveAndClick(page, locator, pause, timeout, { clickCount: 2, position });
 }
 
 export async function clickAndType(page, locator, text, pause = 500, timeout = 20000) {
@@ -470,12 +482,7 @@ export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600,
   const box = await locator.boundingBox({ timeout: remaining() });
   if (!box) throw new Error("Element has no bounding box");
 
-  const origin = from ? await locator.evaluate((el, point) => {
-    const style = getComputedStyle(el);
-    return { x: point.x + parseFloat(style.borderLeftWidth), y: point.y + parseFloat(style.borderTopWidth) };
-  }, from, { timeout: remaining() }) : { x: box.width / 2, y: box.height / 2 };
-  const x = box.x + origin.x;
-  const y = box.y + origin.y;
+  const { x, y } = await pointerPoint(locator, box, from, remaining());
   const endX = x + Number(dx || 0);
   const endY = y + Number(dy || 0);
 

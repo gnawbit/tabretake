@@ -32,7 +32,8 @@ An editable story:
 |---|---|
 | `wait` | `ms` |
 | `goto` | `url`, `pause` |
-| `click`, `dblclick`, `hover` | locator, `pause`, `caption`, `zoom` |
+| `click`, `dblclick` | locator, optional `position` with `x` and `y` in CSS pixels from the padding-box corner, `pause`, `caption`, `zoom` |
+| `hover` | locator, `pause`, `caption`, `zoom` |
 | `focus` | locator, `pause`, `caption`, `zoom`; measure the target after scrolling into view |
 | `type` | locator, `value`, `pause`, `caption`, `zoom` |
 | `select` | locator, `value` or `text`, `pause`, `caption`, `zoom` |

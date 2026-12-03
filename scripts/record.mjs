@@ -137,7 +137,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
           case "click": {
             resolvedLocator = await resolveLocator(page, step);
-            const point = await moveAndClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000));
+            const point = await moveAndClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000), { position: step.position });
             pushEvent("click", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
@@ -145,7 +145,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
           case "dblclick": {
             resolvedLocator = await resolveLocator(page, step);
-            const point = await moveAndDblClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000));
+            const point = await moveAndDblClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000), step.position);
             pushEvent("dblclick", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;

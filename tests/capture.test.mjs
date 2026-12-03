@@ -286,6 +286,48 @@ test("capture replays off-center canvas strokes and explicit HTML drops", { time
   assert.equal(results[3], "tile");
 });
 
+test("capture replays the exact single and double-click points on a bordered canvas", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-canvas-click-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const clicks = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/point") {
+      clicks.push(url.searchParams.get("point"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<button><canvas id="canvas" style="border:5px solid"></canvas></button>
+      <script>
+        for (const type of ["click", "dblclick"]) {
+          canvas.addEventListener(type, e => fetch("/point?point=" + [type, e.offsetX, e.offsetY]));
+        }
+      </script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { story } = await runCaptureSession({
+    url: `http://127.0.0.1:${server.address().port}/`, headless: true,
+    onReady: async ({ page }) => {
+      const canvas = page.locator("#canvas");
+      await canvas.click({ position: { x: 12, y: 20 } });
+      await canvas.dblclick({ position: { x: 90, y: 70 } });
+      await page.locator("#__tabretake_capture_hud").getByRole("button", { name: "Save & Finish" }).click();
+    },
+  });
+  assert.deepEqual(story.steps.map(({ action, selector, position }) => [action, selector, position]), [
+    ["click", "#canvas", { x: 12, y: 20 }],
+    ["dblclick", "#canvas", { x: 90, y: 70 }],
+  ]);
+  const expected = ["click,12,20", "click,90,70", "click,90,70", "dblclick,90,70"];
+  assert.deepEqual(clicks, expected);
+  clicks.length = 0;
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify(story));
+  await executeRecord({ config, headless: true }, { command: "preview" });
+  assert.deepEqual(clicks, expected);
+});
+
 test("capture replays editor-managed input and a button with a regenerated ID", { timeout: 45000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-editor-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

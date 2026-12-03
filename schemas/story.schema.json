@@ -229,6 +229,10 @@
         "dy": {
           "type": "number"
         },
+        "position": {
+          "$ref": "#/definitions/dragPoint",
+          "description": "Click position in CSS pixels from the target's padding-box corner."
+        },
         "from": {
           "$ref": "#/definitions/dragPoint",
           "description": "Drag start in CSS pixels from the target's padding-box corner. Defaults to the target center."
@@ -259,6 +263,10 @@
         "action"
       ],
       "allOf": [
+        {
+          "if": { "required": ["position"] },
+          "then": { "properties": { "action": { "enum": ["click", "dblclick"] } } }
+        },
         {
           "if": { "required": ["matchText"] },
           "then": {
