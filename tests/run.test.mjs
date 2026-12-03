@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import sharp from "sharp";
 import { captureReplayCommand, runCapturedStory } from "../scripts/capture.mjs";
 import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
+import { parseCommand } from "../scripts/lib/options.mjs";
 import { errorReport } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
@@ -24,6 +25,17 @@ test("the suggested capture command reuses the saved session, output and render 
   assert.doesNotMatch(hint, /private-proxy/);
   const unusual = captureReplayCommand({}, { storyPath: "demo$story.json", next: true });
   assert.match(unusual.hint, /these arguments/);
+});
+
+test("suggested replay paths starting with a dash remain CLI option values", () => {
+  const { args, hint } = captureReplayCommand({ "media-out": "./-media" }, {
+    storyPath: "./-release story.json", storageState: "./-profile/state.json", next: true,
+  });
+  assert.equal(hint, 'Next: tabretake run --config "./-release story.json" --out ./-media --vertical --storage-state ./-profile/state.json');
+  const { values } = parseCommand("run", args);
+  assert.equal(values.config, "./-release story.json");
+  assert.equal(values.out, "./-media");
+  assert.equal(values["storage-state"], "./-profile/state.json");
 });
 
 test("captured story recovery retries the stage that failed", { timeout: 90000 }, async (t) => {

@@ -861,9 +861,11 @@ export async function runCaptureSession({
 
 export function captureReplayCommand(values, { storyPath, recordPath, storageState, next = false }) {
   const command = recordPath ? "render" : "run";
-  const displayPath = (file) => next
-    ? (path.relative(process.cwd(), file) || ".").split(path.sep).join("/")
-    : path.resolve(file);
+  const displayPath = (file) => {
+    if (!next) return path.resolve(file);
+    const relative = (path.relative(process.cwd(), file) || ".").split(path.sep).join("/");
+    return relative.startsWith("-") ? "./" + relative : relative;
+  };
   const args = ["--config", displayPath(recordPath || storyPath)];
   if (!next || values["media-out"]) args.push("--out", displayPath(values["media-out"] || "demo"));
   if (next || values.vertical) args.push("--vertical");
