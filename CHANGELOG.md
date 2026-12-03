@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.10 — 2026-12-03
 
 - Bind repeated list controls to their item during capture. Replay stops when the item or control cannot be identified uniquely.
 - Keep the last successful take together if a retake fails. A completed recording has a separate timeline for render-only recovery.
