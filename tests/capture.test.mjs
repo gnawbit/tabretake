@@ -295,6 +295,38 @@ test("capture replays off-center canvas strokes and explicit HTML drops", { time
   assert.equal(results[3], "tile");
 });
 
+test("Shift+Enter on a focused native button activates it only once per take", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-button-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const clicks = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/publish") {
+      clicks.push(url.searchParams.get("detail"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html");
+    res.end('<button autofocus onclick="fetch(\'/publish?detail=\' + event.detail)">Publish</button>');
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { story } = await runCaptureSession({
+    url: `http://127.0.0.1:${server.address().port}/`, headless: true,
+    onReady: async ({ page }) => {
+      await page.getByRole("button", { name: "Publish" }).focus();
+      const submitted = page.waitForResponse(response => new URL(response.url()).pathname === "/publish");
+      await page.keyboard.press("Shift+Enter");
+      await submitted;
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(story.steps.map(step => step.key || step.action), ["Shift+Enter"]);
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify(story));
+  await executeRecord({ config, headless: true }, { command: "preview" });
+  assert.deepEqual(clicks, ["0", "0"]);
+});
+
 test("capture replays a multiline note and preserves the editor's commit shortcuts", { timeout: 45000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-note-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

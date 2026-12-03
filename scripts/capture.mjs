@@ -87,7 +87,8 @@ function pushCapturedEvent(merged, item) {
     item.action === "click" &&
     item.syntheticDetail0 &&
     prev?.action === "press" &&
-    prev.key === "Enter" &&
+    /(?:^|\+)Enter$/.test(prev.key) &&
+    frameKey(prev.frame) === frameKey(item.frame) &&
     Number.isFinite(item.at) &&
     Number.isFinite(prev.at) &&
     item.at - prev.at <= 120
