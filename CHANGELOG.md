@@ -4,6 +4,7 @@
 
 - Preserve off-center canvas clicks and double-clicks during capture and replay.
 - Capture Tab and Shift+Tab so app keyboard commands survive replay. Use the field label for typing captions and fall back to “Enter text” for unnamed editors.
+- Keep a pinned focus target from activating or switching into edit mode during capture.
 
 ## 0.5.8 — 2026-12-02
 

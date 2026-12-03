@@ -80,9 +80,12 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
         <option value="team">Team</option>
       </select>
       <button id="go">Launch</button>
-      <div id="result" style="margin-top:20px;padding:12px">Result box</div>
+      <div id="result" tabindex="0" style="margin-top:20px;padding:12px">Result box</div>
       <script>
         document.getElementById("tier").dispatchEvent(new Event("change", { bubbles: true }));
+        for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "focus"]) {
+          document.getElementById("result").addEventListener(type, e => e.target.dataset.activated = type);
+        }
         document.getElementById("go").addEventListener("click", () => {
           document.getElementById("result").textContent = "Created: " + document.getElementById("name").value;
         });
@@ -124,6 +127,8 @@ test("runCaptureSession captures interactions, skips passwords, and supports foc
         return left >= 0 && right <= window.innerWidth;
       })), "all capture controls must fit inside a narrow viewport");
       await page.click("#result");
+      assert.equal(await page.locator("#result").getAttribute("data-activated"), null);
+      assert.equal(await page.evaluate(() => document.activeElement.id), "go");
       await page.locator("#name").focus();
       await page.keyboard.press("Tab");
       await page.keyboard.press("Shift+Tab");

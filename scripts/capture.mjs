@@ -375,6 +375,7 @@ function installCaptureScript(context) {
       hudCountEl = shadow.getElementById("count");
       hudFocusBtn = shadow.getElementById("focus");
       hudNoteEl = shadow.getElementById("note");
+      hudFocusBtn.addEventListener("mousedown", (event) => event.preventDefault());
       hudFocusBtn.addEventListener("click", () => { focusMode = !focusMode; syncHud(); });
       shadow.getElementById("flip").addEventListener("click", () => {
         dockedTop = !dockedTop;
@@ -482,6 +483,14 @@ function installCaptureScript(context) {
     document.addEventListener("keyup", () => flushEditableInput(), true);
 
     let canvasDrag = null;
+    // Pinning a field must not focus it or start an app gesture before click arrives.
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      window.addEventListener(type, (event) => {
+        if (!focusMode || event.button !== 0 || isHudEvent(event)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+    }
     let pointerOrigin = null;
     let nativeDrag = null;
     let lastDragRelease = null;
