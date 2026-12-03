@@ -1,14 +1,16 @@
 import { spawn } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { commandError } from "./report.mjs";
+import { optionalInstallHint } from "./optional-dependencies.mjs";
 
 const require = createRequire(import.meta.url);
 export const DEFAULT_MEDIA_TIMEOUT_MS = 300_000;
 
 export function mediaBinaryHint(tool) {
   const envKey = `TABRETAKE_${tool.toUpperCase()}_PATH`;
-  return `Reinstall @gnawbit/tabretake with --include=optional, or set ${envKey} to your ${tool} executable.`;
+  return `Install ${tool} on PATH or set ${envKey} to its executable. ${optionalInstallHint}`;
 }
 
 export function getMediaPath(tool) {
@@ -17,7 +19,18 @@ export function getMediaPath(tool) {
   try {
     return require(`@${tool}-installer/${tool}`).path;
   } catch {
-    throw commandError("MEDIA_BINARY_MISSING", `Bundled ${tool} is unavailable for this installation.`, {
+    const file = process.platform === "win32" ? `${tool}.exe` : tool;
+    for (const entry of (process.env.PATH || "").split(path.delimiter)) {
+      const dir = entry.replace(/^"(.*)"$/, "$1");
+      if (!path.isAbsolute(dir)) continue;
+      const candidate = path.join(dir, file);
+      try {
+        if (!statSync(candidate).isFile()) continue;
+        accessSync(candidate, constants.X_OK);
+        return candidate;
+      } catch { /* Try the next PATH entry. */ }
+    }
+    throw commandError("MEDIA_BINARY_MISSING", `Could not find a bundled or system ${tool} executable.`, {
       hint: mediaBinaryHint(tool),
     });
   }

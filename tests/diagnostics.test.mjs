@@ -17,8 +17,8 @@ import { commandError } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
-const run = (args, dir = root) => exec(process.execPath, [path.join(dir, "bin/tabretake.mjs"), ...args], {
-  cwd: os.tmpdir(), windowsHide: true, timeout: 60000,
+const run = (args, dir = root, env = process.env) => exec(process.execPath, [path.join(dir, "bin/tabretake.mjs"), ...args], {
+  cwd: os.tmpdir(), env, windowsHide: true, timeout: 60000,
 });
 
 test("unsupported Node is diagnosed before loading native dependencies", async () => {
@@ -89,7 +89,7 @@ test("missing optional fonts warn; failed native binaries block readiness", asyn
   for (const id of ["ffmpeg", "ffprobe"]) {
     const check = broken.checks.find((c) => c.id === id);
     assert.equal(check.status, "error");
-    assert.match(check.hint, /Reinstall/);
+    assert.match(check.hint, /--include=optional/);
   }
 });
 
@@ -110,7 +110,8 @@ test("an installation with no dependencies can still diagnose itself", async (t)
   }
   assert.equal((await run(["--version"], dir)).stdout.trim(), version);
   assert.ok(JSON.parse((await run(["capabilities", "--json"], dir)).stdout).commands.doctor);
-  await assert.rejects(run(["doctor", "--json"], dir), (error) => {
+  const env = { ...process.env, PATH: dir, TABRETAKE_FFMPEG_PATH: "", TABRETAKE_FFPROBE_PATH: "" };
+  await assert.rejects(run(["doctor", "--json"], dir, env), (error) => {
     const report = JSON.parse(error.stdout);
     assert.equal(error.code, 1);
     assert.equal(error.stderr, "");
@@ -122,15 +123,20 @@ test("an installation with no dependencies can still diagnose itself", async (t)
   });
   await exec(process.execPath, ["--input-type=module", "-e", `
     import assert from "node:assert/strict";
+    import path from "node:path";
+    import { writeFileSync } from "node:fs";
     const { getMediaPath } = await import(process.argv[1]);
     for (const tool of ["ffmpeg", "ffprobe"]) {
       const envKey = "TABRETAKE_" + tool.toUpperCase() + "_PATH";
       delete process.env[envKey];
       assert.throws(() => getMediaPath(tool), { code: "MEDIA_BINARY_MISSING" });
+      const systemBinary = path.join(process.env.PATH, tool + (process.platform === "win32" ? ".exe" : ""));
+      writeFileSync(systemBinary, "", { mode: 0o755 });
+      assert.equal(getMediaPath(tool), systemBinary);
       process.env[envKey] = "/custom/" + tool;
       assert.equal(getMediaPath(tool), "/custom/" + tool);
     }
-  `, pathToFileURL(path.join(dir, "scripts/lib/ffmpeg.mjs")).href], { timeout: 10000 });
+  `, pathToFileURL(path.join(dir, "scripts/lib/ffmpeg.mjs")).href], { env, timeout: 10000 });
 });
 
 function fakeSpawn(emitFn) {

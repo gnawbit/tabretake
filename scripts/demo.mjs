@@ -2,7 +2,7 @@ import path from "node:path";
 import { parseCommand } from "./lib/options.mjs";
 import { fileURLToPath } from "node:url";
 import { record } from "./record.mjs";
-import { render } from "./render.mjs";
+import { checkRenderDependencies, render } from "./render.mjs";
 import { startServer } from "./serve.mjs";
 
 export async function demo(argv) {
@@ -17,6 +17,7 @@ export async function demo(argv) {
     throw new Error("Unknown demo story. Choose readme, onboarding or release.");
   }
 
+  await checkRenderDependencies();
   const server = await startServer({
     port: Number(values.port),
   });

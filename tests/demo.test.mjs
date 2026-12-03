@@ -91,6 +91,25 @@ test("installed package sets up and renders a demo outside its checkout", { time
   await assert.rejects(exec(process.execPath, [
     installedCli, "demo", "--story", "../unknown", "--port", "not-a-port",
   ], { cwd: consumer, windowsHide: true }), /Unknown demo story/);
+
+  await t.test("an install without optional binaries can capture and explains how to restore rendering", async () => {
+    const lean = path.join(temp, "lean");
+    await mkdir(lean);
+    await writeFile(path.join(lean, "package.json"), '{"private":true}');
+    await npm(["install", "--offline", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", path.join(temp, pkg.filename)], lean);
+    const leanCli = path.join(lean, "node_modules", "@gnawbit", "tabretake", "bin", "tabretake.mjs");
+    // The capture command should reach its URL validation without loading Sharp.
+    await assert.rejects(exec(process.execPath, [leanCli, "capture", "--url", "file:///example", "--json"]), error => {
+      assert.match(JSON.parse(error.stdout).error.message, /http/i);
+      return true;
+    });
+    await assert.rejects(exec(process.execPath, [leanCli, "run", "--config", installedStory, "--json"]), error => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.error.code, "IMAGE_DEPENDENCY_MISSING");
+      assert.match(report.error.hint, /--include=optional/);
+      return true;
+    });
+  });
 });
 
 async function verifyOutput(out) {

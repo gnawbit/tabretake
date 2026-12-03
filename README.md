@@ -55,7 +55,7 @@ Use **Node.js 22 or 24**. On Linux without a working browser, run
 On Windows or macOS without Chrome or Edge, run `tabretake setup` first.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.8
+npm install --global --include=optional @gnawbit/tabretake@0.5.8
 tabretake demo --preset daylight
 ```
 
@@ -108,7 +108,7 @@ edit and run again after a release.
 Use **Node.js 22 or 24** and install the CLI from npm. The minimum is Node.js 20.10.0.
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.8
+npm install --global --include=optional @gnawbit/tabretake@0.5.8
 ```
 
 TabRetake can use an existing Chrome or Edge installation. If you need Chromium
@@ -124,11 +124,9 @@ Run `tabretake demo` from your working directory to generate output in
 npm exec --yes --package=@gnawbit/tabretake@0.5.8 -- tabretake demo --preset daylight
 ```
 
-FFmpeg and ffprobe binaries are installed through optional npm packages. If
-`tabretake doctor` reports a missing media binary, install with
-`npm install --global --include=optional @gnawbit/tabretake@0.5.8` or point
-`TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH` to external executables.
-Native Windows ARM64 requires external binaries.
+Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
+
+TabRetake uses FFmpeg and ffprobe from PATH when their bundled binaries are unavailable. Native Windows ARM64 requires external media binaries. To select specific executables, set `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH`.
 
 If downloading Chromium is slow or times out in restricted networks, pass `--proxy <url>`
 or use a Playwright download mirror:

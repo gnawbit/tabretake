@@ -53,7 +53,7 @@
 `tabretake setup --with-deps`，再运行示例。Windows 或 macOS 上如果未安装 Chrome 或 Edge，先运行 `tabretake setup`。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.8
+npm install --global --include=optional @gnawbit/tabretake@0.5.8
 tabretake demo --preset daylight
 ```
 
@@ -105,7 +105,7 @@ tabretake demo --preset daylight
 推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。从 npm 安装 CLI。
 
 ```bash
-npm install --global @gnawbit/tabretake@0.5.8
+npm install --global --include=optional @gnawbit/tabretake@0.5.8
 ```
 
 TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录制浏览器时，请在运行示例前配置。
@@ -119,10 +119,9 @@ TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录�
 npm exec --yes --package=@gnawbit/tabretake@0.5.8 -- tabretake demo --preset daylight
 ```
 
-FFmpeg 和 ffprobe 通过 npm 可选依赖安装。如果 `tabretake doctor` 报告缺少媒体二进制文件，
-运行 `npm install --global --include=optional @gnawbit/tabretake@0.5.8` 重新安装，
-或通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定外部可执行文件。
-原生 Windows ARM64 需要提供外部媒体二进制文件。
+Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
+
+缺少内置 FFmpeg 或 ffprobe 时，TabRetake 会查找 PATH 中对应的可执行文件。原生 Windows ARM64 需要外部媒体二进制文件，也可通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定路径。
 
 若直连 Playwright 官方下载源较慢或超时，可使用 `--proxy <url>` 或指定国内镜像源：
 

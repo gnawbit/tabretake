@@ -3,7 +3,7 @@ import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { executeRecord } from "./record.mjs";
-import { executeRender } from "./render.mjs";
+import { checkRenderDependencies, executeRender } from "./render.mjs";
 
 export async function runPipeline(values, { reporter = createReporter("run", Boolean(values?.json)), onRecorded } = {}) {
   if (!values.config) {
@@ -24,6 +24,7 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
   let renderConfigPath = configPath;
 
   if (inspected.kind === "story") {
+    await checkRenderDependencies();
     const recordRes = await executeRecord(values, { command: "record", reporter });
     artifacts.push(...recordRes.summary.artifacts);
     eventCount = recordRes.summary.eventCount;

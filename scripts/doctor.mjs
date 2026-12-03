@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { getMediaPath, mediaBinaryHint } from "./lib/ffmpeg.mjs";
+import { loadSharp, optionalInstallHint } from "./lib/optional-dependencies.mjs";
 import { findCjkFont, findFont } from "./lib/fonts.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { nodeRange, schemaVersion, supportsNodeVersion, version } from "./lib/metadata.mjs";
@@ -49,8 +50,8 @@ export async function diagnose({
     await checkBrowser();
     return "Headless browser launched successfully";
   });
-  await check("sharp", true, reinstall, async () => {
-    const { default: sharp } = await load("sharp");
+  await check("sharp", true, optionalInstallHint, async () => {
+    const sharp = await loadSharp(load);
     await sharp({ create: { width: 1, height: 1, channels: 4, background: "white" } }).png().toBuffer();
     return sharp.versions?.sharp || "Image encoding passed";
   });

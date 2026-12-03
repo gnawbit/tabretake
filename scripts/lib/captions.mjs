@@ -1,5 +1,5 @@
 import path from "node:path";
-import sharp from "sharp";
+import { loadSharp } from "./optional-dependencies.mjs";
 import { hasCjk } from "./fonts.mjs";
 
 const escapeMarkup = (text) => String(text).replace(/&/g, "&amp;")
@@ -10,6 +10,7 @@ export async function createCaptionLayers({
   theme = { caption: { fg: "white", bg: { r: 11, g: 15, b: 25, alpha: 0.74 } } },
 }) {
   if (!font) return [];
+  const sharp = await loadSharp();
   const fg = theme?.caption?.fg || "white";
   const bg = theme?.caption?.bg || { r: 11, g: 15, b: 25, alpha: 0.74 };
   const captions = events.map((event) => ({ text: String(event.caption || ""), start: (event.tEnd ?? event.t) / 1000 }))

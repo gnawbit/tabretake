@@ -1,8 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand } from "./lib/options.mjs";
-import sharp from "sharp";
-import { ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
+import { loadSharp } from "./lib/optional-dependencies.mjs";
+import { ffmpeg, getFfmpegPath, getFfprobePath, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
 import { createCaptionLayers } from "./lib/captions.mjs";
@@ -136,6 +136,17 @@ function fontPathForFilter(font) {
   return font.replace(/\\/g, "/").replace(/:/g, "\\:");
 }
 
+export async function checkRenderDependencies() {
+  await loadSharp();
+  getFfmpegPath();
+  getFfprobePath();
+}
+
+async function writeSvgLayer(svg, file) {
+  const sharp = await loadSharp();
+  await sharp(Buffer.from(svg)).png().toFile(file);
+}
+
 async function makeBackground(file, theme, layout) {
   const base = theme.background || "#070A12";
   const accent = theme.accent || "#6C5CE7";
@@ -178,7 +189,7 @@ async function makeBackground(file, theme, layout) {
   <rect width="100%" height="100%" fill="url(#grid)"/>
 </svg>`;
 
-  await sharp(Buffer.from(svg)).png().toFile(file);
+  await writeSvgLayer(svg, file);
 }
 
 async function makeBrowserFrame(file, hostname, layout, theme) {
@@ -222,7 +233,7 @@ async function makeBrowserFrame(file, hostname, layout, theme) {
   </g>
 </svg>`;
 
-  await sharp(Buffer.from(svg)).png().toFile(file);
+  await writeSvgLayer(svg, file);
 }
 
 async function makeCardFrame(file, layout, theme) {
@@ -254,7 +265,7 @@ async function makeCardFrame(file, layout, theme) {
   </g>
 </svg>`;
 
-  await sharp(Buffer.from(svg)).png().toFile(file);
+  await writeSvgLayer(svg, file);
 }
 
 async function makePhoneFrame(file, layout, theme, vertical = {}) {
@@ -293,7 +304,7 @@ async function makePhoneFrame(file, layout, theme, vertical = {}) {
   </g>
 </svg>`;
 
-  await sharp(Buffer.from(svg)).png().toFile(file);
+  await writeSvgLayer(svg, file);
 }
 
 function buildVerticalChrome(font, cjkFont, hostname, layout, vertical = {}, theme) {
@@ -525,6 +536,7 @@ export async function executeRender(values, { reporter = createReporter("render"
 
   const configPath = path.resolve(values.config);
   const raw = assertConfig(await readConfig(configPath));
+  await checkRenderDependencies();
   const videoOverride = values.video ? path.resolve(values.video) : null;
   const isMarkConfig = Array.isArray(raw.marks) && (videoOverride || raw.video);
 
