@@ -302,14 +302,18 @@ test("capture replays the exact single and double-click points on a bordered can
   const server = createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     if (url.pathname === "/point") {
-      clicks.push(url.searchParams.get("point"));
+      clicks.push(JSON.parse(url.searchParams.get("points")));
       return res.writeHead(204).end();
     }
     res.setHeader("Content-Type", "text/html");
     res.end(`<button><canvas id="canvas" style="border:5px solid"></canvas></button>
       <script>
+        const points = [];
         for (const type of ["click", "dblclick"]) {
-          canvas.addEventListener(type, e => fetch("/point?point=" + [type, e.offsetX, e.offsetY]));
+          canvas.addEventListener(type, e => {
+            points.push([type, e.offsetX, e.offsetY].join(","));
+            if (type === "dblclick") fetch("/point?points=" + encodeURIComponent(JSON.stringify(points)));
+          });
         }
       </script>`);
   });
@@ -320,7 +324,9 @@ test("capture replays the exact single and double-click points on a bordered can
     onReady: async ({ page }) => {
       const canvas = page.locator("#canvas");
       await canvas.click({ position: { x: 12, y: 20 } });
+      const received = page.waitForResponse(response => new URL(response.url()).pathname === "/point");
       await canvas.dblclick({ position: { x: 90, y: 70 } });
+      await received;
       await page.locator("#__tabretake_capture_hud").getByRole("button", { name: "Save & Finish" }).click();
     },
   });
@@ -329,12 +335,12 @@ test("capture replays the exact single and double-click points on a bordered can
     ["dblclick", "#canvas", { x: 90, y: 70 }],
   ]);
   const expected = ["click,12,20", "click,90,70", "click,90,70", "dblclick,90,70"];
-  assert.deepEqual(clicks, expected);
+  assert.deepEqual(clicks, [expected]);
   clicks.length = 0;
   const config = path.join(dir, "story.json");
   await writeFile(config, JSON.stringify(story));
   await executeRecord({ config, headless: true }, { command: "preview" });
-  assert.deepEqual(clicks, expected);
+  assert.deepEqual(clicks, [expected]);
 });
 
 test("capture replays editor-managed input and a button with a regenerated ID", { timeout: 45000 }, async (t) => {
