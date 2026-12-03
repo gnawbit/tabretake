@@ -1,0 +1,166 @@
+{
+  "date": "2026-12-03",
+  "scope": "Maintainer-run on clean upstream source copies",
+  "platform": "Windows x64, Node 24.18.0, Playwright Chromium 156.0.8078.4",
+  "baselineCommit": "213a6100185c6f9796b0bcb18f7ca60b88b741e8",
+  "verifiedRuntimeCommit": "49e8fe20d2b1f8f556707cb18eff052fc3cc1513",
+  "checks": [
+    "Read the app state after live input, after pinning, after raw capture preview, and after recording each authored story.",
+    "Compare the authored JSON with the config embedded in the recorded timeline.",
+    "Fully decode each raw WebM, MP4 and GIF. Inspect both MP4 layouts at opening, action and result, the GIF result frames and the posters."
+  ],
+  "projects": [
+    {
+      "upstream": "ondras/my-mind",
+      "upstreamCommit": "e8d422094bbb985d1c8f9dddcc8727237780a61b",
+      "story": "my-mind.json",
+      "storySha256LF": "7a054591e1cda61bec3f19fee9bacc37d65ad64d4f46c6c26cc8708bc0a46bf2",
+      "stateFields": [
+        "root and child, each [text, isContentEditable]"
+      ],
+      "v058": {
+        "afterPin": [
+          [
+            "Release checklist",
+            false
+          ],
+          [
+            "Publish notes",
+            false
+          ]
+        ],
+        "afterPreview": [
+          [
+            "Release checklist",
+            false
+          ]
+        ],
+        "previewOk": false,
+        "errorCode": "TARGET_NOT_FOUND",
+        "failedStep": 4
+      },
+      "verifiedStateAtAllFourChecks": [
+        [
+          "Release checklist",
+          false
+        ],
+        [
+          "Publish notes",
+          false
+        ]
+      ],
+      "rawCapture": [
+        "dblclick",
+        "type",
+        "press Enter",
+        "press Tab",
+        "type",
+        "press Enter",
+        "focus"
+      ],
+      "exportDurationSeconds": 8.967,
+      "mediaSha256": {
+        "demo-16x9.mp4": "08ca179594bc3a29ff50be72c5eafdd388a62a2550250bd4f45ba56772626a03",
+        "demo.gif": "fb5d8c03e881e74772a37c49667aafbf22c956f4adeb4fc0c915044127ba352e",
+        "demo-9x16.mp4": "76ec57a95e618b164f9ee69a916e5d16973a2d144be0aa78f655f09370636519",
+        "demo-9x16.gif": "61cd651ea9c251bb1488ce111a5e4fd7b013047fde3bd19e30c511f87b84b6a3",
+        "recording.webm": "593972b175f4b7f9ddb71592ba8d74d35a5db9c9b77a4b9bde6052e41f1f3e2b",
+        "poster.png": "043e865eef4b4c2acf9e654fa188f1ade17597aa32c8995cf9328f951f910743",
+        "poster-9x16.png": "a5800ef930755017f0120759660b5fa8e55f4856122013aca2f691955ea7b64c"
+      }
+    },
+    {
+      "upstream": "zserge/awfice",
+      "upstreamCommit": "d4ba34d7a6a60067278116a2224594d50c81d37e",
+      "story": "awfice.json",
+      "storySha256LF": "c253f8d496b82cbe033951b36549760b82e71d622215bdd56589aebc7f36bb6b",
+      "stateFields": [
+        "A1",
+        "B1",
+        "A2",
+        "B2"
+      ],
+      "v058": {
+        "afterPin": [
+          "Units",
+          "12",
+          "Total",
+          "=B1*3"
+        ],
+        "afterPreview": [
+          "Units",
+          "12",
+          "Total",
+          "36"
+        ],
+        "previewOk": true
+      },
+      "verifiedStateAtAllFourChecks": [
+        "Units",
+        "12",
+        "Total",
+        "36"
+      ],
+      "rawCapture": [
+        "type",
+        "type",
+        "type",
+        "type",
+        "click",
+        "focus"
+      ],
+      "exportDurationSeconds": 8.8,
+      "mediaSha256": {
+        "demo-16x9.mp4": "2f4464eaca68ac2cf9f49cd070d31c3392ce361ae0810e09d5e55555be895e64",
+        "demo.gif": "292eb8f35f7fc5856b7bbad8d722a4fc1522ceb07b2c746266d75a89aa0c728e",
+        "demo-9x16.mp4": "b7535852974d68f1c4d9ce8067a143e7608a22d99d1276b2195115e0eb89033c",
+        "demo-9x16.gif": "107a8b86f4307cbced595132104cc147b04fd36628e77301903cefd35027374d",
+        "recording.webm": "ed42c062807f3353ed22069ce3e916f4c41397628a0f56d754904561d996590e",
+        "poster.png": "566ad6299324130bbcd619378a69ba7e214ae0f521c3f645851551972a88a793",
+        "poster-9x16.png": "d0a0aa2c5629641e5888022f3ea5126ab355fc22565fd48efe4ec74a1c3f9547"
+      }
+    },
+    {
+      "upstream": "LeaVerou/cubic-bezier",
+      "upstreamCommit": "a95f0a4674ef56eb760e0413276dc13d9a70f2fa",
+      "story": "cubic-bezier.json",
+      "storySha256LF": "5733bd0641b39d94d42ca7883d2f9c6ad9d01202fe63fedbdda45edc1ca7824e",
+      "stateFields": [
+        "displayed equation",
+        "comparison animation active"
+      ],
+      "v058": {
+        "afterPin": [
+          "cubic-bezier(.25,.8,.83,.67)",
+          true
+        ],
+        "afterPreview": [
+          "cubic-bezier(.17,.67,.5,.5)",
+          true
+        ],
+        "previewOk": false,
+        "errorCode": "TARGET_NOT_FOUND",
+        "failedStep": 3
+      },
+      "verifiedStateAtAllFourChecks": [
+        "cubic-bezier(.25,.8,.83,.67)",
+        true
+      ],
+      "rawCapture": [
+        "click",
+        "click",
+        "focus"
+      ],
+      "exportDurationSeconds": 6,
+      "mediaSha256": {
+        "demo-16x9.mp4": "3aded9b4e022114ac8f9f0be737771fa65c8af35b5bbe63629389c5caeb1981b",
+        "demo.gif": "ab5ce427dc1ea82987d32c4df47a67180a6f89755ee6baef01b764582ba9882c",
+        "demo-9x16.mp4": "4eb3fa5f1f889468be0ed1ad718bbd052b66340fe422514dbbf0d7fa66a60c58",
+        "demo-9x16.gif": "3a102ad534e0d9ed6d7646e6fcf9d84c8e3688dbc14c11ee29b6c20f6af18dba",
+        "recording.webm": "057dd6f5af69488bb798949b45bc698c96b4b062b890b2c601495fc00572bd00",
+        "poster.png": "8b724faffee40b43981c713934db97d2613c40dcdeb8c0fb952deb7d9d205072",
+        "poster-9x16.png": "ebcd7255f52cd53caad0f82c9dcc8292e604eac2fff64102b61501adc2115cda"
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "url": "http://127.0.0.1:4173/calc.html",
+  "displayUrl": "Awfice Calc",
+  "viewport": { "width": 640, "height": 400 },
+  "scale": 2,
+  "brand": { "preset": "glass" },
+  "vertical": { "titleLines": ["Calculate a total"], "subtitle": "Awfice Calc", "watermark": false },
+  "steps": [
+    { "action": "type", "selector": "#A1", "value": "Units" },
+    { "action": "type", "selector": "#B1", "value": "12", "caption": "Start with 12 units." },
+    { "action": "type", "selector": "#A2", "value": "Total" },
+    { "action": "type", "selector": "#B2", "value": "=B1*3", "caption": "Multiply the units by three." },
+    { "action": "click", "selector": "#A3", "caption": "Leave the cell to calculate the formula." },
+    { "action": "focus", "selector": "#B2", "pause": 1600, "caption": "The calculated total is 36." }
+  ]
+}

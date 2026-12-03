@@ -1,0 +1,18 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "displayUrl": "My Mind",
+  "viewport": { "width": 800, "height": 500 },
+  "scale": 2,
+  "brand": { "preset": "glass" },
+  "vertical": { "titleLines": ["Release checklist"], "subtitle": "My Mind", "watermark": false },
+  "steps": [
+    { "action": "dblclick", "selector": "main .item .text", "caption": "Rename the root node." },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "Release checklist" },
+    { "action": "press", "key": "Enter" },
+    { "action": "press", "key": "Tab", "caption": "Tab adds a child to the selected node." },
+    { "action": "type", "selector": "main [contenteditable=true]", "value": "Publish notes" },
+    { "action": "press", "key": "Enter" },
+    { "action": "waitFor", "selector": "main g.item > g.item .text", "matchText": "Publish notes" },
+    { "action": "focus", "selector": "main svg > g.item", "pause": 1600, "caption": "Publish notes is now a child of Release checklist." }
+  ]
+}

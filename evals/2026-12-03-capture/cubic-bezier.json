@@ -1,0 +1,14 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "displayUrl": "cubic-bezier.com",
+  "viewport": { "width": 1280, "height": 800 },
+  "brand": { "preset": "glass" },
+  "vertical": { "titleLines": ["Shape an easing curve"], "subtitle": "cubic-bezier.com", "watermark": false },
+  "steps": [
+    { "action": "click", "selector": "#curve", "position": { "x": 75, "y": 210 }, "caption": "Set the first control point on the curve." },
+    { "action": "waitFor", "selector": "h1 code", "matchText": "cubic-bezier(.25,.8,.83,.67)" },
+    { "action": "click", "selector": "#go", "caption": "Compare the two animations." },
+    { "action": "waitFor", "selector": "#current.move" },
+    { "action": "focus", "selector": "h1 code", "pause": 1600, "caption": "The first control point is now (.25, .8)." }
+  ]
+}
