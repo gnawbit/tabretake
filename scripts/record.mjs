@@ -23,6 +23,34 @@ import { navigate } from "./lib/navigation.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 
+// Playwright reports element bounds in main-frame coordinates, even for
+// nested frames. Sample focus before Enter can remove the current editor.
+async function keyboardFocusPoint(page, viewport) {
+  let frame = page.mainFrame();
+  while (frame) {
+    const handle = await frame.evaluateHandle(() => {
+      let el = document.activeElement;
+      while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+      return el === document.body || el === document.documentElement ? null : el;
+    });
+    try {
+      const element = handle.asElement();
+      if (!element) return null;
+      frame = await element.contentFrame();
+      if (frame) continue;
+      const box = await element.boundingBox();
+      if (!box) return null;
+      const left = Math.max(0, box.x), right = Math.min(viewport.width, box.x + box.width);
+      const top = Math.max(0, box.y), bottom = Math.min(viewport.height, box.y + box.height);
+      if (right <= left || bottom <= top) return null;
+      return { x: (left + right) / 2, y: (top + bottom) / 2 };
+    } finally {
+      await handle.dispose();
+    }
+  }
+  return null;
+}
+
 export async function executeRecord(values, { command = "record", reporter = createReporter(command, Boolean(values?.json)) } = {}) {
   const preview = command === "preview";
   const screenshots = [];
@@ -227,8 +255,15 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "press": {
-            await page.keyboard.press(step.key || "Enter");
-            pushEvent("press", { x: viewport.width / 2, y: viewport.height / 2 });
+            const key = step.key || "Enter";
+            const changesFocus = key === "Tab" || key === "Shift+Tab";
+            // A navigation or detached editor can make this optional camera
+            // measurement unavailable. Keyboard dispatch still owns the step.
+            const measure = () => keyboardFocusPoint(page, viewport).catch(() => null);
+            let point = preview || changesFocus ? null : await measure();
+            await page.keyboard.press(key);
+            if (!preview && changesFocus) point = await measure();
+            pushEvent("press", point || { x: viewport.width / 2, y: viewport.height / 2 });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
           }

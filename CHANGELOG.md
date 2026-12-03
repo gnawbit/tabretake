@@ -9,6 +9,7 @@
 - Keep a pinned focus target from activating or switching into edit mode during capture.
 - Preserve modifiers on Enter and Escape, F2 edits and app-level undo/redo during capture. Coalesce native textarea line breaks into the captured text so replay types each line once.
 - Avoid activating native buttons twice when replaying a modified Enter key.
+- Keep keyboard action shots on the focused control. Tab and Shift+Tab follow the destination, and a submit key keeps the editor in view even when it closes.
 - Keep the saved browser session and output settings in the suggested replay command, including paths with spaces.
 
 ## 0.5.8 — 2026-12-02

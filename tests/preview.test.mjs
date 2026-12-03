@@ -102,6 +102,44 @@ function parseCliJson(raw, context) {
   }
 }
 
+test("record follows keyboard focus across Tab and a disappearing nested editor", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-key-camera-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    if (req.url === "/editor") {
+      res.end(`<div id="host"></div><script>
+        const root = host.attachShadow({mode:"open"});
+        root.innerHTML = '<input id="field" style="position:absolute;left:10px;top:5px;width:80px;height:20px;box-sizing:border-box">';
+        root.querySelector("input").onkeydown = event => { if (event.key === "Enter") event.target.remove(); };
+      </script>`);
+      return;
+    }
+    res.end(`<button id="a" style="position:absolute;left:10px;top:10px;width:60px;height:20px">One</button>
+      <button id="b" style="position:absolute;left:200px;top:20px;width:80px;height:40px">Two</button>
+      <iframe src="/editor" style="position:absolute;left:35px;top:75px;border:0"></iframe>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`, viewport: { width: 640, height: 480 },
+    initialWait: 0, tail: 0, steps: [
+      { action: "press", key: "Escape", pause: 0 },
+      { action: "click", selector: "#a", pause: 0 },
+      { action: "press", key: "Tab", pause: 0 },
+      { action: "press", key: "Shift+Tab", pause: 0 },
+      { action: "type", frame: "iframe", selector: "#field", value: "Release", pause: 0 },
+      { action: "press", key: "Enter", pause: 0 },
+    ],
+  }));
+  await exec(process.execPath, [cli, "record", "--config", config, "--out", dir, "--json"], { windowsHide: true, timeout: 50000 });
+  const { events } = JSON.parse(await readFile(path.join(dir, "record.json"), "utf8"));
+  assert.deepEqual(events.filter(e => e.action === "press").map(e => [e.x, e.y]), [
+    [320, 240], [240, 40], [40, 20], [85, 90],
+  ]);
+});
+
 test("preview executes the story and preserves existing recordings, including on failure", { timeout: 180000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preview-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
