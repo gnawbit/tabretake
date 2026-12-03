@@ -2,100 +2,58 @@
 
 English · [简体中文](docs/README.zh-CN.md)
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Node.js 22 or 24 recommended](https://img.shields.io/badge/node-22%20or%2024-339933?logo=node.js&logoColor=white)](#install)
-[![Latest release](https://img.shields.io/github/v/release/gnawbit/tabretake?label=latest%20release&color=6c5ce7)](https://github.com/gnawbit/tabretake/releases/latest)
-[![npm version](https://img.shields.io/npm/v/@gnawbit/tabretake?color=6c5ce7&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
-[![npm downloads](https://img.shields.io/npm/dw/@gnawbit/tabretake?color=339933&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
-[![CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml/badge.svg)](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml)
-[![Agent skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20%7C%20Codex%20%7C%20Cursor-6c5ce7)](SKILL.md)
-[![GitHub stars](https://img.shields.io/github/stars/gnawbit/tabretake?style=social)](https://github.com/gnawbit/tabretake/stargazers)
-[![Listed in Awesome Agent Skills](https://sagargupta.online/awesome-skills/badge.svg)](https://github.com/Sagargupta16/awesome-skills)
+Walk through your web app once to make a README GIF and a portrait video. When the UI changes, replay the saved steps to update both.
 
-*[Featured in Ruan Yifeng's Technology Weekly, Issue 421 (Nov 27, 2026)](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html)*
+[Try the bundled demo](#try-the-bundled-demo) · [Record your own app](#record-your-own-app)
 
-**Automate your web app demos. Never manually record and edit a screen again.**
+<img src="docs/hero.gif" alt="A task is created in Vikunja, dragged into Doing, and shown in close-up" width="100%">
 
-Turn editable JSON steps or AI Agent instructions into crisp **16:9 README GIFs** and **9:16 portrait launch videos** — complete with smooth click zooms, cursor ripples, and unoccluded bottom captions. When your UI changes, re-run with one command.
+Create a task, drag it into Doing, then zoom in on the card. [Reproduce this Vikunja demo](https://gnawbit.github.io/tabretake/vikunja/)
 
-<img src="docs/hero.gif" alt="TabRetake recording Vikunja: creating a task, dragging it across a Kanban board, and zooming into the result" width="100%">
+## Quickstart
 
-*Recorded on [Vikunja v2.8.0](https://github.com/go-vikunja/vikunja) (6.2k★ open-source Kanban): Type a task, drag it into Doing on a live board, and automatically focus on the result. Generates 16:9 MP4, README GIF and 9:16 portrait video in seconds.*
+### Try the bundled demo
 
-[Project page](https://gnawbit.github.io/tabretake/) · [Watch the demo](docs/hero.mp4) · [Install](#install) · [How it works](#how-it-works) · [Real Showcase](#-real-world-showcase-proven-on-production-open-source-apps) · [Roadmap](#roadmap)
-
-### 📊 Technical Specs at a Glance
-
-| Spec | Value |
-|---|---|
-| **Runtime & License** | Node.js 22 or 24 recommended, MIT License, 100% local execution (zero cloud upload, zero telemetry) |
-| **Browser Engine** | Playwright Chromium with automatic fallback to local **Chrome / Edge** (`--browser auto`) |
-| **Input Modes** | (1) Interactive browser `capture`, `init --auto`, or editable JSON steps · (2) Existing MP4/WebM + visual `mark` studio |
-| **Output Artifacts** | `16:9` 1080p MP4, README GIF, `9:16` portrait MP4/GIF, PNG posters, `record.json` (1x or 2x HiDPI `--scale 2`) |
-| **Theme Presets** | `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (slate-emerald), `glass` (frosted white) |
-| **Platforms & Agents** | Windows, macOS, Linux · Claude Code, Codex, Cursor, and any [Agent Skills](https://agentskills.io) client |
-
-### ⚡ Why TabRetake vs Traditional Screen Recording?
-
-| Challenge | Traditional Screen Recording | TabRetake Automated Workflow |
-|---|---|---|
-| **UI Changes** | Re-record, edit, and export manually | Update the story as needed, then use `tabretake run --config demo.json` to record and export again |
-| **Mobile (9:16)** | Clunky manual cropping or separate recording | Simultaneous 16:9 + 9:16 export with independent focus zoom |
-| **Captions** | Text overlays obstructing interactive UI elements | Dedicated bottom caption band fitted to source aspect ratio |
-| **Automation** | Purely manual busywork | Headless Playwright CLI + AI Coding Agents (Claude Code, Cursor, Codex) |
-
-Keep the story with your code and run it again when the UI changes. Use
-`tabretake render` to export from a saved timeline or an
-[existing recording with timestamp marks](#use-an-existing-screen-recording).
-
-### 🚀 Try the bundled demo
-
-Use **Node.js 22 or 24**. On Linux without a working browser, run
-`tabretake setup --with-deps` after installing the CLI and before running the demo.
-On Windows or macOS without Chrome or Edge, run `tabretake setup` first.
+Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.5.9
+npm install --global --include=optional @gnawbit/tabretake
 tabretake demo --preset daylight
 ```
 
-### 🎯 Real-World Showcase: Proven on Production Open-Source Apps
+This records the bundled sample app. Open `demo/demo.gif` for the README animation or `demo/demo-9x16.mp4` for the portrait video.
 
-No synthetic AI mockups. TabRetake is verified against real-world, complex DOMs and interactive components:
+### Record your own app
 
-| 📋 [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) (6.2k★ Kanban) | ✍️ [Memos](https://gnawbit.github.io/tabretake/memos/) (64.8k★ Notes) | 📝 [TodoMVC](https://gnawbit.github.io/tabretake/todomvc/) (Web Benchmark) |
+With the CLI [installed](#try-the-bundled-demo), start your web app. In a fresh directory for this recording, replace the URL below with your app’s address. Use demo data you can reset, since `--run` repeats your actions after you save.
+
+```bash
+tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
+```
+
+In the browser, perform a short task and click **Save & Finish** in the capture toolbar. TabRetake saves your steps in `demo.json`, replays them, and writes the media to `demo/`.
+
+Keep `demo.json` with your project. After a UI change, start the app at the same address, reset any demo data, and rerun the story. If a control changed, update its step first.
+
+```bash
+tabretake run --config demo.json --vertical
+```
+
+This updates the files in `demo/`. To keep both takes, add `--out take-2`. [Share what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
+
+## Example stories
+
+These are maintainer recordings of unmodified open-source apps. Each recipe includes the story and the setup needed to replay it.
+
+| 📋 [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | ✍️ [Memos](https://gnawbit.github.io/tabretake/memos/) | 📝 [TodoMVC](https://gnawbit.github.io/tabretake/todomvc/) |
 |:---:|:---:|:---:|
 | <a href="https://gnawbit.github.io/tabretake/vikunja/"><img src="docs/poster.png" alt="Vikunja Kanban" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/memos/"><img src="docs/examples/memos.png" alt="Memos Note-Taking" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/todomvc/"><img src="docs/examples/todomvc.png" alt="TodoMVC Benchmark" width="100%"></a> |
-| **Kanban Drag & Drop**<br>Card movement & destination focus | **Rich Text & Search**<br>Live contenteditable & tag search | **Standard Task Filtering**<br>Clean ES6 multi-state walkthrough |
+| Move a task to Doing | Write, save and find a memo | Complete a task and filter the list |
 | [Story JSON](site/vikunja/story.json) · [Recipe](https://gnawbit.github.io/tabretake/vikunja/) | [Story JSON](site/memos/story.json) · [Recipe](https://gnawbit.github.io/tabretake/memos/) | [Story JSON](site/todomvc/story.json) · [Recipe](https://gnawbit.github.io/tabretake/todomvc/) |
 
-> Works locally on Windows, macOS and Linux. Supports Claude Code, Codex, Cursor and any agent that supports [Agent Skills](https://agentskills.io).
+## Output formats
 
----
-
-## Why
-
-Every launch needs a demo:
-
-- a GIF at the top of the README
-- a hero video on the landing page
-- a clip for product launches and social sharing
-- a walkthrough for onboarding
-
-Keep these assets reproducible with a story file that you or your agent can
-edit and run again after a release.
-
-**What you get**
-
-- 1080p MP4 + GIF + poster, in **16:9 and 9:16**
-- automatic zoom into each click
-- a visible cursor and click ripple
-- benefit-driven captions
-- a browser frame and a generated background
-- a `record.json` timeline you can re-render without recording again
-- everything runs locally — no upload, no cloud
-
-### Formats
+A story can include click zooms, cursor ripples and captions. TabRetake renders locally with Playwright, Sharp and FFmpeg. Each run also saves a `record.json` timeline so you can adjust the theme or framing and [render again](#commands) from the same recording.
 
 | 16:9 — README / landing page | 9:16 — portrait launch video |
 |---|---|
@@ -103,13 +61,37 @@ edit and run again after a release.
 
 [16:9 MP4](docs/hero.mp4) · [9:16 MP4](docs/hero-9x16.mp4) · [9:16 GIF](docs/hero-9x16.gif)
 
+Use the CLI on Windows, macOS or Linux, directly or through Claude Code, Codex or Cursor. To start with an existing MP4 or WebM, [mark the moments to highlight](#use-an-existing-screen-recording).
+
+| Recording and export options | Available settings |
+|---|---|
+| Browser | Playwright Chromium, or local Chrome or Edge with `--browser auto` |
+| Resolution | Landscape MP4 is 1920 × 1080 and portrait MP4 is 1080 × 1920. GIFs are half those dimensions. Add `--scale 2` for a higher-resolution source when zooming in. |
+| Appearance | Five [theme presets](#theme-presets--vertical-branding), browser or phone frames, and a separate caption area |
+
+### What to rerun after a change
+
+| What changed? | What to use |
+|---|---|
+| The web app’s UI | Replay `demo.json` with `tabretake run` to record the current UI and export the media. Update steps that refer to renamed controls. |
+| Only the theme or framing | Render the saved `demo/record.json` with new settings. The original browser actions and video are reused. |
+| A manually recorded MP4 or WebM | Open the new clip with `tabretake mark`, mark the moments to highlight, then export. This also works for desktop or mobile apps. |
+
+[Project page](https://gnawbit.github.io/tabretake/) · [MIT license](LICENSE) · [npm package](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [Agent Skill](SKILL.md)
+
+Featured in [Ruan Yifeng’s Technology Weekly, issue 421](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html).
+
+[![Listed in Awesome Agent Skills](https://sagargupta.online/awesome-skills/badge.svg)](https://github.com/Sagargupta16/awesome-skills)
+
 ## Install
 
-Use **Node.js 22 or 24** and install the CLI from npm. The minimum is Node.js 20.10.0.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. The [quickstart](#try-the-bundled-demo) installs the current npm release. To reproduce this revision, pin its CLI version once published to npm.
 
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.5.9
 ```
+
+### Browser setup
 
 TabRetake can use an existing Chrome or Edge installation. If you need Chromium
 for browser recording, set it up before running the demo.
@@ -117,11 +99,13 @@ for browser recording, set it up before running the demo.
 - **Linux** — `tabretake setup --with-deps` installs Playwright's Chromium and its system dependencies.
 - **Windows or macOS** — `tabretake setup` installs Playwright's Chromium.
 
+### Other installation options
+
 Run `tabretake demo` from your working directory to generate output in
 `./demo`. With a working browser, you can try the demo without a global install:
 
 ```bash
-npm exec --yes --package=@gnawbit/tabretake@0.5.9 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake -- tabretake demo --preset daylight
 ```
 
 Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
@@ -150,8 +134,7 @@ npm ci
 node bin/tabretake.mjs doctor
 ```
 
-The examples below use the source checkout. With the global installation,
-replace `node bin/tabretake.mjs` with `tabretake`.
+Examples below use the installed `tabretake` command. From a source checkout, use `node bin/tabretake.mjs` in its place.
 
 To add the agent workflow after setting up the CLI:
 
@@ -183,32 +166,25 @@ Example requests:
 The agent plans a story and runs the CLI. For an existing recording, supply
 the video and the moments to highlight instead.
 
-## Quickstart
+## Other ways to build a story
+
+To start from a scan of your app’s controls, replace the URL and generate an editable story. Review the suggested steps before running them.
 
 ```bash
-# 1. Check the environment
-node bin/tabretake.mjs doctor
-
-# 2. See it work on the bundled demo app
-node bin/tabretake.mjs demo
-
-# 3. Record your own app (choose interactive capture or auto-scan + one-command run)
-tabretake capture --url https://your-app.com --out demo.json --run --vertical --preset daylight
-# Or auto-scan DOM controls into an editable story, then run:
-tabretake init --url https://your-app.com --auto --preset daylight
-tabretake run --config demo.json --vertical --scale 2
+tabretake init --url http://localhost:3000 --auto --preset daylight --out demo-auto.json
+tabretake run --config demo-auto.json --vertical --scale 2
 ```
 
-`capture` opens a browser window so you can click, type, select, and pin focus points directly — saving an editable `demo.json` (never storing password values) and optionally rendering immediately with `--run`.
-`capture --run` repeats the recorded actions after saving. Use disposable demo data for flows that change app state. On failure, follow the retry hint or `error.recovery` in JSON. If recording finished, the retry uses the saved timeline directly.
+During interactive capture you can click, type, select an option or pin the closing shot. Password values are omitted. If `capture --run` fails, follow the retry hint or `error.recovery` in JSON. A completed recording can be rendered again from its saved timeline.
+
 Capture preserves the `position` of canvas clicks and double-clicks in CSS pixels from the canvas padding box. Canvas strokes and native HTML drops within the same document become `drag` steps. Follow a board move or save with `waitFor` to verify the result on replay.
 `init --auto` scans your target page, skips navigation dead links and destructive actions, prioritizes main form/CTA controls, and generates a runnable multi-step story with captions.
 `run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect all DOM controls (including ARIA/HTML `label` and native select `options`).
 `name` remains the HTML attribute and `selector` is the suggested CSS locator; this is a DOM inventory rather than a full accessibility tree.
 
 ```bash
-node bin/tabretake.mjs record --config demo.json
-node bin/tabretake.mjs render --config demo/record.json --vertical
+tabretake record --config demo-auto.json
+tabretake render --config demo/record.json --vertical
 ```
 
 Output:
@@ -372,7 +348,7 @@ shots for context near the edges.
 | `tabretake doctor [--json]` | Check Node, Chromium, ffmpeg, fonts |
 | `tabretake setup [--with-deps] [--proxy <url>]` | Install the Chromium version used by this CLI |
 | `tabretake init --url <url> [--auto] [--preset <name>]` | Create an editable story file (`--auto` scans controls; `--preset` sets theme) |
-| `tabretake capture --url <url> [--out demo.json] [--run]` | Record your real browser clicks/inputs into an editable `story.json` |
+| `tabretake capture --url <url> [--out demo.json] [--run]` | Record your real browser clicks/inputs into the story file named by `--out` |
 | `tabretake validate --config demo.json [--json]` | Validate a story, marks or recorded timeline without recording |
 | `tabretake plan --url <url>` | Screenshot + list interactive elements |
 | `tabretake record --config demo.json` | Record the story |
@@ -433,7 +409,7 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 ## Login and protected pages
 
 ```bash
-node bin/tabretake.mjs record --config demo.json --login
+tabretake record --config demo.json --login
 ```
 
 A visible browser opens. Log in manually in an interactive terminal. The session
@@ -441,7 +417,7 @@ is saved to `auth.json` locally and used for this recording. On later runs, or
 after logging in with `plan --login`, pass it explicitly:
 
 ```bash
-node bin/tabretake.mjs record --config demo.json --storage-state auth.json
+tabretake record --config demo.json --storage-state auth.json
 ```
 
 Use an absolute state path when changing working directories. TabRetake never
@@ -464,7 +440,7 @@ SPAs and authenticated pages.
 
 Reproduce authenticated flows in [Vikunja](https://gnawbit.github.io/tabretake/vikunja/)
 (task creation and Kanban drag) and [Memos](https://gnawbit.github.io/tabretake/memos/)
-(rich-text notes and search) — see the [Real-World Showcase](#-real-world-showcase-proven-on-production-open-source-apps)
+(rich-text notes and search) — see the [example stories](#example-stories)
 above for story files, GIFs and posters. Both recipes pin unmodified upstream
 releases and include downloadable stories, local setup and retake instructions.
 
@@ -474,13 +450,12 @@ Run **Actions → Regenerate TodoMVC demo → Run workflow** in your fork.
 For your own app, replace its checkout/start command, readiness URL and story.
 Keep demo data disposable. Review the generated assets before publishing them.
 
-For zero-dependency local testing without installing upstream apps, TabRetake also includes three bundled demo presets (readme, onboarding, release):
-Run a preset from the source checkout (or use the installed `tabretake` command):
+The bundled app includes three stories. Use distinct output directories to keep their recordings.
 
 ```bash
-node bin/tabretake.mjs demo --story readme --port 0 --out demo-readme
-node bin/tabretake.mjs demo --story onboarding --port 0 --out demo-onboarding
-node bin/tabretake.mjs demo --story release --port 0 --out demo-release
+tabretake demo --story readme --port 0 --out demo-readme
+tabretake demo --story onboarding --port 0 --out demo-onboarding
+tabretake demo --story release --port 0 --out demo-release
 ```
 
 ## Use an existing screen recording
@@ -524,7 +499,7 @@ Or author `marks` JSON directly to describe where to zoom:
   Captions last up to 2.8 seconds, ending earlier at the next caption or video end.
 
 ```bash
-node bin/tabretake.mjs render \
+tabretake render \
   --config story-video.json \
   --video recording.mp4 \
   --vertical
@@ -534,28 +509,13 @@ It produces the same 16:9 and 9:16 videos, GIFs and posters as a URL recording.
 
 A minimal example lives at [examples/story-video.json](examples/story-video.json).
 
-## Why not Screen Studio?
-
-Different tools:
-
-| | Screen Studio | TabRetake |
-|---|---|---|
-| Workflow | manual editing | a story file + one command |
-| Repeatable | no | yes |
-| Runs in CI | no | yes |
-| Price | paid | free, MIT |
-
-Use Screen Studio when you want frame-by-frame control. Use TabRetake when you
-want a repeatable launch asset and a timeline you can commit.
-
 ## FAQ
 
-**Is this a screen recorder?**
-No. It is a repeatable pipeline: a story file + a browser + a renderer. The
-recording is a side effect.
+**Can I reuse a recording I already have?**
+Yes. [Mark the moments to highlight](#use-an-existing-screen-recording) in an MP4 or WebM, then render it with captions and zooms.
 
 **Does it work on Windows?**
-Yes. It is developed on Windows and uses npm-bundled ffmpeg binaries.
+Yes. Windows x64 uses the npm media binaries. On native Windows ARM64, [install FFmpeg and ffprobe](#install).
 
 **Do I need an AI agent to use it?**
 No. The CLI works standalone. The agent skill is a convenience: it can inspect
@@ -586,14 +546,10 @@ are yours or licensed.
 
 ## Contributing
 
-Issues and PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+For trial reports, see [how we track first demos and retakes](docs/adoption.md). For issues and PRs, start with [CONTRIBUTING.md](CONTRIBUTING.md).
 Please do not commit `auth.json`, customer recordings or anything that contains
 personal data.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
-
----
-
-If this saved you an afternoon, a star helps more people find it.

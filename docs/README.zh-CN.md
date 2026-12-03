@@ -2,97 +2,58 @@
 
 [English](../README.md) · 简体中文
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
-[![推荐 Node.js 22 或 24](https://img.shields.io/badge/node-22%20or%2024-339933?logo=node.js&logoColor=white)](#安装)
-[![最新发行版](https://img.shields.io/github/v/release/gnawbit/tabretake?label=latest%20release&color=6c5ce7)](https://github.com/gnawbit/tabretake/releases/latest)
-[![npm 版本](https://img.shields.io/npm/v/@gnawbit/tabretake?color=6c5ce7&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
-[![npm 周下载](https://img.shields.io/npm/dw/@gnawbit/tabretake?color=339933&logo=npm)](https://www.npmjs.com/package/@gnawbit/tabretake)
-[![CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml/badge.svg)](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml)
-[![Agent skill](https://img.shields.io/badge/agent%20skill-Claude%20Code%20%7C%20Codex%20%7C%20Cursor-6c5ce7)](../SKILL.md)
-[![GitHub stars](https://img.shields.io/github/stars/gnawbit/tabretake?style=social)](https://github.com/gnawbit/tabretake/stargazers)
-[![Listed in Awesome Agent Skills](https://sagargupta.online/awesome-skills/badge.svg)](https://github.com/Sagargupta16/awesome-skills)
+在浏览器里操作一遍，就能把网页演示做成 README 动图和竖屏视频。界面改版后，重跑保存的步骤就能更新两份成片。
 
-*[收录于阮一峰《科技爱好者周刊》第 421 期（2026-11-27）](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html)*
+[先跑内置示例](#先跑内置示例) · [录自己的网页](#录自己的网页)
 
-**自动化生成 Web 应用演示。从此告别手动录屏与繁琐剪辑。**
+<img src="hero.gif" alt="在 Vikunja 中创建任务，将卡片拖入 Doing 列，再拉近镜头展示结果" width="100%">
 
-把可编辑的 JSON 步骤或 AI 编程助手的指令，直接转化为丝滑的 **16:9 README 动图 (GIF)** 与 **9:16 竖屏发布视频 (MP4)** —— 自带点击自动平滑放大、光标波纹和**不遮挡页面内容的底部字幕区**。界面改版后，一行命令全自动重拍重渲染。
+创建任务，把卡片拖入 Doing，再拉近镜头看结果。[复现这段 Vikunja 演示](https://gnawbit.github.io/tabretake/vikunja/)
 
-<img src="hero.gif" alt="TabRetake 录制 Vikunja 看板：创建任务、跨列拖拽并聚焦结果" width="100%">
+## 快速开始
 
-*实测录制于 [Vikunja v2.8.0](https://github.com/go-vikunja/vikunja)（6.2k★ 开源看板）：输入任务、在真实看板上将卡片拖入 Doing、自动将镜头推进聚焦到结果。单次录制同时生成 16:9 MP4、README 动图与 9:16 竖屏短片。*
+### 先跑内置示例
 
-[项目页](https://gnawbit.github.io/tabretake/) · [观看演示](hero.mp4) · [安装](#安装) · [工作原理](#工作原理) · [真实实测展台](#-真实开源项目实测展台-real-world-showcase) · [路线图](#路线图)
-
-### 📊 核心工程规格一览
-
-| 维度 | 规格说明 |
-|---|---|
-| **运行环境与协议** | 推荐 Node.js 22 或 24，MIT 协议，100% 本地运行（无云端上传、无遥测收集） |
-| **浏览器引擎** | Playwright Chromium，支持未执行 `setup` 时自动回退本机 **Chrome / Edge**（`--browser auto`） |
-| **双输入模式** | (1) 交互式 `capture` / `init --auto` / 可编辑 JSON 步骤 · (2) 已有录屏（OBS/QuickTime）+ 可视化 `mark` 打点 |
-| **输出产物** | `16:9` 1080p MP4、README GIF、`9:16` 竖屏 MP4/GIF、PNG 封面、`record.json`（支持 2x HiDPI `--scale 2`） |
-| **内置品牌主题** | `midnight`（暗夜紫）、`daylight`（浅色极简）、`paper`（暖纸复古）、`slate`（石板翠绿）、`glass`（玻璃白） |
-| **平台与智能体** | Windows、macOS、Linux · 支持 Claude Code、Codex、Cursor 及所有 [Agent Skills](https://agentskills.io) 客户端 |
-
-### ⚡ 为什么选择 TabRetake？
-
-| 常见痛点 | 传统手动录屏与剪辑 | TabRetake 自动化工作流 |
-|---|---|---|
-| **界面改版重录** | 手工重新操作、剪辑和导出 | 按需更新故事，用 `tabretake run --config demo.json` 重新录制并导出 |
-| **竖屏发布 (9:16)** | 画面裁切变形或需重新单独录制 | 单次录制同时导出 16:9 与 9:16，支持竖屏独立放大倍率 |
-| **字幕遮挡操作** | 悬浮字幕遮挡输入框或按钮 | 自动按源比例适配留白，字幕固定居于内容下方 |
-| **多端与自动化** | 纯人工操作，无法纳入自动化流程 | 本地 Playwright CLI + AI 编程助手（Claude Code / Cursor / Codex） |
-
-故事文件与代码一起保存，界面更新后可重新执行故事。用 `tabretake render`
-从已保存的时间线或[带时间标记的已有录屏](#用已有录屏)导出。
-
-### 🚀 体验内置示例
-
-推荐使用 **Node.js 22 或 24**。Linux 上如果没有可用的浏览器，安装 CLI 后先运行
-`tabretake setup --with-deps`，再运行示例。Windows 或 macOS 上如果未安装 Chrome 或 Edge，先运行 `tabretake setup`。
+推荐使用 Node.js 22 或 24，在一个空目录打开终端。已有 Chrome 或 Edge 时，运行下面两条命令即可。如需安装浏览器，先执行第一条命令，再按[浏览器安装说明](#浏览器设置)配置好环境，然后执行第二条。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.5.9
+npm install --global --include=optional @gnawbit/tabretake
 tabretake demo --preset daylight
 ```
 
-### 🎯 真实开源项目实测展台 (Real-World Showcase)
+这两条命令录的是随包提供的示例应用。运行结束后，打开 `demo/demo.gif` 看 README 动图，或打开 `demo/demo-9x16.mp4` 看竖屏视频。
 
-拒绝虚假的 AI 蓝紫色假模版。TabRetake 在具有复杂 DOM 与真实交互的前端项目中深度验证：
+### 录自己的网页
 
-| 📋 [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) (6.2k★ 看板协作) | ✍️ [Memos](https://gnawbit.github.io/tabretake/memos/) (64.8k★ 知识笔记) | 📝 [TodoMVC](https://gnawbit.github.io/tabretake/todomvc/) (前端通用标准) |
+[装好 CLI](#先跑内置示例) 后，启动你的 Web 应用。另开一个空目录存放这次录制，把下面的网址换成你应用的地址。请使用可重置的演示数据，因为 `--run` 在保存后会再执行一遍你的操作。
+
+```bash
+tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
+```
+
+在弹出的浏览器里完成一项简短的操作，点击捕获工具栏里的 **Save & Finish**。TabRetake 会把步骤存到 `demo.json`，重放一次，再把成片写入 `demo/`。
+
+把 `demo.json` 和项目一起保存。下次界面改版后，在同一地址启动应用，重置演示数据，再运行下面的命令。如果控件变了，先更新对应步骤。
+
+```bash
+tabretake run --config demo.json --vertical
+```
+
+重拍会更新 `demo/` 中的成片。想保留前后两个版本，可在命令末尾加 `--out take-2`。[反馈你录了什么、是否成功，或卡在哪一步](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
+
+## 实际项目案例
+
+以下演示由维护者在未修改的开源应用上录制。每个案例都提供故事文件和复现环境的搭建步骤。
+
+| 📋 [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | ✍️ [Memos](https://gnawbit.github.io/tabretake/memos/) | 📝 [TodoMVC](https://gnawbit.github.io/tabretake/todomvc/) |
 |:---:|:---:|:---:|
 | <a href="https://gnawbit.github.io/tabretake/vikunja/"><img src="poster.png" alt="Vikunja 看板拖拽" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/memos/"><img src="examples/memos.png" alt="Memos 富文本与搜索" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/todomvc/"><img src="examples/todomvc.png" alt="TodoMVC 任务过滤" width="100%"></a> |
-| **真实看板跨列拖拽**<br>复杂交互与目标卡片聚焦 | **富文本录入与检索**<br>真实 contenteditable 与标签联动 | **标准任务状态流**<br>经典 ES6 实现与完成项筛选 |
+| 把任务拖入 Doing 列 | 写一条笔记，保存后搜索 | 完成任务，再筛选列表 |
 | [故事 JSON](../site/vikunja/story.json) · [完整复现教程](https://gnawbit.github.io/tabretake/vikunja/) | [故事 JSON](../site/memos/story.json) · [完整复现教程](https://gnawbit.github.io/tabretake/memos/) | [故事 JSON](../site/todomvc/story.json) · [完整复现教程](https://gnawbit.github.io/tabretake/todomvc/) |
 
-> 本地原生运行于 Windows、macOS 与 Linux。支持 Claude Code、Codex、Cursor，以及任何支持 [Agent Skills](https://agentskills.io) 的 agent。
+## 输出格式
 
----
-
-## 为什么做这个
-
-每个产品发布都需要一条演示：
-
-- README 顶部的一张 GIF
-- 官网 hero 区的一段视频
-- 用于产品发布和社交分享的短片
-- 新用户引导里的操作演示
-
-用故事文件记录演示流程，您或编程助手都可以编辑，并在发布新版本后重新生成素材。
-
-**你会得到**
-
-- 1080p MP4 + GIF + 封面，**16:9 和 9:16**
-- 每次点击自动放大
-- 光标和点击波纹
-- 讲收益、不讲按钮名字的字幕
-- 浏览器边框和生成的背景
-- 可重渲染的 `record.json` 时间线
-- 全部在本机完成，不上传、不联网渲染
-
-### 输出格式
+故事可以包含点击缩放、光标波纹和字幕。TabRetake 使用 Playwright、Sharp 和 FFmpeg 在本机出片。每次录制还会保存 `record.json` 时间线，方便调整主题或构图后，用同一份录像[重新渲染](#命令)。
 
 | 16:9 — README / 官网 | 9:16 — 竖屏发布短片 |
 |---|---|
@@ -100,23 +61,49 @@ tabretake demo --preset daylight
 
 [16:9 MP4](hero.mp4) · [9:16 MP4](hero-9x16.mp4) · [9:16 GIF](hero-9x16.gif)
 
+CLI 可在 Windows、macOS 和 Linux 上直接运行，也可交给 Claude Code、Codex 或 Cursor 调用。已有 MP4 或 WebM 时，可以直接[标出想放大的时刻](#用已有录屏)。
+
+| 录制与导出选项 | 可选设置 |
+|---|---|
+| 浏览器 | Playwright Chromium，或通过 `--browser auto` 使用本机 Chrome 或 Edge |
+| 分辨率 | 横屏 MP4 为 1920 × 1080，竖屏 MP4 为 1080 × 1920。GIF 的宽高各减半。需要放大细节时，可加 `--scale 2` 提高录制分辨率。 |
+| 画面样式 | 五套[主题预设](#主题预设与竖屏品牌配置)、浏览器或手机边框，以及独立的字幕区域 |
+
+### 改动后要重跑哪一步
+
+| 改了什么 | 怎么更新成片 |
+|---|---|
+| 网页界面 | 用 `tabretake run` 重放 `demo.json`，录下新界面并导出。控件改名后，先更新引用它的步骤。 |
+| 只有主题或构图 | 用新设置重新渲染 `demo/record.json`，复用已录下的操作和视频。 |
+| 手动录制的 MP4 或 WebM | 用 `tabretake mark` 打开新录屏，点出想放大的时刻再导出。桌面和手机应用的录屏也可以这样处理。 |
+
+[项目页](https://gnawbit.github.io/tabretake/) · [MIT 许可证](../LICENSE) · [npm 包](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [Agent Skill](../SKILL.md)
+
+收录于[阮一峰《科技爱好者周刊》第 421 期](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html)。
+
+[![Listed in Awesome Agent Skills](https://sagargupta.online/awesome-skills/badge.svg)](https://github.com/Sagargupta16/awesome-skills)
+
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。从 npm 安装 CLI。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。首次安装可使用[快速开始](#先跑内置示例)中的命令。要复现本修订对应的版本，请在该版本发布到 npm 后固定版本号。
 
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.5.9
 ```
+
+### 浏览器设置
 
 TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录制浏览器时，请在运行示例前配置。
 
 - **Linux** 用 `tabretake setup --with-deps` 安装 Playwright 的 Chromium 及其系统依赖。
 - **Windows 或 macOS** 用 `tabretake setup` 安装 Playwright 的 Chromium。
 
+### 其他安装方式
+
 在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
 
 ```bash
-npm exec --yes --package=@gnawbit/tabretake@0.5.9 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake -- tabretake demo --preset daylight
 ```
 
 Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
@@ -147,7 +134,7 @@ npm ci
 node bin/tabretake.mjs doctor
 ```
 
-以下示例使用源码目录；全局安装后，将 `node bin/tabretake.mjs` 替换为 `tabretake` 即可。
+后面的示例使用已安装的 `tabretake` 命令。在源码目录中可将其替换为 `node bin/tabretake.mjs`。
 
 CLI 环境就绪后，可安装 agent 工作流：
 
@@ -176,32 +163,25 @@ claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.9"
 
 编程助手会编写故事并调用 CLI；处理已有录屏时，需要提供视频和要突出的时间点。
 
-## 快速开始
+## 其他故事编写方式
+
+想从页面现有控件生成故事时，把下面的网址换成应用地址。先检查自动生成的步骤，再运行故事。
 
 ```bash
-# 1. 检查环境
-node bin/tabretake.mjs doctor
-
-# 2. 跑一遍内置 demo
-node bin/tabretake.mjs demo
-
-# 3. 录你自己的产品（交互式点击捕获，或自动扫描后一条命令出片）
-tabretake capture --url https://your-app.com --out demo.json --run --vertical --preset daylight
-# 或先自动生成可编辑故事，再一键录制渲染（--scale 2 开启 2x 高清放大）：
-tabretake init --url https://your-app.com --auto --preset daylight
-tabretake run --config demo.json --vertical --scale 2
+tabretake init --url http://localhost:3000 --auto --preset daylight --out demo-auto.json
+tabretake run --config demo-auto.json --vertical --scale 2
 ```
 
-`capture` 会打开真实浏览器窗口，让你像平时一样点击、输入、选下拉框、快捷键标 `focus`（密码框自动脱敏不落盘），结束即生成可编辑的 `demo.json`，加上 `--run` 还可直接出片。
-`capture --run` 保存后会再次执行捕获到的操作。修改应用数据的流程请使用可丢弃数据。失败时按终端提示或 JSON 的 `error.recovery` 重试。若录像已完成，重试会直接使用保存的时间线。
+交互式捕获支持点击、输入、选择选项，也可以给收尾画面打点。密码框的值会自动略过。若 `capture --run` 失败，按终端提示或 JSON 的 `error.recovery` 重试。已录制完成时，可直接从保存的时间线重新渲染。
+
 画布单击和双击会保留 `position`，单位为 CSS 像素，原点是画布内边距框的左上角。画布笔划和同一文档内的原生 HTML 拖放会记录为 `drag` 步骤。移动看板卡片或保存表单后，加上 `waitFor` 验证重放结果。
 `init --auto` 会自动扫描目标网页，跳过空导航链接与危险按钮，优先主区域表单和主操作按钮生成多步骤故事。
 `run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看完整 DOM 控件清单（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
 `name` 仍是 HTML 属性，`selector` 是建议使用的 CSS 定位器。这是 DOM 清单，不是完整的无障碍树。
 
 ```bash
-node bin/tabretake.mjs record --config demo.json
-node bin/tabretake.mjs render --config demo/record.json --vertical
+tabretake record --config demo-auto.json
+tabretake render --config demo/record.json --vertical
 ```
 
 输出：
@@ -341,9 +321,6 @@ demo/
 可按 `--vertical-zoom`、故事中的 `vertical.zoom`、显式 `--zoom` 的优先顺序覆盖竖屏倍率。
 请检查放大后的画面边缘是否保留了所需信息。
 
-首次在自己的项目试用后，可[反馈首次演示结果](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)，
-失败同样有用。[试用与记录说明](adoption.md)区分首次成功、重复使用和外部采用。
-
 ## 命令
 
 | 命令 | 作用 |
@@ -353,7 +330,7 @@ demo/
 | `tabretake doctor [--json]` | 检查 Node、Chromium、ffmpeg、字体 |
 | `tabretake setup [--with-deps] [--proxy <url>]` | 安装与当前 CLI 匹配的 Chromium |
 | `tabretake init --url <url> [--auto] [--preset <name>]` | 创建可编辑的故事文件（`--auto` 自动生成步骤，`--preset` 设置主题） |
-| `tabretake capture --url <url> [--out demo.json] [--run]` | 打开浏览器亲自点一遍流程，自动生成可编辑 `story.json` |
+| `tabretake capture --url <url> [--out demo.json] [--run]` | 打开浏览器亲自点一遍流程，生成 `--out` 指定的可编辑故事文件 |
 | `tabretake validate --config demo.json [--json]` | 预检故事、录屏标记或录制时间线 |
 | `tabretake plan --url <url>` | 截图 + 列出可交互元素 |
 | `tabretake record --config demo.json` | 录制故事 |
@@ -410,14 +387,14 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 ## 登录和受保护页面
 
 ```bash
-node bin/tabretake.mjs record --config demo.json --login
+tabretake record --config demo.json --login
 ```
 
 请在可交互终端运行。浏览器打开后手动登录，登录态保存在本地 `auth.json`，
 供本次录制使用。后续运行，或先用 `plan --login` 登录后，必须显式传入：
 
 ```bash
-node bin/tabretake.mjs record --config demo.json --storage-state auth.json
+tabretake record --config demo.json --storage-state auth.json
 ```
 
 切换工作目录时请使用登录态文件的绝对路径。TabRetake 不会向你要密码，也不会
@@ -437,7 +414,7 @@ node bin/tabretake.mjs record --config demo.json --storage-state auth.json
 ## 示例
 
 真实开源应用案例包括 [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) 的任务创建与看板拖拽，
-以及 [Memos](https://gnawbit.github.io/tabretake/memos/) 的富文本笔记与搜索（成片与故事脚本见顶部 [真实开源项目实测展台](#-真实开源项目实测展台-real-world-showcase)）。
+以及 [Memos](https://gnawbit.github.io/tabretake/memos/) 的富文本笔记与搜索（成片与故事脚本见顶部 [实际项目案例](#实际项目案例)）。
 案例固定上游原版发行包，提供故事下载、本机搭建和重复录制方法。
 
 [手动演示工作流](../.github/workflows/demo.yml) 会启动固定版本的 TodoMVC、等待服务就绪、
@@ -446,12 +423,12 @@ node bin/tabretake.mjs record --config demo.json --storage-state auth.json
 接入自己的应用时，替换应用检出与启动命令、就绪检测地址和故事文件。
 使用可重置的演示数据，并在发布前检查成片。
 
-如需在不下载任何上游项目的前提下快速体验，TabRetake 也内置了三个虚构应用预设（readme、onboarding、release），执行 `tabretake demo` 即可体验。从源码目录运行（全局安装可将前缀替换为 `tabretake`）：
+内置应用提供三个示例故事。把它们输出到不同目录，就能分别保留成片。
 
 ```bash
-node bin/tabretake.mjs demo --story readme --port 0 --out demo-readme
-node bin/tabretake.mjs demo --story onboarding --port 0 --out demo-onboarding
-node bin/tabretake.mjs demo --story release --port 0 --out demo-release
+tabretake demo --story readme --port 0 --out demo-readme
+tabretake demo --story onboarding --port 0 --out demo-onboarding
+tabretake demo --story release --port 0 --out demo-release
 ```
 
 ## 用已有录屏
@@ -493,7 +470,7 @@ tabretake mark --video recording.mp4 --out story-video.json
 - 字幕最多显示 2.8 秒；下一条字幕出现或视频结束时会提前结束。
 
 ```bash
-node bin/tabretake.mjs render \
+tabretake render \
   --config story-video.json \
   --video recording.mp4 \
   --vertical
@@ -503,24 +480,13 @@ node bin/tabretake.mjs render \
 
 最小示例见 [examples/story-video.json](../examples/story-video.json)。
 
-## 和 Screen Studio 的区别
-
-| | Screen Studio | TabRetake |
-|---|---|---|
-| 工作流 | 手动剪辑 | 故事文件 + 一条命令 |
-| 可重复 | 否 | 是 |
-| 能进 CI | 否 | 是 |
-| 价格 | 付费 | 免费，MIT |
-
-要逐帧精修，用 Screen Studio；要可重复、可提交、可自动化的发布素材，用 TabRetake。
-
 ## 常见问题
 
-**这是录屏软件吗？**
-不是。它是“故事文件 + 浏览器 + 渲染器”的可重复流水线，录屏只是副产物。
+**能用已有录屏出片吗？**
+可以。在 MP4 或 WebM 上[标出要放大的时刻](#用已有录屏)，就能渲染带字幕和缩放的成片。
 
 **Windows 能用吗？**
-能。项目就在 Windows 上开发，ffmpeg 用 npm 包自带二进制。
+能。Windows x64 可用 npm 随包提供的媒体组件。原生 Windows ARM64 请按[安装说明](#安装)配置 FFmpeg 和 ffprobe。
 
 **必须用 AI agent 吗？**
 不必。CLI 可以独立使用；agent skill 只是让它自动读页面、写故事、跑命令。
@@ -547,13 +513,9 @@ Linux 用 Noto Sans CJK。`doctor` 会检查。
 
 ## 参与贡献
 
-欢迎 issue 和 PR，先看 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+反馈试用体验时可参阅[首次出片与重拍的记录方式](adoption.md)。提交 issue 或 PR 前请看 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 请不要提交 `auth.json`、客户录屏或任何包含个人数据的文件。
 
 ## License
 
 MIT — 见 [LICENSE](../LICENSE)。
-
----
-
-如果它帮你省下了一个下午，点个 star 能让更多人看到。
