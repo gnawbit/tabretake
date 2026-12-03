@@ -51,7 +51,7 @@ async function keyboardFocusPoint(page, viewport) {
   return null;
 }
 
-export async function executeRecord(values, { command = "record", reporter = createReporter(command, Boolean(values?.json)) } = {}) {
+export async function executeRecord(values, { command = "record", reporter = createReporter(command, Boolean(values?.json)), confineScreenshots = false } = {}) {
   const preview = command === "preview";
   const screenshots = [];
 
@@ -294,6 +294,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
           case "screenshot": {
             const file = path.join(outDir, step.file || `shot-${Date.now()}.png`);
+            if (confineScreenshots && !file.startsWith(outDir + path.sep)) throw new Error("A take screenshot must be inside the output directory.");
             await mkdir(path.dirname(file), { recursive: true });
             await page.screenshot({ path: file });
             screenshots.push({ kind: "screenshot", path: file });

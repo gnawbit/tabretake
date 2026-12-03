@@ -6,6 +6,8 @@ import { assertConfig } from "./lib/config.mjs";
 import { navigate } from "./lib/navigation.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
+import { captureReplayCommand } from "./lib/replay-command.mjs";
+export { captureReplayCommand } from "./lib/replay-command.mjs";
 import { runPipeline } from "./run.mjs";
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -916,48 +918,20 @@ export async function runCaptureSession({
   return { discarded: false, story, passwordSkipped };
 }
 
-export function captureReplayCommand(values, { storyPath, recordPath, storageState, next = false }) {
-  const command = recordPath ? "render" : "run";
-  const displayPath = (file) => {
-    if (!next) return path.resolve(file);
-    const relative = (path.relative(process.cwd(), file) || ".").split(path.sep).join("/");
-    return relative.startsWith("-") ? "./" + relative : relative;
-  };
-  const args = ["--config", displayPath(recordPath || storyPath)];
-  if (!next || values["media-out"]) args.push("--out", displayPath(values["media-out"] || "demo"));
-  if (next || values.vertical) args.push("--vertical");
-  for (const flag of ["no-gif", "no-captions"]) {
-    if (values[flag]) args.push(`--${flag}`);
-  }
-  for (const flag of ["zoom", "vertical-zoom", "zoom-duration", "poster-at", "preset"]) {
-    if (values[flag] !== undefined) args.push(`--${flag}`, values[flag]);
-  }
-  if (!recordPath && storageState) args.push("--storage-state", displayPath(storageState));
-  if (!recordPath && values.browser && values.browser !== "auto") args.push("--browser", values.browser);
-
-  const label = next ? "Next" : "Retry";
-  const safeToQuote = args.every((arg) => /^[\p{L}\p{N} ._/:\\-]+$/u.test(arg));
-  const line = safeToQuote
-    ? `${label}: tabretake ${command} ${args.map((arg) => arg.includes(" ") ? `"${arg}"` : arg).join(" ")}`
-    : `${label} with tabretake ${command} and these arguments: ${JSON.stringify(args)}`;
-  const hint = !recordPath && values.proxy ? line + "\nPass your original --proxy setting again if needed." : line;
-  return { command, args, hint };
-}
-
 export async function runCapturedStory(values, { reporter, storyPath, storageState }) {
   const out = path.resolve(values["media-out"] || "demo");
-  let recordPath;
   reporter.warn("Replay performs the captured actions again. Use disposable demo data or reset it before replaying.");
   try {
-    return await runPipeline({ ...values, login: false, "storage-state": storageState, config: storyPath, out }, {
-      reporter,
-      onRecorded: (file) => { recordPath = file; },
-    });
+    return await runPipeline({ ...values, login: false, "storage-state": storageState, config: storyPath, out }, { reporter });
   } catch (error) {
-    const { command, args, hint } = captureReplayCommand(values, { recordPath, storyPath, storageState });
+    if (!error.recovery) {
+      const { command, args, hint } = captureReplayCommand(values, { storyPath, storageState });
+      error.recovery = { command, args };
+      error.hint = [error.hint, hint].filter(Boolean).join("\n");
+    }
     error.code ||= "COMMAND_FAILED";
-    error.recovery = { command, args, storyPath };
-    error.hint = [error.hint, `Story saved: ${JSON.stringify(storyPath)}`, hint].filter(Boolean).join("\n");
+    error.recovery.storyPath = storyPath;
+    error.hint += "\nStory saved: " + JSON.stringify(storyPath);
     throw error;
   }
 }

@@ -93,20 +93,25 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   await assert.rejects(reopen, (error) => {
     const info = errorReport("capture", error).error;
     retry = info.recovery;
+    const recovered = retry.args[1];
+    assert.notEqual(path.dirname(recovered), out);
+    assert.equal(path.dirname(path.dirname(recovered)), out);
     assert.deepEqual(retry, {
-      command: "render", args: ["--config", path.join(out, "record.json"), "--out", out, "--no-gif"], storyPath,
+      command: "render", args: ["--config", recovered, "--no-gif"], storyPath,
     });
     return true;
   });
   assert.equal(clicks, 1);
   assert.equal(warnings.length, 2);
   assert.match(warnings[0], /captured actions again/);
+  assert.equal(await readFile(path.join(out, "record.json"), "utf8"), "old take");
 
   await unlink(blockingFile);
   const { stdout } = await exec(process.execPath, [cli, retry.command, ...retry.args, "--json"], {
     cwd: dir, windowsHide: true, timeout: 60000,
   });
   assert.equal(JSON.parse(stdout).ok, true);
+  assert.equal(await readFile(path.join(out, "record.json"), "utf8"), "old take");
   assert.equal(clicks, 1);
 });
 
@@ -161,6 +166,20 @@ test("run executes record + render in one command with HiDPI scale and select ac
   assert.ok(result.artifacts.some((a) => a.kind === "video" && a.layout === "vertical"));
 
   const timeline = JSON.parse(await readFile(path.join(outDir, "record.json"), "utf8"));
+  const manifest = JSON.parse(await readFile(path.join(outDir, "last-success.json"), "utf8"));
+  assert.deepEqual(manifest.artifacts.map(a => a.path), result.artifacts.map(a => path.basename(a.path)));
+  const published = ["last-success.json", ...manifest.artifacts.map(a => a.path)];
+  const readTake = () => Promise.all(published.map(file => readFile(path.join(outDir, file))));
+  const original = await readTake();
+  await assert.rejects(exec(process.execPath, [
+    cli, "run", "--config", storyPath, "--out", outDir, "--poster-at", "9999", "--json",
+  ], { cwd: dir, windowsHide: true }), error => {
+    const { recovery } = JSON.parse(error.stdout).error;
+    assert.equal(recovery.command, "render");
+    assert.notEqual(path.dirname(recovery.args[1]), outDir);
+    return true;
+  });
+  assert.deepEqual(await readTake(), original);
   assert.equal(timeline.scale, 2);
   assert.deepEqual(timeline.events.map((e) => e.action), ["select", "click", "focus"]);
 

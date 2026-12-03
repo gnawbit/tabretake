@@ -41,6 +41,8 @@ tabretake run --config demo.json --vertical
 
 This updates the files in `demo/`. To keep both takes, add `--out take-2`. [Share what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
 
+`last-success.json` lists the files from the completed export. If a retake fails during rendering, the previous export stays in place. The retry hint points to the new recording's separate timeline. Correct any invalid options and render it there without repeating browser actions.
+
 ## Example stories
 
 These are maintainer recordings of unmodified open-source apps. Each recipe includes the story and the setup needed to replay it.

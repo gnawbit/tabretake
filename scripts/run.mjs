@@ -1,11 +1,14 @@
 import path from "node:path";
+import { readdir, rmdir } from "node:fs/promises";
+import { captureReplayCommand } from "./lib/replay-command.mjs";
+import { beginTake } from "./lib/take.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { executeRecord } from "./record.mjs";
 import { checkRenderDependencies, executeRender } from "./render.mjs";
 
-export async function runPipeline(values, { reporter = createReporter("run", Boolean(values?.json)), onRecorded } = {}) {
+export async function runPipeline(values, { reporter = createReporter("run", Boolean(values?.json)) } = {}) {
   if (!values.config) {
     throw new Error("Provide --config demo.json");
   }
@@ -19,34 +22,36 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     throw commandError("INVALID_STORY_VARIABLE", "Use --var with a browser story config.");
   }
 
-  const artifacts = [];
-  let eventCount;
-  let renderConfigPath = configPath;
-
-  if (inspected.kind === "story") {
-    await checkRenderDependencies();
-    const recordRes = await executeRecord(values, { command: "record", reporter });
-    artifacts.push(...recordRes.summary.artifacts);
-    eventCount = recordRes.summary.eventCount;
-    renderConfigPath = recordRes.recordPath;
-    onRecorded?.(renderConfigPath);
+  if (inspected.kind !== "story") {
+    const rendered = await executeRender(values, { reporter });
+    return { ...rendered.summary, outputPath: rendered.outputPath };
   }
-
-  const renderValues = {
-    ...values,
-    config: renderConfigPath,
-    out: values.out || (inspected.kind === "story" ? path.dirname(renderConfigPath) : undefined),
-  };
-  const renderRes = await executeRender(renderValues, { reporter, dependenciesChecked: inspected.kind === "story" });
-  artifacts.push(...renderRes.summary.artifacts);
-
-  return {
-    duration: renderRes.summary.duration,
-    posterAt: renderRes.summary.posterAt,
-    ...(eventCount !== undefined ? { eventCount } : {}),
-    artifacts,
-    outputPath: renderRes.outputPath,
-  };
+  await checkRenderDependencies();
+  const out = path.resolve(values.out || raw.out || "demo");
+  const takeDir = await beginTake(out);
+  let recordPath;
+  try {
+    const recordLogs = [];
+    const recorded = await executeRecord({ ...values, out: takeDir }, {
+      reporter: { ...reporter, log: line => recordLogs.push(line) }, confineScreenshots: true,
+    });
+    recordPath = recorded.recordPath;
+    const rendered = await executeRender({ ...values, config: recordPath, out }, {
+      reporter, dependenciesChecked: true, takeDir, recordedArtifacts: recorded.summary.artifacts,
+    });
+    const relative = dir => (path.relative(process.cwd(), dir) || ".").split(path.sep).join("/");
+    for (const line of recordLogs) reporter.log(line.replaceAll(takeDir, out).replaceAll(relative(takeDir) + "/", relative(out) + "/"));
+    return { ...rendered.summary, eventCount: recorded.summary.eventCount, outputPath: rendered.outputPath };
+  } catch (error) {
+    if (recordPath) {
+      const { command, args, hint } = captureReplayCommand(values, { recordPath });
+      error.recovery = { command, args };
+      error.hint = "Recording saved separately. Correct any invalid render settings before retrying.\n" + hint;
+    } else if (!(await readdir(takeDir)).length) {
+      await rmdir(takeDir);
+    }
+    throw error;
+  }
 }
 
 export async function run(argv) {

@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand } from "./lib/options.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
@@ -8,6 +8,7 @@ import { buildCameraFilter } from "./lib/camera.mjs";
 import { createCaptionLayers } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { createReporter } from "./lib/report.mjs";
+import { beginTake, publishTake } from "./lib/take.mjs";
 import { hexToRgb, resolveTheme } from "./lib/themes.mjs";
 
 const LAYOUTS = {
@@ -530,7 +531,9 @@ function marksToEvents(marks, videoW, videoH) {
     .sort((a, b) => a.t - b.t);
 }
 
-export async function executeRender(values, { reporter = createReporter("render", Boolean(values?.json)), dependenciesChecked = false } = {}) {
+export async function executeRender(values, {
+  reporter = createReporter("render", Boolean(values?.json)), dependenciesChecked = false, takeDir, recordedArtifacts = [],
+} = {}) {
   if (!values.config) throw new Error("Missing --config");
 
   const configPath = path.resolve(values.config);
@@ -644,13 +647,13 @@ export async function executeRender(values, { reporter = createReporter("render"
   const layouts = [landscapeLayout(videoW, videoH)];
   if (values.vertical) layouts.push(verticalLayout(videoW, videoH, frameMode, record.config?.vertical || {}));
 
-  await mkdir(path.join(outDir, "assets"), { recursive: true });
-  const results = await Promise.all(layouts.map((layout) => renderLayout({
+  const stage = takeDir || await beginTake(outDir);
+  const settled = await Promise.allSettled(layouts.map((layout) => renderLayout({
     layout,
     record,
     theme,
     videoPath,
-    outDir,
+    outDir: stage,
     videoW,
     videoH,
     durationSec,
@@ -664,11 +667,14 @@ export async function executeRender(values, { reporter = createReporter("render"
     noGif: values["no-gif"],
     posterAt,
   })));
-  const artifacts = [];
-  for (const result of results) {
-    result.logs.forEach((line) => reporter.log(line));
-    artifacts.push(...result.artifacts);
+  const failed = settled.find(result => result.status === "rejected");
+  if (failed) {
+    if (!takeDir) await rm(stage, { recursive: true, force: true });
+    throw failed.reason;
   }
+  const results = settled.map(result => result.value);
+  const artifacts = await publishTake(stage, outDir, [...recordedArtifacts, ...results.flatMap(result => result.artifacts)]);
+  for (const result of results) result.logs.forEach(line => reporter.log(line.replaceAll(stage, outDir)));
   const last = results.at(-1) || null;
 
   reporter.log(
@@ -678,7 +684,7 @@ export async function executeRender(values, { reporter = createReporter("render"
   );
   return {
     summary: { duration: durationSec, posterAt, artifacts },
-    outputPath: last?.outputPath,
+    outputPath: path.join(outDir, path.basename(last.outputPath)),
   };
 }
 

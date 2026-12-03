@@ -41,6 +41,8 @@ tabretake run --config demo.json --vertical
 
 重拍会更新 `demo/` 中的成片。想保留前后两个版本，可在命令末尾加 `--out take-2`。[反馈你录了什么、是否成功，或卡在哪一步](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
 
+`last-success.json` 列出最近一次成功导出的文件。重拍若在渲染时失败，上一版成片和录像仍在原处。重试提示会给出本轮录像单独保存的时间线，修正参数后可直接在那里渲染，无需再次操作网页。
+
 ## 实际项目案例
 
 以下演示由维护者在未修改的开源应用上录制。每个案例都提供故事文件和复现环境的搭建步骤。
