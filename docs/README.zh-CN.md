@@ -6,9 +6,11 @@
 
 [先跑内置示例](#先跑内置示例) · [录自己的网页](#录自己的网页)
 
-<img src="hero.gif" alt="在 Vikunja 中创建任务，将卡片拖入 Doing 列，再拉近镜头展示结果" width="100%">
+<img src="examples/2048/comparison.gif" alt="同一份故事重拍 2048。左侧的 New Game 按钮在说明下方居中，右侧的按钮和说明并排。两边点击后都回到两块数字砖。" width="100%">
 
-创建任务，把卡片拖入 Doing，再拉近镜头看结果。[复现这段 Vikunja 演示](https://gnawbit.github.io/tabretake/vikunja/)
+**同一份故事，两个版本的 2048。** 「New Game」按钮原本在说明下方居中，改版后移到了说明右侧。同一组步骤先移动数字砖，再点击重新开局，并检查棋盘回到两块砖、分数归零。
+
+[改版前 MP4](examples/2048/before.mp4) · [改版后 MP4](examples/2048/after.mp4) · [故事 JSON](examples/2048/story.json) · [复现两次录制](examples/2048/README.md)
 
 ## 快速开始
 

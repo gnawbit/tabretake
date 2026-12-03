@@ -1,0 +1,21 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "displayUrl": "2048",
+  "viewport": { "width": 800, "height": 800 },
+  "scale": 2,
+  "brand": { "preset": "paper", "frame": "none" },
+  "initialWait": 550,
+  "tail": 600,
+  "steps": [
+    { "action": "press", "key": "ArrowLeft", "pause": 340, "zoom": false },
+    { "action": "press", "key": "ArrowUp", "pause": 340, "zoom": false },
+    { "action": "press", "key": "ArrowRight", "pause": 340, "zoom": false },
+    { "action": "press", "key": "ArrowDown", "pause": 400, "zoom": false },
+    { "action": "waitFor", "selector": ".tile-container > .tile:nth-child(3), .score-container:not(:text-is('0'))" },
+    { "action": "focus", "selector": ".restart-button", "caption": "Start a new game", "pause": 950, "zoom": false },
+    { "action": "click", "selector": ".restart-button", "pause": 500, "zoom": false },
+    { "action": "waitFor", "selector": ".tile-container:not(:has(> .tile:nth-child(3))) > .tile:nth-child(2) .tile-inner" },
+    { "action": "waitFor", "selector": ".score-container:text-is('0')" },
+    { "action": "focus", "selector": ".game-container", "caption": "Two tiles. Score zero.", "pause": 950, "zoom": false }
+  ]
+}

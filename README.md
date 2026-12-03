@@ -6,9 +6,11 @@ Walk through your web app once to make a README GIF and a portrait video. When t
 
 [Try the bundled demo](#try-the-bundled-demo) · [Record your own app](#record-your-own-app)
 
-<img src="docs/hero.gif" alt="A task is created in Vikunja, dragged into Doing, and shown in close-up" width="100%">
+<img src="docs/examples/2048/comparison.gif" alt="The same restart in 2048. Before, the New Game button is centered below the introduction. After, it is a button on the right. Both games reset to two tiles." width="100%">
 
-Create a task, drag it into Doing, then zoom in on the card. [Reproduce this Vikunja demo](https://gnawbit.github.io/tabretake/vikunja/)
+**One story, two versions of 2048.** The New Game button moved from beneath the introduction to its right. The same steps played a few moves, clicked it and checked that the board reset to two tiles with a score of zero.
+
+[Before (MP4)](docs/examples/2048/before.mp4) · [After (MP4)](docs/examples/2048/after.mp4) · [Story JSON](docs/examples/2048/story.json) · [Reproduce both takes](docs/examples/2048/README.md)
 
 ## Quickstart
 

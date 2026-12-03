@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Bind repeated list controls to their item during capture. Replay stops when the item or control cannot be identified uniquely.
+- Keep the last successful take together if a retake fails. A completed recording has a separate timeline for render-only recovery.
+- Use original control labels for default captions. Mark Studio and the renderer explain silent MP4 export for imported recordings.
+- Show the same restart story recorded across two upstream versions of 2048 in both READMEs.
+
 ## 0.5.9 — 2026-12-03
 
 - Keep interactive capture usable when Sharp is missing. Before replaying a browser story, check Sharp and run both FFmpeg and ffprobe to verify the configured executables. Use media tools on PATH when the bundled binaries are unavailable and explain how to repair optional npm packages.
