@@ -315,6 +315,21 @@ test("openRecordedPage seeds missing Playwright ffmpeg from bundled ffmpeg and r
   assert.equal(result.page, fakePage);
   assert.equal(await readFile(target, "utf8"), "ffmpeg-binary-bytes");
 
+  // A concurrent process can finish seeding the cache after newPage fails.
+  await writeFile(target, "concurrent install");
+  attempts = 0;
+  await openRecordedPage({}, {}, {
+    ffmpegPath: source,
+    makeContext: async () => ({
+      close: async () => {},
+      newPage: async () => {
+        if (++attempts === 1) throw new Error(`Executable doesn't exist at ${target}\nVideo rendering requires ffmpeg binary.`);
+        return fakePage;
+      },
+    }),
+  });
+  assert.equal(await readFile(target, "utf8"), "concurrent install");
+
   const blocked = path.join(source, "ffmpeg");
   await assert.rejects(openRecordedPage({}, {}, {
     ffmpegPath: source,

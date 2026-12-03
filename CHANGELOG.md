@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Keep interactive capture usable when Sharp is missing. Check render dependencies before replaying a browser story, explain how to repair optional npm packages, and look for FFmpeg and ffprobe on PATH when the bundled binaries are unavailable.
-
+- Allow simultaneous first recordings to share a fresh Playwright FFmpeg cache.
 - Preserve off-center canvas clicks and double-clicks during capture and replay.
 - Capture Tab and Shift+Tab so app keyboard commands survive replay. Use the field label for typing captions and fall back to “Enter text” for unnamed editors.
 - Keep a pinned focus target from activating or switching into edit mode during capture.

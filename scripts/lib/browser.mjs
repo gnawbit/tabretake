@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, copyFile, mkdir } from "node:fs/promises";
+import { chmod, copyFile, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { chromium, errors } from "playwright";
 import { getFfmpegPath } from "./ffmpeg.mjs";
@@ -168,9 +169,21 @@ export async function openRecordedPage(
     if (!existsSync(source)) throw error;
     const targetPath = match[1].trim();
     try {
-      await mkdir(path.dirname(targetPath), { recursive: true });
-      await copyFile(source, targetPath);
-      if (process.platform !== "win32") await chmod(targetPath, 0o755);
+      if (!existsSync(targetPath)) {
+        await mkdir(path.dirname(targetPath), { recursive: true });
+        const staged = targetPath + "." + randomUUID() + ".tmp";
+        try {
+          await copyFile(source, staged);
+          if (process.platform !== "win32") await chmod(staged, 0o755);
+          // Expose only complete binaries. On Windows a concurrent recorder
+          // can already be running the winner's copy when we try to rename.
+          await rename(staged, targetPath).catch((cause) => {
+            if (!["EBUSY", "EPERM", "EACCES", "EEXIST"].includes(cause.code) || !existsSync(targetPath)) throw cause;
+          });
+        } finally {
+          await rm(staged, { force: true });
+        }
+      }
     } catch (cause) {
       throw commandError("BROWSER_CACHE_UNWRITABLE", "Could not prepare FFmpeg in the Playwright browser cache.", {
         cause,
