@@ -8,12 +8,23 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { runCapturedStory } from "../scripts/capture.mjs";
+import { captureReplayCommand, runCapturedStory } from "../scripts/capture.mjs";
 import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
 import { errorReport } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
+
+test("the suggested capture command reuses the saved session, output and render settings", () => {
+  const { hint } = captureReplayCommand({
+    "media-out": "release video", "no-gif": true, browser: "msedge", proxy: "private-proxy",
+  }, { storyPath: "demo assets/story.json", storageState: "profiles/session state.json", next: true });
+  assert.equal(hint.split("\n")[0], 'Next: tabretake run --config "demo assets/story.json" --out "release video" --vertical --no-gif --storage-state "profiles/session state.json" --browser msedge');
+  assert.match(hint, /original --proxy/);
+  assert.doesNotMatch(hint, /private-proxy/);
+  const unusual = captureReplayCommand({}, { storyPath: "demo$story.json", next: true });
+  assert.match(unusual.hint, /these arguments/);
+});
 
 test("captured story recovery retries the stage that failed", { timeout: 90000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-retry-"));

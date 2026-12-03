@@ -843,6 +843,7 @@ export async function runCaptureSession({
     browser.on("disconnected", () => finish(false));
 
     await navigate(page, url, { allowAuthErrors: Boolean(storageState) });
+    reporter?.log?.("Browser opened for interactive capture. Perform your demo steps, then click 'Save & Finish'.");
     if (onReady) {
       await onReady({ page, context, finish });
     }
@@ -857,6 +858,32 @@ export async function runCaptureSession({
   return { discarded: false, story, passwordSkipped };
 }
 
+export function captureReplayCommand(values, { storyPath, recordPath, storageState, next = false }) {
+  const command = recordPath ? "render" : "run";
+  const displayPath = (file) => next
+    ? (path.relative(process.cwd(), file) || ".").split(path.sep).join("/")
+    : path.resolve(file);
+  const args = ["--config", displayPath(recordPath || storyPath)];
+  if (!next || values["media-out"]) args.push("--out", displayPath(values["media-out"] || "demo"));
+  if (next || values.vertical) args.push("--vertical");
+  for (const flag of ["no-gif", "no-captions"]) {
+    if (values[flag]) args.push(`--${flag}`);
+  }
+  for (const flag of ["zoom", "vertical-zoom", "zoom-duration", "poster-at", "preset"]) {
+    if (values[flag] !== undefined) args.push(`--${flag}`, values[flag]);
+  }
+  if (!recordPath && storageState) args.push("--storage-state", displayPath(storageState));
+  if (!recordPath && values.browser && values.browser !== "auto") args.push("--browser", values.browser);
+
+  const label = next ? "Next" : "Retry";
+  const safeToQuote = args.every((arg) => /^[\p{L}\p{N} ._/:\\-]+$/u.test(arg));
+  const line = safeToQuote
+    ? `${label}: tabretake ${command} ${args.map((arg) => arg.includes(" ") ? `"${arg}"` : arg).join(" ")}`
+    : `${label} with tabretake ${command} and these arguments: ${JSON.stringify(args)}`;
+  const hint = !recordPath && values.proxy ? line + "\nPass your original --proxy setting again if needed." : line;
+  return { command, args, hint };
+}
+
 export async function runCapturedStory(values, { reporter, storyPath, storageState }) {
   const out = path.resolve(values["media-out"] || "demo");
   let recordPath;
@@ -867,25 +894,10 @@ export async function runCapturedStory(values, { reporter, storyPath, storageSta
       onRecorded: (file) => { recordPath = file; },
     });
   } catch (error) {
-    const command = recordPath ? "render" : "run";
-    const args = ["--config", recordPath || storyPath, "--out", out];
-    for (const flag of ["vertical", "no-gif", "no-captions"]) {
-      if (values[flag]) args.push(`--${flag}`);
-    }
-    for (const flag of ["zoom", "vertical-zoom", "zoom-duration", "poster-at", "preset"]) {
-      if (values[flag] !== undefined) args.push(`--${flag}`, values[flag]);
-    }
-    if (!recordPath && storageState) args.push("--storage-state", path.resolve(storageState));
-    if (!recordPath && values.browser && values.browser !== "auto") args.push("--browser", values.browser);
-
-    const safeToQuote = args.every((arg) => /^[\p{L}\p{N} ._/:\\-]+$/u.test(arg));
-    const retry = safeToQuote
-      ? `Retry: tabretake ${command} ${args.map((arg) => arg.includes(" ") ? `"${arg}"` : arg).join(" ")}`
-      : `Retry with tabretake ${command} and these arguments: ${JSON.stringify(args)}`;
-    const proxyHint = !recordPath && values.proxy ? "Pass your original --proxy setting again if needed." : "";
+    const { command, args, hint } = captureReplayCommand(values, { recordPath, storyPath, storageState });
     error.code ||= "COMMAND_FAILED";
     error.recovery = { command, args, storyPath };
-    error.hint = [error.hint, `Story saved: ${JSON.stringify(storyPath)}`, retry, proxyHint].filter(Boolean).join("\n");
+    error.hint = [error.hint, `Story saved: ${JSON.stringify(storyPath)}`, hint].filter(Boolean).join("\n");
     throw error;
   }
 }
@@ -921,7 +933,6 @@ export async function capture(argv) {
     });
   }
 
-  reporter.log("Browser opened for interactive capture. Perform your demo steps, then click 'Save & Finish'.");
   const { discarded, story } = await runCaptureSession({
     url: parsedUrl.href,
     viewport,
@@ -955,7 +966,7 @@ export async function capture(argv) {
       ...(runResult.eventCount !== undefined ? { eventCount: runResult.eventCount } : {}),
     };
   } else {
-    reporter.log(`Next: tabretake run --config ${path.relative(process.cwd(), outPath)} --vertical`);
+    reporter.log(captureReplayCommand(values, { storyPath: outPath, storageState, next: true }).hint);
   }
 
   await reporter.success({ stepCount: story.steps.length, ...extraSummary, artifacts });
