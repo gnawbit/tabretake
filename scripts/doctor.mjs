@@ -1,19 +1,16 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { getMediaPath, mediaBinaryHint } from "./lib/ffmpeg.mjs";
+import { checkMediaBinary, mediaBinaryHint } from "./lib/ffmpeg.mjs";
 import { loadSharp, optionalInstallHint } from "./lib/optional-dependencies.mjs";
 import { findCjkFont, findFont } from "./lib/fonts.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { nodeRange, schemaVersion, supportsNodeVersion, version } from "./lib/metadata.mjs";
 
-const exec = promisify(execFile);
 const reinstall = "Reinstall with optional dependencies (npm install --include=optional, or npm ci --include=optional from source).";
 
 // Load native dependencies separately so broken installs still produce a report.
 export async function diagnose({
   nodeVersion = process.versions.node,
   load = (name) => import(name),
-  run = (file) => exec(file, ["-version"], { windowsHide: true, timeout: 10000 }),
+  run,
   fonts = { latin: findFont, cjk: findCjkFont },
   checkBrowser = async () => (await load("./lib/browser.mjs")).verifyBrowser(),
 } = {}) {
@@ -41,8 +38,7 @@ export async function diagnose({
   for (const [id, envKey] of [["ffmpeg", "TABRETAKE_FFMPEG_PATH"], ["ffprobe", "TABRETAKE_FFPROBE_PATH"]]) {
     await check(id, true, mediaBinaryHint(id), async () => {
       const override = process.env[envKey];
-      const { stdout, stderr } = await run(getMediaPath(id));
-      const summary = (stdout || stderr).split("\n")[0].trim();
+      const summary = await checkMediaBinary(id, run);
       return override ? `${summary} (override)` : summary;
     });
   }

@@ -37,7 +37,7 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     config: renderConfigPath,
     out: values.out || (inspected.kind === "story" ? path.dirname(renderConfigPath) : undefined),
   };
-  const renderRes = await executeRender(renderValues, { reporter });
+  const renderRes = await executeRender(renderValues, { reporter, dependenciesChecked: inspected.kind === "story" });
   artifacts.push(...renderRes.summary.artifacts);
 
   return {

@@ -2,7 +2,7 @@ import path from "node:path";
 import { parseCommand } from "./lib/options.mjs";
 import { fileURLToPath } from "node:url";
 import { record } from "./record.mjs";
-import { checkRenderDependencies, render } from "./render.mjs";
+import { checkRenderDependencies, executeRender } from "./render.mjs";
 import { startServer } from "./serve.mjs";
 
 export async function demo(argv) {
@@ -33,12 +33,11 @@ export async function demo(argv) {
       values.out,
       ...(values.browser ? ["--browser", values.browser] : []),
     ]);
-    await render([
-      "--config",
-      path.join(values.out, "record.json"),
-      "--vertical",
-      ...(values.preset ? ["--preset", values.preset] : []),
-    ]);
+    await executeRender({
+      config: path.join(values.out, "record.json"),
+      vertical: true,
+      preset: values.preset,
+    }, { dependenciesChecked: true });
   } finally {
     await server.close();
   }

@@ -1,11 +1,13 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { promisify } from "node:util";
 import { commandError } from "./report.mjs";
 import { optionalInstallHint } from "./optional-dependencies.mjs";
 
 const require = createRequire(import.meta.url);
+const exec = promisify(execFile);
 export const DEFAULT_MEDIA_TIMEOUT_MS = 300_000;
 
 export function mediaBinaryHint(tool) {
@@ -42,6 +44,27 @@ export function getFfmpegPath() {
 
 export function getFfprobePath() {
   return getMediaPath("ffprobe");
+}
+
+const runVersion = (file) => exec(file, ["-version"], { windowsHide: true, timeout: 10000, killSignal: "SIGKILL" });
+
+export async function checkMediaBinary(tool, probeVersion = runVersion) {
+  const file = getMediaPath(tool);
+  let output;
+  try {
+    const { stdout, stderr } = await probeVersion(file);
+    output = `${stdout}\n${stderr}`;
+  } catch (cause) {
+    throw commandError(cause.code === "ENOENT" ? "MEDIA_BINARY_MISSING" : "MEDIA_FAILED",
+      `Could not run ${tool} -version.`, { hint: mediaBinaryHint(tool), cause });
+  }
+  const version = output.split(/\r?\n/).find((line) => line.startsWith(`${tool} version `));
+  if (!version) {
+    throw commandError("MEDIA_FAILED", `The configured ${tool} executable did not report a ${tool} version.`, {
+      hint: mediaBinaryHint(tool),
+    });
+  }
+  return version.trim();
 }
 
 /** Media timeout, overridable per run via TABRETAKE_MEDIA_TIMEOUT_MS. */

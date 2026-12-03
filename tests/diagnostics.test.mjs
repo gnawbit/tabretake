@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -9,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { diagnose } from "../scripts/doctor.mjs";
-import { DEFAULT_MEDIA_TIMEOUT_MS, getMediaTimeout, run as runMedia } from "../scripts/lib/ffmpeg.mjs";
+import { DEFAULT_MEDIA_TIMEOUT_MS, getFfmpegPath, getMediaTimeout, run as runMedia } from "../scripts/lib/ffmpeg.mjs";
 import { findCjkFont, findFont } from "../scripts/lib/fonts.mjs";
 import { supportsNodeVersion, version } from "../scripts/lib/metadata.mjs";
 import { setup } from "../scripts/setup.mjs";
@@ -264,6 +265,42 @@ test("media runner enforces timeouts and doctor supports FFmpeg path overrides",
     if (prevFfmpeg === undefined) delete process.env.TABRETAKE_FFMPEG_PATH;
     else process.env.TABRETAKE_FFMPEG_PATH = prevFfmpeg;
   }
+});
+
+test("run verifies media executables before opening the story and doctor identifies a mismatched override", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-media-preflight-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let requests = 0;
+  const server = createServer((_req, res) => {
+    requests++;
+    res.end("<button>Save</button>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}`, steps: [{ action: "click", text: "Save" }],
+  }));
+  for (const [override, code] of [
+    [path.join(dir, "absent-ffprobe"), "MEDIA_BINARY_MISSING"],
+    [getFfmpegPath(), "MEDIA_FAILED"],
+  ]) {
+    await assert.rejects(run(["run", "--config", config, "--out", dir, "--json"], root, {
+      ...process.env, TABRETAKE_FFPROBE_PATH: override,
+    }), (error) => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.error.code, code);
+      assert.match(report.error.hint, /TABRETAKE_FFPROBE_PATH/);
+      return true;
+    });
+    assert.equal(requests, 0);
+  }
+  const report = await diagnose({
+    run: async () => ({ stdout: "", stderr: "ffmpeg version sample\nmore output" }),
+    checkBrowser: async () => {},
+  });
+  assert.equal(report.checks.find((c) => c.id === "ffmpeg").detail.replace(" (override)", ""), "ffmpeg version sample");
+  assert.equal(report.checks.find((c) => c.id === "ffprobe").status, "error");
 });
 
 test("a timed-out media process is escalated to SIGKILL when SIGTERM is ignored", {

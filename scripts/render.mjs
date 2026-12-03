@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand } from "./lib/options.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
-import { ffmpeg, getFfmpegPath, getFfprobePath, probeVideoMeta } from "./lib/ffmpeg.mjs";
+import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
 import { createCaptionLayers } from "./lib/captions.mjs";
@@ -138,8 +138,7 @@ function fontPathForFilter(font) {
 
 export async function checkRenderDependencies() {
   await loadSharp();
-  getFfmpegPath();
-  getFfprobePath();
+  await Promise.all([checkMediaBinary("ffmpeg"), checkMediaBinary("ffprobe")]);
 }
 
 async function writeSvgLayer(svg, file) {
@@ -531,12 +530,12 @@ function marksToEvents(marks, videoW, videoH) {
     .sort((a, b) => a.t - b.t);
 }
 
-export async function executeRender(values, { reporter = createReporter("render", Boolean(values?.json)) } = {}) {
+export async function executeRender(values, { reporter = createReporter("render", Boolean(values?.json)), dependenciesChecked = false } = {}) {
   if (!values.config) throw new Error("Missing --config");
 
   const configPath = path.resolve(values.config);
   const raw = assertConfig(await readConfig(configPath));
-  await checkRenderDependencies();
+  if (!dependenciesChecked) await checkRenderDependencies();
   const videoOverride = values.video ? path.resolve(values.video) : null;
   const isMarkConfig = Array.isArray(raw.marks) && (videoOverride || raw.video);
 
