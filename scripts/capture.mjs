@@ -71,6 +71,13 @@ function toStep(event, pause) {
 
 function pushCapturedEvent(merged, item) {
   if (!item || !item.action) return merged;
+  const preceding = merged.at(-1);
+  if (item.insertedLineBreak && preceding?.textarea &&
+      targetKey({ ...preceding.textarea, frame: preceding.frame }) === targetKey(item)) {
+    // The new textarea value already contains this Enter. Keep submit commands
+    // from editors that consume Enter without inserting a line break.
+    merged.pop();
+  }
   const prev = merged.at(-1);
   const currKey = targetKey(item);
   const prevKey = prev ? targetKey(prev) : "";
@@ -414,7 +421,7 @@ function installCaptureScript(context) {
     let pendingEditableInput = null;
     window.addEventListener("keydown", (event) => {
       flushEditableInput();
-      if (isHudEvent(event)) return;
+      if (isHudEvent(event) || event.isComposing || event.keyCode === 229) return;
       if (event.altKey && (event.key === "f" || event.key === "F")) {
         event.preventDefault();
         focusMode = !focusMode;
@@ -422,15 +429,24 @@ function installCaptureScript(context) {
         return;
       }
       const tab = event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey;
-      if (tab || event.key === "Enter" || event.key === "Escape") {
-        stepCount += 1;
-        syncHud();
-        const key = tab && event.shiftKey ? "Shift+Tab" : event.key;
-        report({ kind: "step", action: "press", key, at: Date.now() });
-      }
+      const editable = event.target?.isContentEditable || event.target?.matches?.("input, textarea, select");
+      const undoRedo = !editable && (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key);
+      if (!tab && event.key !== "Enter" && event.key !== "Escape" && event.key !== "F2" && !undoRedo) return;
+      const keys = [];
+      if (event.ctrlKey) keys.push("Control");
+      if (event.altKey) keys.push("Alt");
+      if (event.metaKey) keys.push("Meta");
+      if (event.shiftKey) keys.push("Shift");
+      keys.push(undoRedo ? event.key.toLowerCase() : event.key);
+      const key = keys.join("+");
+      const textarea = key === "Enter" && event.target?.tagName === "TEXTAREA"
+        ? buildLocator(event.target).locator : undefined;
+      stepCount += 1;
+      syncHud();
+      report({ kind: "step", action: "press", key, textarea, at: Date.now() });
     }, true);
 
-    function recordText(el) {
+    function recordText(el, insertedLineBreak = false) {
       if (!el || el.nodeType !== 1) return;
       if (el.tagName === "SELECT") return;
       const inputType = (el.getAttribute?.("type") || "").toLowerCase();
@@ -454,6 +470,7 @@ function installCaptureScript(context) {
         action: "type",
         ...locator,
         value,
+        insertedLineBreak,
         label: controlLabel(target, false).slice(0, 40),
         at: Date.now(),
       });
@@ -478,7 +495,7 @@ function installCaptureScript(context) {
     document.addEventListener("input", (event) => {
       if (isHudEvent(event)) return;
       if (pendingEditableInput?.el === event.target) pendingEditableInput = null;
-      recordText(event.target);
+      recordText(event.target, event.target?.tagName === "TEXTAREA" && event.inputType === "insertLineBreak");
     }, true);
     document.addEventListener("keyup", () => flushEditableInput(), true);
 

@@ -295,6 +295,55 @@ test("capture replays off-center canvas strokes and explicit HTML drops", { time
   assert.equal(results[3], "tile");
 });
 
+test("capture replays a multiline note and preserves the editor's commit shortcuts", { timeout: 45000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-note-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const submitted = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/notes") {
+      submitted.push(JSON.parse(url.searchParams.get("values")));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<textarea id="first" hidden></textarea><textarea id="second" hidden></textarea>
+      <script>
+        window.addEventListener("keydown", event => {
+          if (event.key === "F2") { first.hidden = false; first.focus(); }
+          if (event.key !== "Enter") return;
+          if (event.ctrlKey && event.target === first) {
+            event.preventDefault(); second.hidden = false; second.focus();
+          } else if (event.shiftKey && event.target === second) {
+            event.preventDefault();
+            fetch("/notes?values=" + encodeURIComponent(JSON.stringify([first.value, second.value])));
+          }
+        });
+      </script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { story } = await runCaptureSession({
+    url: `http://127.0.0.1:${server.address().port}/`, headless: true,
+    onReady: async ({ page }) => {
+      await page.keyboard.press("F2");
+      await page.keyboard.type("Review");
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("检查字幕");
+      await page.keyboard.press("Control+Enter");
+      await page.keyboard.type("Ship");
+      const saved = page.waitForResponse(response => new URL(response.url()).pathname === "/notes");
+      await page.keyboard.press("Shift+Enter");
+      await saved;
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(story.steps.map(s => s.key || s.value), ["F2", "Review\n检查字幕", "Control+Enter", "Ship", "Shift+Enter"]);
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify(story));
+  await executeRecord({ config, headless: true }, { command: "preview" });
+  assert.deepEqual(submitted, [["Review\n检查字幕", "Ship"], ["Review\n检查字幕", "Ship"]]);
+});
+
 test("capture replays the exact single and double-click points on a bordered canvas", { timeout: 45000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-canvas-click-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
