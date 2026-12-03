@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.5.8"
+  version: "0.5.9"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -39,7 +39,7 @@ For legacy release notes (v0.4.0 and earlier / `demo-reel`), see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.5.8`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.5.9`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup`. On Linux, use `tabretake setup --with-deps` to install Chromium

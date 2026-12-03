@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.9 — 2026-12-03
 
 - Keep interactive capture usable when Sharp is missing. Check render dependencies before replaying a browser story, explain how to repair optional npm packages, and look for FFmpeg and ffprobe on PATH when the bundled binaries are unavailable.
 - Allow simultaneous first recordings to share a fresh Playwright FFmpeg cache.
