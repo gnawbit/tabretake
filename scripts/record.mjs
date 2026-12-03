@@ -306,14 +306,15 @@ export async function executeRecord(values, { command = "record", reporter = cre
         }
       } catch (error) {
         const navigationError = ["PAGE_UNREACHABLE", "PAGE_HTTP_ERROR"].includes(error.code);
-        const code = navigationError
+        const targetError = error.code === "TARGET_AMBIGUOUS";
+        const code = navigationError || targetError
           ? error.code
           : error.code === "TARGET_NOT_FOUND"
             ? "TARGET_NOT_FOUND"
             : error.name === "TimeoutError"
               ? "STEP_TIMEOUT"
               : "STEP_FAILED";
-        const baseMessage = navigationError
+        const baseMessage = navigationError || targetError
           ? error.message
           : `Could not complete step ${index + 1} (${step.action}).`;
         const baseHint = navigationError

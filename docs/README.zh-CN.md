@@ -204,6 +204,8 @@ demo/
 在故事顶层添加 `"variables": { "task": "整理更新日志" }`，在 `type` 步骤填写
 `"value": "{{task}}"`。用 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`
 等待本轮结果。`matchText` 在选择器范围内精确匹配可见文本，也适用于 `drag` 和 `focus`。
+
+捕获列表控件时，`within` 保存所属条目。列表重排后，重放仍在该条目内查找控件。如果无法唯一确认条目或控件，重放会以 `TARGET_AMBIGUOUS` 停止。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
 `waitFor` 与 `focus` 的 `text` 字段同样支持变量。
 运行 `tabretake run --config demo.json --var "task=检查发布清单" --out take-2`，即可仅在本轮覆盖默认值。
 `preview` 和 `record` 也可以重复传入 `--var`。请用虚构数据，演示值可能出现在录像和诊断中。

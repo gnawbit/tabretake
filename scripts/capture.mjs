@@ -17,7 +17,7 @@ function frameKey(frame) {
 
 function targetKey(event) {
   const prefix = frameKey(event.frame);
-  const f = prefix ? `frame:${prefix}|` : "";
+  const f = (prefix ? `frame:${prefix}|` : "") + ("within" in event ? `within:${event.within}|` : "");
   if (event.selector) return `${f}sel:${event.selector}`;
   if (event.role && event.name) return `${f}role:${event.role}:${event.name}`;
   if (event.name) return `${f}name:${event.name}`;
@@ -38,6 +38,7 @@ function defaultCaption(event) {
 function toStep(event, pause) {
   const step = { action: event.action };
   if (event.frame) step.frame = event.frame;
+  if ("within" in event) step.within = event.within;
   if (event.selector) step.selector = event.selector;
   else if (event.role) {
     step.role = event.role;
@@ -297,6 +298,60 @@ function installCaptureScript(context) {
         (includeContent ? cleanText(el.innerText || el.textContent) : "");
     }
 
+    function rowLocator(target, tag, role) {
+      let row = target.closest('li, tr, article, [role="listitem"], [role="row"]');
+      // Many boards use repeated divs instead of list semantics.
+      if (!row && /:nth-of-type\(/.test(cssPath(target))) {
+        for (let el = target.parentElement; el && el !== document.body; el = el.parentElement) {
+          if (el.matches("div, section") && [...el.parentElement.children].some(sibling =>
+            sibling !== el && sibling.tagName === el.tagName && sibling.className === el.className &&
+            sibling.querySelector(tag))) {
+            row = el;
+            break;
+          }
+        }
+      }
+      if (!row) return null;
+      let within = null;
+      const rowTag = row.tagName.toLowerCase();
+      const parentId = row.parentElement?.id;
+      const group = parentId && document.querySelectorAll(`#${CSS.escape(parentId)}`).length === 1
+        ? `#${CSS.escape(parentId)} > ${rowTag}` : rowTag;
+      for (const attr of ["data-testid", "data-test", "data-cy", "data-id", "id", "aria-label"]) {
+        const value = row.getAttribute(attr);
+        if (!value) continue;
+        const selector = `${group}[${attr}="${escapeAttr(value)}"]`;
+        if (document.querySelectorAll(selector).length === 1) { within = selector; break; }
+      }
+      if (!within) {
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+        const labels = new Set();
+        for (let node; (node = walker.nextNode());) {
+          const el = node.parentElement;
+          const label = cleanText(node.textContent);
+          if (!label || label.length > 100 || !el?.getClientRects().length ||
+              el.closest('button, input, textarea, select, [contenteditable], [aria-hidden="true"], script, style') ||
+              (target !== row && target.contains(el))) continue;
+          labels.add(label);
+        }
+        const peers = [...document.querySelectorAll(group)].filter(el => el !== row);
+        for (const label of labels) {
+          if (peers.some(el => cleanText(el.innerText).includes(label))) continue;
+          const exact = `:text-is(${JSON.stringify(label)})`;
+          within = `${group}:is(${exact}, :has(${exact}))`;
+          break;
+        }
+      }
+      if (target === row) return { within, selector: ":scope" };
+      const name = cleanText(target.getAttribute("aria-label") || target.innerText);
+      if ((role === "button" || role === "link") && name) return { within, role, name };
+      for (const attr of ["data-testid", "data-test", "data-cy", "name", "aria-label", "placeholder", "type"]) {
+        const value = target.getAttribute(attr);
+        if (value) return { within, selector: `${tag}[${attr}="${escapeAttr(value)}"]` };
+      }
+      return { within, selector: tag + [...target.classList].map(c => "." + CSS.escape(c)).join("") };
+    }
+
     function buildLocator(el) {
       let target = el.closest?.("button, a, input, textarea, select, [role=button], [role=link], [role=tab], [role=textbox], [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']") || el;
       const labelEl = target.closest?.("label");
@@ -321,6 +376,10 @@ function installCaptureScript(context) {
         }
       }
       const role = target.getAttribute("role") || (tag === "button" ? "button" : target.matches("a[href]") ? "link" : "");
+      if (!target.id || document.querySelectorAll(`#${CSS.escape(target.id)}`).length !== 1) {
+        const scoped = rowLocator(target, tag, role);
+        if (scoped) return { target, locator: scoped };
+      }
       if (role === "button" || role === "link") {
         const getName = (node) => cleanText(node.getAttribute("aria-label") || node.innerText);
         const name = getName(target);
@@ -530,9 +589,12 @@ function installCaptureScript(context) {
     function clickTarget(event) {
       const target = event.target;
       if (!focusMode && event.detail > 0 && target.matches("canvas")) {
-        return { target, locator: { selector: cssPath(target), position: pointerPosition(target, event) } };
+        return { target, locator: { ...canvasLocator(target), position: pointerPosition(target, event) } };
       }
       return buildLocator(target);
+    }
+    function canvasLocator(canvas) {
+      return (!canvas.id && rowLocator(canvas, "canvas", "")) || { selector: cssPath(canvas) };
     }
     function reportDrag(drag, event, waypoints) {
       const end = offsetFromStart(drag, event);
@@ -552,7 +614,7 @@ function installCaptureScript(context) {
       if (el.nodeType !== 1) return;
       const canvas = el.closest("canvas");
       if (canvas) {
-        canvasDrag = { ...dragOrigin(canvas, { selector: cssPath(canvas) }, event), pointer: event.pointerId, points: [] };
+        canvasDrag = { ...dragOrigin(canvas, canvasLocator(canvas), event), pointer: event.pointerId, points: [] };
         return;
       }
       const { target, locator } = buildLocator(el);

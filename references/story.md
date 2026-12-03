@@ -8,6 +8,12 @@ tree. Use the supplied `selector` when the intended locator is uncertain.
 
 An editable story:
 
+For repeated list controls, scope the action to a single item, for example
+`{ "action": "click", "within": "[data-id='alpha']", "role": "button", "name": "Open" }`.
+Replay requires exactly one visible item and control. A capture with no stable
+item identity saves `within: null`; provide a stable selector before replaying.
+For older captures that identify a list row only by its position, recapture that step.
+
 ```json
 {
   "url": "https://your-app.com",

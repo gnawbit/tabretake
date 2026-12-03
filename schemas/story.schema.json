@@ -176,6 +176,11 @@
           "type": "string",
           "minLength": 1
         },
+        "within": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Unique containing item selector. Null flags a captured item that needs a stable identity before replay."
+        },
         "role": {
           "type": "string",
           "minLength": 1
@@ -263,6 +268,13 @@
         "action"
       ],
       "allOf": [
+        {
+          "if": { "required": ["within"] },
+          "then": {
+            "properties": { "action": { "enum": ["click", "dblclick", "type", "select", "hover", "focus", "drag"] } },
+            "anyOf": [{ "required": ["selector"] }, { "required": ["role", "name"] }, { "required": ["role", "text"] }]
+          }
+        },
         {
           "if": { "required": ["position"] },
           "then": { "properties": { "action": { "enum": ["click", "dblclick"] } } }

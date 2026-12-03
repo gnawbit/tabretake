@@ -207,6 +207,8 @@ demo/
 Add `"variables": { "task": "Draft release notes" }` to the story and use
 `"value": "{{task}}"` in a `type` step. For example, wait for this run's result with
 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`.
+Captured list controls use `within` to identify the item across reordering. If the item or its control is ambiguous, replay stops with `TARGET_AMBIGUOUS`. Recapture older positional list steps or supply a stable item selector.
+
 `matchText` matches exact visible text within the given selector and also works with
 `drag` and `focus`. `waitFor` and `focus` also support variables in `text`.
 Use `tabretake run --config demo.json --var "task=Review the changelog" --out take-2`

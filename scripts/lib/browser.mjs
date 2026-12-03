@@ -367,6 +367,7 @@ export function buildLocatorCandidates(page, step) {
 }
 
 export async function findFirstMatchingLocator(page, step) {
+  if ("within" in step) return resolveLocator(page, step).catch(() => null);
   for (const locator of buildLocatorCandidates(page, step)) {
     try {
       if ((await locator.count()) > 0) return locator.first();
@@ -378,6 +379,22 @@ export async function findFirstMatchingLocator(page, step) {
 }
 
 export async function resolveLocator(page, step) {
+  if ("within" in step) {
+    const fail = () => commandError("TARGET_AMBIGUOUS", "Cannot identify one list item and control. Set within to a stable item selector and check the control inside it.");
+    if (!step.within) throw fail();
+    const item = resolveScope(page, step.frame).locator(step.within).filter({ visible: true });
+    if (await item.count() !== 1) throw fail();
+    let control = step.selector === ":scope" ? item : step.selector ? item.locator(step.selector)
+      : item.getByRole(step.role, { name: step.name || step.text, exact: true });
+    if (step.matchText) control = control.filter({ has: resolveScope(page, step.frame).getByText(step.matchText, { exact: true }) });
+    const visible = control.filter({ visible: true });
+    if (await visible.count() !== 1) throw fail();
+    return visible;
+  }
+  // Older captures have no item identity to check after rows are reordered.
+  if (/(?:^|>\s*)(?:li|tr)(?:\.[\w-]+)*:nth-of-type\(\d+\)/i.test(step.selector || "")) {
+    throw commandError("TARGET_AMBIGUOUS", "This story identifies a list item by its position. Recapture the step or specify within and a control relative to it.");
+  }
   for (const locator of buildLocatorCandidates(page, step)) {
     try {
       const count = await locator.count();
