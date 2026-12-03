@@ -440,7 +440,7 @@ function installCaptureScript(context) {
       if (event.shiftKey) keys.push("Shift");
       keys.push(undoRedo ? event.key.toLowerCase() : event.key);
       const key = keys.join("+");
-      const textarea = key === "Enter" && event.target?.tagName === "TEXTAREA"
+      const textarea = event.key === "Enter" && event.target?.tagName === "TEXTAREA"
         ? buildLocator(event.target).locator : undefined;
       stepCount += 1;
       syncHud();

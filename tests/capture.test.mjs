@@ -361,6 +361,8 @@ test("capture replays a multiline note and preserves the editor's commit shortcu
       await page.keyboard.type("Review");
       await page.keyboard.press("Enter");
       await page.keyboard.insertText("检查字幕");
+      await page.keyboard.press("Shift+Enter");
+      await page.keyboard.type("Confirm");
       await page.keyboard.press("Control+Enter");
       await page.keyboard.type("Ship");
       const saved = page.waitForResponse(response => new URL(response.url()).pathname === "/notes");
@@ -369,11 +371,12 @@ test("capture replays a multiline note and preserves the editor's commit shortcu
       await page.locator("#__tabretake_capture_hud #save").click();
     },
   });
-  assert.deepEqual(story.steps.map(s => s.key || s.value), ["F2", "Review\n检查字幕", "Control+Enter", "Ship", "Shift+Enter"]);
+  const note = "Review\n检查字幕\nConfirm";
+  assert.deepEqual(story.steps.map(s => s.key || s.value), ["F2", note, "Control+Enter", "Ship", "Shift+Enter"]);
   const config = path.join(dir, "story.json");
   await writeFile(config, JSON.stringify(story));
   await executeRecord({ config, headless: true }, { command: "preview" });
-  assert.deepEqual(submitted, [["Review\n检查字幕", "Ship"], ["Review\n检查字幕", "Ship"]]);
+  assert.deepEqual(submitted, [[note, "Ship"], [note, "Ship"]]);
 });
 
 test("capture replays the exact single and double-click points on a bordered canvas", { timeout: 45000 }, async (t) => {
