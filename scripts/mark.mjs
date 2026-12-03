@@ -117,7 +117,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
         <input id="seek" type="range" min="0" max="1" step="0.02" value="0" style="flex:1;min-width:140px">
         <span id="time">0.00s</span>
       </div>
-      <div class="meta">Tip: Click directly on the video frame to place a mark at the current timestamp. Space toggles play/pause.</div>
+      <div class="meta">Click the frame to place a mark. Space toggles playback. Exported MP4s are silent.</div>
     </section>
     <aside class="sidebar">
       <div class="row-opts">

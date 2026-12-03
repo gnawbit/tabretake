@@ -178,5 +178,5 @@ export async function probeVideoMeta(file) {
   if (!width || !height || !duration) {
     throw new Error(`Could not read video metadata: ${file}`);
   }
-  return { width, height, duration };
+  return { width, height, duration, hasAudio: info.streams.some(s => s.codec_type === "audio") };
 }

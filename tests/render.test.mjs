@@ -7,7 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
+import { ffmpeg, probeVideoMeta } from "../scripts/lib/ffmpeg.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -50,6 +50,17 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     await save({ video: "source.mp4", marks: [], posterAt: 0 });
     await run();
     await expectColor("poster.png", 1920, 1080, 0);
+  });
+
+  await t.test("imported audio is disclosed and exports are silent", async () => {
+    const voiced = path.join(temp, "with-tone.mp4");
+    await ffmpeg(["-i", source, "-f", "lavfi", "-i", "sine=frequency=440:duration=0.6",
+      "-c:v", "copy", "-c:a", "aac", "-shortest", voiced]);
+    await save({ video: "with-tone.mp4", marks: [] });
+    const { stdout, stderr } = await run("--json");
+    assert.equal(JSON.parse(stdout).ok, true);
+    assert.match(stderr, /contains audio.*MP4s are silent/);
+    assert.equal((await probeVideoMeta(path.join(out, "demo-16x9.mp4"))).hasAudio, false);
   });
 
   await t.test("CLI overrides a saved timeline and accepts its last frame", async () => {

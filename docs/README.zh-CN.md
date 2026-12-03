@@ -174,6 +174,8 @@ tabretake run --config demo-auto.json --vertical --scale 2
 
 交互式捕获支持点击、输入、选择选项，也可以给收尾画面打点。密码框的值会自动略过。若 `capture --run` 失败，按终端提示或 JSON 的 `error.recovery` 重试。已录制完成时，可直接从保存的时间线重新渲染。
 
+默认字幕使用控件原有的语言和标签，无标签的操作留空。想说明操作结果时，可以直接编辑故事里的 `caption`。
+
 画布单击和双击会保留 `position`，单位为 CSS 像素，原点是画布内边距框的左上角。画布笔划和同一文档内的原生 HTML 拖放会记录为 `drag` 步骤。移动看板卡片或保存表单后，加上 `waitFor` 验证重放结果。
 `init --auto` 会自动扫描目标网页，跳过空导航链接与危险按钮，优先主区域表单和主操作按钮生成多步骤故事。
 `run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看完整 DOM 控件清单（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
@@ -434,6 +436,8 @@ tabretake demo --story release --port 0 --out demo-release
 ```
 
 ## 用已有录屏
+
+导出的 MP4 为静音视频。如需原声，请保留原始录屏。
 
 如果站点有验证码、强反爬，或者你要演示的是桌面 App / 手机 App，先用 OBS、
 Screen Studio、QuickTime 或系统录屏录下来，直接用本地可视化打点器在视频画面上点选需要放大的区域（无需手算时间与坐标）：

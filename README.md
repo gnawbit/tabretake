@@ -177,6 +177,8 @@ tabretake run --config demo-auto.json --vertical --scale 2
 
 During interactive capture you can click, type, select an option or pin the closing shot. Password values are omitted. If `capture --run` fails, follow the retry hint or `error.recovery` in JSON. A completed recording can be rendered again from its saved timeline.
 
+Default captions use the control label in its original language. Unlabeled actions have no automatic caption. Edit `caption` in the story to describe what changed.
+
 Capture preserves the `position` of canvas clicks and double-clicks in CSS pixels from the canvas padding box. Canvas strokes and native HTML drops within the same document become `drag` steps. Follow a board move or save with `waitFor` to verify the result on replay.
 `init --auto` scans your target page, skips navigation dead links and destructive actions, prioritizes main form/CTA controls, and generates a runnable multi-step story with captions.
 `run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect all DOM controls (including ARIA/HTML `label` and native select `options`).
@@ -461,6 +463,8 @@ tabretake demo --story release --port 0 --out demo-release
 ```
 
 ## Use an existing screen recording
+
+MP4 exports are silent. Keep the original recording if you need its audio.
 
 If a site blocks automation, or you are demoing a desktop or mobile app, record
 the flow with OBS, Screen Studio, QuickTime or the OS recorder, then run the

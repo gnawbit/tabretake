@@ -26,13 +26,8 @@ function targetKey(event) {
 }
 
 function defaultCaption(event) {
-  const label = String(event.label || event.name || event.text || "").replace(/\s+/g, " ").trim().slice(0, 32);
-  if (event.action === "type") return label ? `Enter ${label}` : "Enter text";
-  if (event.action === "select") return label ? `Choose ${label}` : "Choose option";
-  if (event.action === "focus") return label ? `Focus on ${label}` : "Focus on result";
-  if (event.action === "dblclick") return label ? `Double-click ${label}` : "Double-click target";
-  if (event.action === "click") return label ? `Open ${label}` : "";
-  return "";
+  if (!["click", "dblclick", "type", "select", "focus"].includes(event.action)) return "";
+  return String(event.label || event.name || event.text || "").replace(/\s+/g, " ").trim();
 }
 
 function toStep(event, pause) {

@@ -586,8 +586,9 @@ export async function executeRender(values, { reporter = createReporter("render"
       }
     })();
 
-  const { width: videoW, height: videoH, duration: videoDurationSec } =
+  const { width: videoW, height: videoH, duration: videoDurationSec, hasAudio } =
     videoMeta || (await probeVideoMeta(videoPath));
+  if (hasAudio) reporter.warn("This recording contains audio. Exported MP4s are silent.");
 
   const videoOffset = Math.max(0, Number(record.videoOffset || 0));
   const timelineDuration = Number(record.duration || videoDurationSec - videoOffset);

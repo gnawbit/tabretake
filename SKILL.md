@@ -19,6 +19,8 @@ saves a diagnostic screenshot and text snapshot.
 For `capture --run`, replay performs the captured actions again. On failure,
 use `error.recovery.command` and `error.recovery.args` or follow the CLI hint.
 After a render failure, retry from the saved timeline to reuse the recording.
+Captured captions reuse the control label in its original language. Set `caption`
+to describe the outcome. Exported MP4s are silent, including for sources with audio.
 For repeated controls, keep the captured `within` item selector. If replay reports
 `TARGET_AMBIGUOUS`, identify a unique item and control before repeating the action.
 

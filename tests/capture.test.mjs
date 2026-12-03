@@ -75,6 +75,12 @@ test("buildCapturedStory coalesces click+type, click+select, and clamps pauses",
   assert.equal(story.steps[1].pause, 3000);
   assert.equal(story.steps[2].role, "button");
   assert.equal(story.steps[2].name, "Create");
+  assert.deepEqual(story.steps.map(step => step.caption), ["Title", "Pro", "Create"]);
+  const localized = buildCapturedStory({ url: "https://example.com", rawEvents: [
+    { action: "click", role: "button", name: "保存", at: 0 },
+    { action: "click", role: "button", name: "Open", caption: "Review the saved note", at: 1400 },
+  ] });
+  assert.deepEqual(localized.steps.map(step => step.caption), ["保存", "Review the saved note"]);
 
   const empty = buildCapturedStory({ url: "https://example.com", rawEvents: [] });
   assert.equal(inspectConfig(empty, { kind: "story" }).ok, true);
@@ -525,7 +531,7 @@ test("capture replays editor-managed input and a button with a regenerated ID", 
 
   assert.deepEqual(story.steps.map(({ action }) => action), ["type", "click"]);
   assert.equal(story.steps[0].value, "Release memo");
-  assert.equal(story.steps[0].caption, "Enter text");
+  assert.equal(story.steps[0].caption, undefined);
   assert.equal(story.steps[0].selector, "#editor-pane div.editor-value");
   assert.equal(story.steps[1].role, "button");
   assert.equal(story.steps[1].name, "Save memo");
