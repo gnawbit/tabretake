@@ -1,0 +1,175 @@
+{
+  "url": "http://127.0.0.1:4173/beepbox/website/3_0/beepbox_offline.html#8n31s0k0l00e03t2mm0a7g0fj07i0r1o3210T1v1L4ub3q1d2f7y2z9C0c0A1F0B5V4Q00acPd559E0119T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p16000000",
+  "displayUrl": "BeepBox",
+  "viewport": {
+    "width": 1100,
+    "height": 760
+  },
+  "initialWait": 700,
+  "tail": 1200,
+  "brand": {
+    "preset": "glass",
+    "background": "#ebebeb",
+    "accent": "#454545"
+  },
+  "steps": [
+    {
+      "action": "select",
+      "within": "div:has(> span:text-is(\"Scale:\"))",
+      "selector": "select",
+      "value": "6",
+      "pause": 350,
+      "caption": "normal :)"
+    },
+    {
+      "action": "select",
+      "within": "div:has(> span:text-is(\"Key:\"))",
+      "selector": "select",
+      "value": "2",
+      "pause": 350,
+      "caption": "A"
+    },
+    {
+      "action": "select",
+      "within": "div:has(> span:text-is(\"Rhythm:\"))",
+      "selector": "select",
+      "value": "2",
+      "pause": 350,
+      "caption": "÷6"
+    },
+    {
+      "action": "select",
+      "within": "div:has(> span:text-is(\"Type:\"))",
+      "selector": "select",
+      "value": "65",
+      "pause": 350,
+      "caption": "triangle wave"
+    },
+    {
+      "action": "type",
+      "within": "div:has(> span:text-is(\"Tempo:\"))",
+      "selector": "input[type=\"number\"]",
+      "value": "144",
+      "pause": 350
+    },
+    {
+      "action": "press",
+      "key": "Enter",
+      "pause": 400
+    },
+    {
+      "action": "click",
+      "selector": "div.beepboxEditor > div.pattern-area:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > svg",
+      "position": {
+        "x": 35,
+        "y": 158
+      },
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "selector": "div.beepboxEditor > div.pattern-area:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > svg",
+      "position": {
+        "x": 111,
+        "y": 230
+      },
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "selector": "div.beepboxEditor > div.pattern-area:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > svg",
+      "position": {
+        "x": 186,
+        "y": 190
+      },
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "selector": "div.beepboxEditor > div.pattern-area:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > svg",
+      "position": {
+        "x": 242,
+        "y": 130
+      },
+      "pause": 600
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "undo",
+      "pause": 600,
+      "caption": "Undo (Z)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "redo",
+      "pause": 600,
+      "caption": "Redo (Y)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "copy",
+      "pause": 350,
+      "caption": "Copy Pattern (C)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "insertBars",
+      "pause": 350,
+      "caption": "Insert Bar After Selection (⏎)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "pasteNotes",
+      "pause": 600,
+      "caption": "Paste Pattern Notes (V)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "transposeUp",
+      "pause": 600,
+      "caption": "Move Notes Up (+)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "transposeUp",
+      "pause": 350,
+      "caption": "Move Notes Up (+)"
+    },
+    {
+      "action": "select",
+      "selector": "div.beepboxEditor > div.settings-area.noSelection:nth-of-type(3) > div.menu-area:nth-of-type(3) > div.selectContainer.menu:nth-of-type(2) > select",
+      "value": "transposeDown",
+      "pause": 350,
+      "caption": "Move Notes Down (-)"
+    },
+    {
+      "action": "select",
+      "within": "div:has(> span:text-is(\"Rhythm:\"))",
+      "selector": "select",
+      "value": "1",
+      "pause": 350,
+      "caption": "÷4 (standard)"
+    },
+    {
+      "action": "select",
+      "within": "div:has(> span:text-is(\"Type:\"))",
+      "selector": "select",
+      "value": "66",
+      "pause": 600,
+      "caption": "square lead"
+    },
+    {
+      "action": "focus",
+      "within": "div:has(> span:text-is(\"Tempo:\"))",
+      "selector": "input[type=\"number\"]",
+      "pause": 1200
+    }
+  ]
+}

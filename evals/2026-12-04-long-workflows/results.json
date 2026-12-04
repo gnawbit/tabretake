@@ -1,0 +1,1117 @@
+{
+  "platform": "Windows x64",
+  "node": "v24.18.0",
+  "baseline": "2cb6872d0647a81eb61ec91f894db4c8d1f8bd20",
+  "fixed": "b4995b4c01c64fc56e5c131cc0eca2844250e9f7",
+  "projects": [
+    {
+      "project": "thomaspark/flexboxfroggy",
+      "upstream": "9a6feab850a56cbe9ad90f3afcc95e88335bbec8",
+      "initialFailure": {
+        "step": 24,
+        "code": "STEP_TIMEOUT",
+        "locator": {
+          "selector": "div.bg.animated"
+        }
+      },
+      "takes": {
+        "captured": {
+          "story": "froggy-captured.json",
+          "steps": 22,
+          "validated": [
+            "preview",
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "solve 1",
+              "state": {
+                "level": 1,
+                "answer": "justify-content: flex-end;",
+                "correct": true,
+                "solved": 1
+              }
+            },
+            {
+              "label": "solve 2",
+              "state": {
+                "level": 2,
+                "answer": "justify-content: center;",
+                "correct": true,
+                "solved": 2
+              }
+            },
+            {
+              "label": "unsolved attempt",
+              "state": {
+                "level": 3,
+                "answer": "justify-content: flex-start;",
+                "correct": false
+              }
+            },
+            {
+              "label": "solve 3",
+              "state": {
+                "level": 3,
+                "answer": "justify-content: space-around;",
+                "correct": true,
+                "solved": 3
+              }
+            },
+            {
+              "label": "solve 4",
+              "state": {
+                "level": 4,
+                "answer": "justify-content: space-between;",
+                "correct": true,
+                "solved": 4
+              }
+            },
+            {
+              "label": "solve 5",
+              "state": {
+                "level": 5,
+                "answer": "align-items: flex-end;",
+                "correct": true,
+                "solved": 5
+              }
+            },
+            {
+              "label": "reopened answer",
+              "state": {
+                "level": 2,
+                "answer": "justify-content: center;",
+                "solved": 5
+              }
+            },
+            {
+              "label": "solve 6",
+              "state": {
+                "level": 6,
+                "answer": "justify-content: center; align-items: center;",
+                "correct": true,
+                "solved": 6
+              }
+            },
+            {
+              "label": "configured game",
+              "state": {
+                "level": 6,
+                "solved": 6,
+                "mode": "true",
+                "difficulty": "medium"
+              }
+            }
+          ],
+          "finalState": {
+            "level": 6,
+            "solved": 6,
+            "answer": "justify-content: center; align-items: center;",
+            "mode": "true",
+            "difficulty": "medium",
+            "correct": true
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 52.5,
+              "sha256": "670aa9fcb87ac80fbc7952ff06df0110506bcc50acc885c0974c548ce498ed70"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 52.54,
+              "sha256": "97069e729d8fa3d445eca92da7f6feeb8449ce26d3d9c774523624d45f381bd3"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 52.5,
+              "sha256": "ff15eee09a0b3c81f2420450d56e04881dd49ffc4354ba1ed9d141f0fcaba4aa"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 52.51,
+              "sha256": "09ef6dddac6a6dd2ed495d28b47a9166d74de81e58d9940ae15357fc2b7a5c99"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 54.76,
+              "sha256": "2b1f41355a825a8ca63186a8d37a20cf712d434c62e2a011aa1a4381d03dc576"
+            },
+            "poster.png": {
+              "sha256": "507e767171ef0e3977cb922cfac5d5b6a7c4da82ab89593a6bf9d4a323d07919"
+            },
+            "poster-9x16.png": {
+              "sha256": "4a4a98dca62b127f718e3944512bd9cd05c5912fc02e4133d48fa9dfe3580be5"
+            }
+          }
+        },
+        "retake": {
+          "story": "froggy-retake.json",
+          "steps": 22,
+          "validated": [
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "solve 1",
+              "state": {
+                "level": 1,
+                "answer": "justify-content: flex-end;",
+                "correct": true,
+                "solved": 1
+              }
+            },
+            {
+              "label": "solve 2",
+              "state": {
+                "level": 2,
+                "answer": "justify-content: center;",
+                "correct": true,
+                "solved": 2
+              }
+            },
+            {
+              "label": "unsolved attempt",
+              "state": {
+                "level": 3,
+                "answer": "justify-content: flex-start;",
+                "correct": false
+              }
+            },
+            {
+              "label": "solve 3",
+              "state": {
+                "level": 3,
+                "answer": "justify-content: space-around;",
+                "correct": true,
+                "solved": 3
+              }
+            },
+            {
+              "label": "solve 4",
+              "state": {
+                "level": 4,
+                "answer": "justify-content: space-between;",
+                "correct": true,
+                "solved": 4
+              }
+            },
+            {
+              "label": "solve 5",
+              "state": {
+                "level": 5,
+                "answer": "align-items: flex-end;",
+                "correct": true,
+                "solved": 5
+              }
+            },
+            {
+              "label": "reopened answer",
+              "state": {
+                "level": 2,
+                "answer": "justify-content: center;",
+                "solved": 5
+              }
+            },
+            {
+              "label": "solve 6",
+              "state": {
+                "level": 6,
+                "answer": "align-items: center; justify-content: center;",
+                "correct": true,
+                "solved": 6
+              }
+            },
+            {
+              "label": "configured game",
+              "state": {
+                "level": 6,
+                "solved": 6,
+                "mode": "true",
+                "difficulty": "easy"
+              }
+            }
+          ],
+          "finalState": {
+            "level": 6,
+            "solved": 6,
+            "answer": "align-items: center; justify-content: center;",
+            "mode": "true",
+            "difficulty": "easy",
+            "correct": true
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 53.234,
+              "sha256": "6542512a576c4ce1b0be7e02f2daa38c868218ef4513d4d2827697a71688739b"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 53.27,
+              "sha256": "e733019d7e6fde0c51c1ddc6b2030fac4c202fd60af070ddb63c03b06177eaa6"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 53.234,
+              "sha256": "02d3ab09ab97f05186a3cc682f06e8c43c2c6bd198d73813c89304718be95bc5"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 53.26,
+              "sha256": "75df0685b206373c5fa036a9574ce722fdafb4f62cc0958526b3e268245e6e55"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 55.48,
+              "sha256": "0fc64129971d923597bc8b066764e49c5517d3d9112a315e6fe5157abeb118a0"
+            },
+            "poster.png": {
+              "sha256": "ad0df1127ca2138736e80ab9602e18c0ca0995c3c7e8a03d780f8320793f6f94"
+            },
+            "poster-9x16.png": {
+              "sha256": "04207659515107fb61c2e2a2f0e788aac989f8d7802351756d28ecec188d9955"
+            }
+          }
+        },
+        "story": {
+          "story": "froggy-story.json",
+          "steps": 22,
+          "validated": [
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "solve 1",
+              "state": {
+                "level": 1,
+                "answer": "justify-content: flex-end;",
+                "correct": true,
+                "solved": 1
+              }
+            },
+            {
+              "label": "solve 2",
+              "state": {
+                "level": 2,
+                "answer": "justify-content: center;",
+                "correct": true,
+                "solved": 2
+              }
+            },
+            {
+              "label": "unsolved attempt",
+              "state": {
+                "level": 3,
+                "answer": "justify-content: flex-start;",
+                "correct": false
+              }
+            },
+            {
+              "label": "solve 3",
+              "state": {
+                "level": 3,
+                "answer": "justify-content: space-around;",
+                "correct": true,
+                "solved": 3
+              }
+            },
+            {
+              "label": "solve 4",
+              "state": {
+                "level": 4,
+                "answer": "justify-content: space-between;",
+                "correct": true,
+                "solved": 4
+              }
+            },
+            {
+              "label": "solve 5",
+              "state": {
+                "level": 5,
+                "answer": "align-items: flex-end;",
+                "correct": true,
+                "solved": 5
+              }
+            },
+            {
+              "label": "reopened answer",
+              "state": {
+                "level": 2,
+                "answer": "justify-content: center;",
+                "solved": 5
+              }
+            },
+            {
+              "label": "solve 6",
+              "state": {
+                "level": 6,
+                "answer": "justify-content: center; align-items: center;",
+                "correct": true,
+                "solved": 6
+              }
+            },
+            {
+              "label": "configured game",
+              "state": {
+                "level": 6,
+                "solved": 6,
+                "mode": "true",
+                "difficulty": "medium"
+              }
+            }
+          ],
+          "finalState": {
+            "level": 6,
+            "solved": 6,
+            "answer": "justify-content: center; align-items: center;",
+            "mode": "true",
+            "difficulty": "medium",
+            "correct": true
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 53.167,
+              "sha256": "f9540bce2b19d97aa874ef8d16231d93929898a20f9dcdfa2ffbd14b7095b527"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 53.19,
+              "sha256": "ff403ed6bead57410442e4db2d81821c83ef45ea59e45a22a5e0a5db719f00c3"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 53.167,
+              "sha256": "679cbab6b7e1a9b6508475188c122ffcf672b221fd254b83fb233e6715da1374"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 53.16,
+              "sha256": "17785be3897253c0782237ce55f4a0e9c7b37131b5273bdc5370a6a679d39781"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 55.4,
+              "sha256": "545728e32e54944340a8203c9035eb41c2c818707e7d4719010bcc45ea2f32fc"
+            },
+            "poster.png": {
+              "sha256": "cc1063f5e0043e53a2d35e4a38f031602cf9410f2efa3b85a0be1a9ab75e0d8f"
+            },
+            "poster-9x16.png": {
+              "sha256": "e22828724579989b64fdd5fa351caf6d834027bbec4f3207da2ab55a0b81f9d9"
+            }
+          }
+        }
+      }
+    },
+    {
+      "project": "Yqnn/svg-path-editor",
+      "upstream": "bd59938facd2eea2f69e6326101c6c4eebe1c59a",
+      "initialFailure": {
+        "step": 3,
+        "code": "STEP_TIMEOUT",
+        "locator": {
+          "selector": "#scale-x"
+        }
+      },
+      "takes": {
+        "captured": {
+          "story": "svg-captured.json",
+          "steps": 29,
+          "validated": [
+            "preview",
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "outline",
+              "state": {
+                "path": "M 1 1 L 5 1 L 5 4 L 2 6 Z"
+              }
+            },
+            {
+              "label": "scaled",
+              "state": {
+                "path": "M 1.5 2 L 7.5 2 L 7.5 8 L 3 12 Z"
+              }
+            },
+            {
+              "label": "translated",
+              "state": {
+                "path": "M 3.5 1 L 9.5 1 L 9.5 7 L 5 11 Z"
+              }
+            },
+            {
+              "label": "rotated",
+              "state": {
+                "path": "M 3.0607 2.0607 L 7.3033 6.3033 L 3.0607 10.5459 L -2.9497 10.1924 Z"
+              }
+            },
+            {
+              "label": "rounded",
+              "state": {
+                "path": "M 3.1 2.1 L 7.3 6.3 L 3.1 10.5 L -2.9 10.2 Z"
+              }
+            },
+            {
+              "label": "relative",
+              "state": {
+                "path": "m 3.1 2.1 l 4.2 4.2 l -4.2 4.2 l -6 -0.3 z"
+              }
+            },
+            {
+              "label": "reversed",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            },
+            {
+              "label": "undo reverse",
+              "state": {
+                "path": "m 3.1 2.1 l 4.2 4.2 l -4.2 4.2 l -6 -0.3 z"
+              }
+            },
+            {
+              "label": "redo reverse",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            },
+            {
+              "label": "absolute",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            },
+            {
+              "label": "fill mode",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z",
+                "fill": false
+              }
+            }
+          ],
+          "finalState": {
+            "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z",
+            "fill": false,
+            "preview": false,
+            "scale": "1"
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 25.267,
+              "sha256": "135a1ca6ba23ee85c227e20aaf6c5c328f58e4a9b6f2f25b3d90f475b291c168"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 25.27,
+              "sha256": "f23e7ef166e21e37b563a05520b5e886830dcd65aba76b0b7d37f0a946c2f424"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 25.267,
+              "sha256": "b54ec8fce920d6cce28660b50dce67b0d6ec9c103064d44e89b26f4c304c401f"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 25.26,
+              "sha256": "7960111584957eafadba8005ba66c5633af988c5ec9503a8967679dae37f4478"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 26.6,
+              "sha256": "7587864baf6d6eec87130c564e1a1016a3f3bd5de8f69cc49e40baaefa14662b"
+            },
+            "poster.png": {
+              "sha256": "506d6648075032476c3a12a0be0e12831c16fd12fa7e2e91ef05bd5ea09e2d86"
+            },
+            "poster-9x16.png": {
+              "sha256": "7451a41fdd01398fe5e2d9facd06dccd1141c03f535d4139a38c7727468f9873"
+            }
+          }
+        },
+        "retake": {
+          "story": "svg-retake.json",
+          "steps": 29,
+          "validated": [
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "outline",
+              "state": {
+                "path": "M 1 1 L 5 1 L 5 4 L 2 6 Z"
+              }
+            },
+            {
+              "label": "scaled",
+              "state": {
+                "path": "M 2 2 L 10 2 L 10 8 L 4 12 Z"
+              }
+            },
+            {
+              "label": "translated",
+              "state": {
+                "path": "M 4 1 L 12 1 L 12 7 L 6 11 Z"
+              }
+            },
+            {
+              "label": "rotated",
+              "state": {
+                "path": "M 3.7321 2 L 10.6603 6 L 7.6603 11.1962 L 0.4641 11.6603 Z"
+              }
+            },
+            {
+              "label": "rounded",
+              "state": {
+                "path": "M 3.7 2 L 10.7 6 L 7.7 11.2 L 0.5 11.7 Z"
+              }
+            },
+            {
+              "label": "relative",
+              "state": {
+                "path": "m 3.7 2 l 7 4 l -3 5.2 l -7.2 0.5 z"
+              }
+            },
+            {
+              "label": "reversed",
+              "state": {
+                "path": "M 0.5 11.7 L 7.7 11.2 L 10.7 6 L 3.7 2 Z"
+              }
+            },
+            {
+              "label": "undo reverse",
+              "state": {
+                "path": "m 3.7 2 l 7 4 l -3 5.2 l -7.2 0.5 z"
+              }
+            },
+            {
+              "label": "redo reverse",
+              "state": {
+                "path": "M 0.5 11.7 L 7.7 11.2 L 10.7 6 L 3.7 2 Z"
+              }
+            },
+            {
+              "label": "absolute",
+              "state": {
+                "path": "M 0.5 11.7 L 7.7 11.2 L 10.7 6 L 3.7 2 Z"
+              }
+            },
+            {
+              "label": "fill mode",
+              "state": {
+                "path": "M 0.5 11.7 L 7.7 11.2 L 10.7 6 L 3.7 2 Z",
+                "fill": false
+              }
+            }
+          ],
+          "finalState": {
+            "path": "M 0.5 11.7 L 7.7 11.2 L 10.7 6 L 3.7 2 Z",
+            "fill": false,
+            "preview": false,
+            "scale": "1"
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 25.434,
+              "sha256": "60103e8369e99cda37cc2398a9f3f0906485f5ca492b9a82f6ce64db04520ee0"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 25.47,
+              "sha256": "4654bcf48bb68c9fb0f78c45fd59af30bd74c6154ee41893d61c4ac44968dd7c"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 25.434,
+              "sha256": "41e397bb8306db063a5ea7611cca66223b40407a1661906e069e8388529c37a1"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 25.41,
+              "sha256": "c22d55970466f722137f161db1fa1510b26f5308d5e098a235e84a6c228e9eb7"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 26.76,
+              "sha256": "6c7d204f125e14ba994ee01a17ca5dc9bf66dd8ed0410327be2aa2d888efe53d"
+            },
+            "poster.png": {
+              "sha256": "9e44df38b6e85f3e983dd659186d6ccd4b867a9ca7bca30e1091abcc88014351"
+            },
+            "poster-9x16.png": {
+              "sha256": "383df88c466161e490c185e8b4ab40550198da3e0399c38bde7311a330ab41ef"
+            }
+          }
+        },
+        "story": {
+          "story": "svg-story.json",
+          "steps": 31,
+          "validated": [
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "outline",
+              "state": {
+                "path": "M 1 1 L 5 1 L 5 4 L 2 6 Z"
+              }
+            },
+            {
+              "label": "scaled",
+              "state": {
+                "path": "M 1.5 2 L 7.5 2 L 7.5 8 L 3 12 Z"
+              }
+            },
+            {
+              "label": "translated",
+              "state": {
+                "path": "M 3.5 1 L 9.5 1 L 9.5 7 L 5 11 Z"
+              }
+            },
+            {
+              "label": "rotated",
+              "state": {
+                "path": "M 3.0607 2.0607 L 7.3033 6.3033 L 3.0607 10.5459 L -2.9497 10.1924 Z"
+              }
+            },
+            {
+              "label": "rounded",
+              "state": {
+                "path": "M 3.1 2.1 L 7.3 6.3 L 3.1 10.5 L -2.9 10.2 Z"
+              }
+            },
+            {
+              "label": "relative",
+              "state": {
+                "path": "m 3.1 2.1 l 4.2 4.2 l -4.2 4.2 l -6 -0.3 z"
+              }
+            },
+            {
+              "label": "reversed",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            },
+            {
+              "label": "undo reverse",
+              "state": {
+                "path": "m 3.1 2.1 l 4.2 4.2 l -4.2 4.2 l -6 -0.3 z"
+              }
+            },
+            {
+              "label": "redo reverse",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            },
+            {
+              "label": "absolute",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            },
+            {
+              "label": "fill mode",
+              "state": {
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z",
+                "fill": false
+              }
+            },
+            {
+              "label": "filled outline",
+              "state": {
+                "fill": true,
+                "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z"
+              }
+            }
+          ],
+          "finalState": {
+            "path": "M -2.9 10.2 L 3.1 10.5 L 7.3 6.3 L 3.1 2.1 Z",
+            "fill": true,
+            "preview": false,
+            "scale": "1"
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 28.2,
+              "sha256": "d5c6b940e035d6e1fdd2f4b485f481089af4798e455c70c523021f94c93b491c"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 28.19,
+              "sha256": "31e97bcd444561c205ee80665595bfff7e30fbe47d203cf3bc414cf1da6e5e95"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 28.2,
+              "sha256": "8da1006dc409c532be3e1e863877e418b1a998886f4d043bd6aec75214f55d07"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 28.16,
+              "sha256": "4bbf4d36dada152d614c275334de4659c72551e79b20b3bb9fa3901c99660fb4"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 29.52,
+              "sha256": "b8433ffbda40020cff8c10cee08ef6245db201fd7434a88bdeb13d43a37aad3f"
+            },
+            "poster.png": {
+              "sha256": "f083c53c9e76ea42731a2aa8067aa6345a0db2bd94888523df5875c9c3fd6348"
+            },
+            "poster-9x16.png": {
+              "sha256": "b3273adcce9ba3dba30100c1fcce88ecf2ec6ec98013d263c69913be354d8a9e"
+            }
+          }
+        }
+      }
+    },
+    {
+      "project": "johnnesky/beepbox",
+      "upstream": "355e510099d230d066d95074c16d748d59fe054c",
+      "initialFailure": {
+        "step": 11,
+        "code": "TARGET_AMBIGUOUS",
+        "locator": {
+          "within": null,
+          "selector": "svg"
+        }
+      },
+      "takes": {
+        "captured": {
+          "story": "music-captured.json",
+          "steps": 21,
+          "validated": [
+            "preview",
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "arrangement settings",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p16000000",
+                "tempo": "126"
+              }
+            },
+            {
+              "label": "four notes",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "undo note",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1hzFDWbWyu1e_000000"
+              }
+            },
+            {
+              "label": "restore note",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "new bar",
+              "state": {
+                "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "raise melody",
+              "state": {
+                "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000"
+              }
+            },
+            {
+              "label": "final arrangement",
+              "state": {
+                "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r1o3210T0v1L4u12q1d1f7y1z1C0w2c0h2T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000",
+                "scale": "6",
+                "key": "4",
+                "tempo": "126"
+              }
+            }
+          ],
+          "finalState": {
+            "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r1o3210T0v1L4u12q1d1f7y1z1C0w2c0h2T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000",
+            "tempo": "126",
+            "scale": "6",
+            "key": "4"
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 20.534,
+              "sha256": "7d34d06484b7a053a552be5c4d03424c4869d1510bcb7f3b36da871d1e470291"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 20.54,
+              "sha256": "e62e339b1a7a3fe34bd56c85da0476d93fdf73d53b97947c13cec3d7af824292"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 20.534,
+              "sha256": "81cbc199b2b57b158755ae5c865f57d11de7a0866e3d7a23e5bc814ede9670e3"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 20.51,
+              "sha256": "027c49757866c44623bd5bc149a316f7bfe46970a362a43f8e144f78b46e795f"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 21.84,
+              "sha256": "9aa67d7a73b2b80ba3cefefea80141093cd2ab66823f7358d13568183b33342b"
+            },
+            "poster.png": {
+              "sha256": "bb9ac72a09caa6f3c593d0815392c45dae7ee28513644dbe56c9c39ef88eca59"
+            },
+            "poster-9x16.png": {
+              "sha256": "7bd31df531948456bda7093dfc669670ae1a5f6331c2c9043079a2d8d962bfd4"
+            }
+          }
+        },
+        "retake": {
+          "story": "music-retake.json",
+          "steps": 21,
+          "validated": [
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "arrangement settings",
+              "state": {
+                "song": "#8n31s6k9l00e03t2gm0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p16000000",
+                "tempo": "144"
+              }
+            },
+            {
+              "label": "four notes",
+              "state": {
+                "song": "#8n31s6k9l00e03t2gm0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "undo note",
+              "state": {
+                "song": "#8n31s6k9l00e03t2gm0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1hzFDWbWyu1e_000000"
+              }
+            },
+            {
+              "label": "restore note",
+              "state": {
+                "song": "#8n31s6k9l00e03t2gm0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "new bar",
+              "state": {
+                "song": "#8n31s6k9l00e04t2gm0a7g0gj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "raise melody",
+              "state": {
+                "song": "#8n31s6k9l00e04t2gm0a7g0gj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000"
+              }
+            },
+            {
+              "label": "final arrangement",
+              "state": {
+                "song": "#8n31s6k9l00e04t2gm0a7g0gj07i0r1o3210T0v1L4u12q1d1f7y1z1C0w2c0h2T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000",
+                "scale": "6",
+                "key": "2",
+                "tempo": "144"
+              }
+            }
+          ],
+          "finalState": {
+            "song": "#8n31s6k9l00e04t2gm0a7g0gj07i0r1o3210T0v1L4u12q1d1f7y1z1C0w2c0h2T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000",
+            "tempo": "144",
+            "scale": "6",
+            "key": "2"
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 20.934,
+              "sha256": "e9c2089431b3950823948ef932d26575c588c6d01ad21b6a4d2d3d04504d85bb"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 20.94,
+              "sha256": "1cb4d92f33edd8ec401b858d52167b21946a4eff26c3cbcf0c50b07ea7b80c6b"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 20.934,
+              "sha256": "49e7601003326e708e390439a7c676dcbdaef137b5c71cf4d0cd5823376431d9"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 20.91,
+              "sha256": "e17ddfac5233c63d77bee7eea3420db1f218e75d9ff58f2cbe4e51c53b57ebd1"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 22.28,
+              "sha256": "7e41b62c60d782ad388380947ff94bd23a0cbdb37af821ef1fe9ff1cc9e75bcf"
+            },
+            "poster.png": {
+              "sha256": "b19be4cfd86fdcc56a465cdb2e201947c9dc83ad4a48437f2784bfe1d9795918"
+            },
+            "poster-9x16.png": {
+              "sha256": "d7a47c6fe0bd5ac729b7eef368dd7249c302d8c3cae46ae593d35acb049bc668"
+            }
+          }
+        },
+        "story": {
+          "story": "music-story.json",
+          "steps": 21,
+          "validated": [
+            "run"
+          ],
+          "checkpoints": [
+            {
+              "label": "arrangement settings",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p16000000",
+                "tempo": "126"
+              }
+            },
+            {
+              "label": "four notes",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "undo note",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1hzFDWbWyu1e_000000"
+              }
+            },
+            {
+              "label": "restore note",
+              "state": {
+                "song": "#8n31s6k7l00e03t1-m0a7g0fj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h400000000h4g000000014h000000004h400000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "new bar",
+              "state": {
+                "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1jzFDWbWyu19UcWs00000"
+              }
+            },
+            {
+              "label": "raise melody",
+              "state": {
+                "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r2o3210T0v1L4u11q0d0f8y0z1C2w1c0h0T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000"
+              }
+            },
+            {
+              "label": "final arrangement",
+              "state": {
+                "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r1o3210T0v1L4u12q1d1f7y1z1C0w2c0h2T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000",
+                "scale": "6",
+                "key": "4",
+                "tempo": "126"
+              }
+            }
+          ],
+          "finalState": {
+            "song": "#8n31s6k7l00e04t1-m0a7g0gj07i0r1o3210T0v1L4u12q1d1f7y1z1C0w2c0h2T5v1L4u80q1d1f7y1z1C0c0h0HS6060006000000T5v1L4u53q1d1f4y1z4C1c0h0H_RIBJAAAzrrrqhT2v1L4u15q0d1f8y0z1C2w0b4h4g000000010h400000000g4h00000000414g00000000p1kzFDOcLAOu19U8Ws00000",
+            "tempo": "126",
+            "scale": "6",
+            "key": "4"
+          },
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 21.234,
+              "sha256": "69e6eae30b2a6b633423d1d0c9e2019f2b54f7a5e5fd1e6e40d623a22973268d"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 21.27,
+              "sha256": "0eb207019f86997516fefa2d74c8d490a9353c4c0a88c7cc61f782c57ad32126"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 21.234,
+              "sha256": "729a6602bf291f4fc423915949e7daeeade83f0d99240142509e0025f4cc2d83"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 21.26,
+              "sha256": "ccfde806d503c99bbc398677bc0f1de56cc34ede058a114e4651f1185296314f"
+            },
+            "recording.webm": {
+              "width": 1100,
+              "height": 760,
+              "seconds": 22.56,
+              "sha256": "4051c301b824bf937098b5bbf33de1a86624fa78b4d088826783ec57452669ed"
+            },
+            "poster.png": {
+              "sha256": "d792ebc3552f1a03f7f412d783cc3229be1bca483df2c2885bf385664347b276"
+            },
+            "poster-9x16.png": {
+              "sha256": "da0cf93f4bb66b1aa27a1e4a396ad69734f0c6ec9df9b6e9e170b8520b1ca719"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "url": "http://127.0.0.1:4173/froggy/index.html",
+  "displayUrl": "Flexbox Froggy",
+  "viewport": {
+    "width": 1100,
+    "height": 760
+  },
+  "initialWait": 700,
+  "tail": 1200,
+  "brand": {
+    "preset": "glass",
+    "background": "#ebebeb",
+    "accent": "#454545"
+  },
+  "steps": [
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "justify-content: flex-end;",
+      "pause": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "pause": 2000,
+      "caption": "Next"
+    },
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "justify-content: center;",
+      "pause": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "pause": 2000,
+      "caption": "Next"
+    },
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "justify-content: flex-start;",
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "pause": 350,
+      "caption": "Next"
+    },
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "justify-content: space-around;",
+      "pause": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "pause": 2000,
+      "caption": "Next"
+    },
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "justify-content: space-between;",
+      "pause": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "pause": 2000,
+      "caption": "Next"
+    },
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "align-items: flex-end;",
+      "pause": 2000
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Next",
+      "pause": 2400,
+      "caption": "Next"
+    },
+    {
+      "action": "click",
+      "selector": "#level-indicator",
+      "pause": 350,
+      "caption": "Level 6 of 24 ▾"
+    },
+    {
+      "action": "click",
+      "selector": "#levels > span.level-marker.solved:nth-of-type(2)",
+      "pause": 400,
+      "caption": "2"
+    },
+    {
+      "action": "click",
+      "selector": "#labelSettings",
+      "pause": 350,
+      "caption": "Settings"
+    },
+    {
+      "action": "click",
+      "selector": "#colorblindOn",
+      "pause": 350,
+      "caption": "On"
+    },
+    {
+      "action": "click",
+      "selector": "#difficultyEasy",
+      "pause": 900,
+      "caption": "Beginner"
+    },
+    {
+      "action": "click",
+      "selector": "#labelSettings",
+      "pause": 350,
+      "caption": "Settings"
+    },
+    {
+      "action": "click",
+      "selector": "#level-indicator",
+      "pause": 350,
+      "caption": "Level 2 of 24 ▾"
+    },
+    {
+      "action": "click",
+      "selector": "#levels > span.level-marker:nth-of-type(6)",
+      "pause": 350,
+      "caption": "6"
+    },
+    {
+      "action": "type",
+      "selector": "#code",
+      "value": "align-items: center; justify-content: center;",
+      "pause": 1000
+    },
+    {
+      "action": "focus",
+      "selector": "div.bg.animated",
+      "pause": 1200
+    }
+  ]
+}

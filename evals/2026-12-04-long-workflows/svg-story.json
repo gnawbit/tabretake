@@ -1,0 +1,221 @@
+{
+  "url": "http://127.0.0.1:4173/svg-path-editor/index.html",
+  "displayUrl": "SVG Path Editor",
+  "viewport": {
+    "width": 1100,
+    "height": 760
+  },
+  "initialWait": 700,
+  "tail": 1200,
+  "brand": {
+    "preset": "glass",
+    "background": "#ebebeb",
+    "accent": "#454545"
+  },
+  "steps": [
+    {
+      "action": "type",
+      "selector": "textarea[placeholder=\"Paste any SVG path here\"]",
+      "value": "M 1 1 L 5 1 L 5 4 L 2 6 Z",
+      "pause": 350,
+      "caption": "Path"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "type",
+      "selector": "#scale-x",
+      "value": "1.5",
+      "pause": 350,
+      "caption": "Scale X"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "type",
+      "selector": "#scale-y",
+      "value": "2",
+      "pause": 350,
+      "caption": "Scale Y"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "within": "div:has(> div > label:text-is(\"Scale X\"))",
+      "role": "button",
+      "name": "Scale",
+      "pause": 350,
+      "caption": "Scale"
+    },
+    {
+      "action": "type",
+      "selector": "#translate-x",
+      "value": "2",
+      "pause": 350,
+      "caption": "Translate X"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "type",
+      "selector": "#translate-y",
+      "value": "-1",
+      "pause": 350,
+      "caption": "Translate Y"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "within": "div:has(> div > label:text-is(\"Translate X\"))",
+      "role": "button",
+      "name": "Translate",
+      "pause": 350,
+      "caption": "Translate"
+    },
+    {
+      "action": "type",
+      "selector": "#origin-x",
+      "value": "2",
+      "pause": 350,
+      "caption": "Origin X"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "type",
+      "selector": "#origin-y",
+      "value": "1",
+      "pause": 350,
+      "caption": "Origin Y"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "type",
+      "selector": "#rotate-angle",
+      "value": "45",
+      "pause": 350,
+      "caption": "Angle"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Rotate",
+      "pause": 350,
+      "caption": "Rotate"
+    },
+    {
+      "action": "type",
+      "selector": "#round-decimals",
+      "value": "1",
+      "pause": 350,
+      "caption": "Number of decimals"
+    },
+    {
+      "action": "press",
+      "key": "Tab",
+      "pause": 350
+    },
+    {
+      "action": "click",
+      "within": "div:has(> div > label:text-is(\"Number of decimals\"))",
+      "role": "button",
+      "name": "Round",
+      "pause": 350,
+      "caption": "Round"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Convert to relative",
+      "pause": 350,
+      "caption": "Convert to relative"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Reverse",
+      "pause": 400,
+      "caption": "Reverse"
+    },
+    {
+      "action": "click",
+      "selector": "button:has([aria-hidden=\"true\"]:text-is(\"undo\"))",
+      "pause": 400,
+      "caption": "undo"
+    },
+    {
+      "action": "click",
+      "selector": "button:has([aria-hidden=\"true\"]:text-is(\"redo\"))",
+      "pause": 350,
+      "caption": "redo"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Convert to absolute",
+      "pause": 350,
+      "caption": "Convert to absolute"
+    },
+    {
+      "action": "click",
+      "selector": "#mat-mdc-checkbox-1-input",
+      "pause": 400,
+      "caption": "Fill"
+    },
+    {
+      "action": "click",
+      "selector": "input#mat-mdc-checkbox-1-input",
+      "pause": 500,
+      "caption": "Fill the finished outline."
+    },
+    {
+      "action": "click",
+      "selector": "[mattooltip=\"Zoom to Fit\"]",
+      "pause": 700,
+      "caption": "Fit the complete outline in the viewport."
+    },
+    {
+      "action": "focus",
+      "selector": "svg[app-canvas]",
+      "pause": 1700,
+      "caption": "Scaled, translated, rotated and reversed.",
+      "zoom": false
+    }
+  ],
+  "vertical": {
+    "titleLines": [
+      "Transform one outline"
+    ],
+    "subtitle": "SVG Path Editor",
+    "watermark": false
+  }
+}
