@@ -5,6 +5,7 @@ import { launchBrowser, loginAndSave, newContext } from "./lib/browser.mjs";
 import { assertConfig } from "./lib/config.mjs";
 import { navigate } from "./lib/navigation.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
+import { version } from "./lib/metadata.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
 export { captureReplayCommand } from "./lib/replay-command.mjs";
@@ -962,6 +963,7 @@ export async function runCapturedStory(values, { reporter, storyPath, storageSta
   try {
     return await runPipeline({ ...values, login: false, "storage-state": storageState, config: storyPath, out }, { reporter });
   } catch (error) {
+    error.stage ||= error.recovery?.command === "render" ? "render" : "replay";
     if (!error.recovery) {
       const { command, args, hint } = captureReplayCommand(values, { storyPath, storageState });
       error.recovery = { command, args };
@@ -980,7 +982,31 @@ export async function capture(argv) {
   const reporter = createReporter("capture", values.json);
 
   const parsedUrl = parseHttpUrl(values.url);
+  const feedbackEnabled = values.run && !values.json && !process.env.CI && process.stdin.isTTY && process.stdout.isTTY;
+  try {
+    const outPath = await captureToFile(values, parsedUrl, reporter);
+    if (feedbackEnabled) reporter.log(captureFeedback("exported"));
+    return outPath;
+  } catch (error) {
+    if (feedbackEnabled && process.stderr.isTTY && error.code !== "CAPTURE_DISCARDED") {
+      const stage = ["replay", "render"].includes(error.stage) ? error.stage : "capture";
+      error.feedback = captureFeedback(stage);
+    }
+    throw error;
+  }
+}
 
+function captureFeedback(stage) {
+  const link = new URL("https://github.com/gnawbit/tabretake/issues/new");
+  link.searchParams.set("template", "first-demo.yml");
+  link.searchParams.set("environment", `TabRetake ${version}, ${process.platform}, Node ${process.versions.node} (capture --run: ${stage})`);
+  const question = stage === "exported"
+    ? "Could you use this video in your README or release notes as it is? What would you change first?"
+    : "What were you trying to demonstrate, and where did you get stuck?";
+  return `Optional feedback: ${question}\n${link.href}`;
+}
+
+async function captureToFile(values, parsedUrl, reporter) {
   const outPath = path.resolve(values.out);
   if (!values.force) {
     try {

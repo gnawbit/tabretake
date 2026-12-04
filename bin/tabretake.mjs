@@ -13,5 +13,6 @@ main(process.argv.slice(2)).catch((err) => {
   } else {
     console.error(err?.stack || err?.message || String(err));
   }
+  if (err.feedback) console.error(err.feedback);
   process.exitCode = 1;
 });

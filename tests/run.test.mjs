@@ -16,6 +16,36 @@ import { errorReport } from "../scripts/lib/report.mjs";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
+test("only interactive capture --run errors offer a privacy-limited feedback link", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-feedback-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(path.join(dir, "private-story.json"), "{}");
+  const tty = "data:text/javascript," + encodeURIComponent(
+    "for (const stream of [process.stdin,process.stdout,process.stderr]) Object.defineProperty(stream,'isTTY',{value:true})",
+  );
+  for (const [flags, interactive, ci, expected] of [
+    [["--run"], true, "", true], [[], true, "", false], [["--run"], false, "", false],
+    [["--run"], true, "true", false], [["--run", "--json"], true, "", false],
+  ]) {
+    const args = [...(interactive ? ["--import", tty] : []), cli, "capture", "--url",
+      "http://localhost/private-app?key=private-test", "--out", "private-story.json", ...flags];
+    await assert.rejects(exec(process.execPath, args, { cwd: dir, env: { ...process.env, CI: ci } }), error => {
+      const link = error.stderr.match(/https:\/\/github\.com\/gnawbit\/tabretake\/issues\/new\?[^\s]+/);
+      assert.equal(Boolean(link), expected);
+      if (expected) {
+        const params = new URL(link[0]).searchParams;
+        assert.deepEqual([...params.keys()], ["template", "environment"]);
+        assert.equal(params.get("template"), "first-demo.yml");
+        assert.match(params.get("environment"), /capture --run: capture/);
+        assert.doesNotMatch(link[0], /private|localhost/);
+        assert.ok(error.stderr.indexOf("already exists") < link.index);
+      }
+      if (flags.includes("--json")) assert.equal(JSON.parse(error.stdout).ok, false);
+      return true;
+    });
+  }
+});
+
 test("the suggested capture command reuses the saved session, output and render settings", () => {
   const { hint } = captureReplayCommand({
     "media-out": "release video", "no-gif": true, browser: "msedge", proxy: "private-proxy",
@@ -75,6 +105,7 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   };
   await writeFile(storyPath, JSON.stringify(story));
   await assert.rejects(reopen, (error) => {
+    assert.equal(error.stage, "replay");
     const info = errorReport("capture", error).error;
     assert.equal(info.code, "TARGET_NOT_FOUND");
     assert.equal(info.step.index, 0);
@@ -91,6 +122,7 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   await writeFile(storyPath, JSON.stringify(story));
   let retry;
   await assert.rejects(reopen, (error) => {
+    assert.equal(error.stage, "render");
     const info = errorReport("capture", error).error;
     retry = info.recovery;
     const recovered = retry.args[1];

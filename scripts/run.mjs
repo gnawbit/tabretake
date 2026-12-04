@@ -26,7 +26,12 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     const rendered = await executeRender(values, { reporter });
     return { ...rendered.summary, outputPath: rendered.outputPath };
   }
-  await checkRenderDependencies();
+  try {
+    await checkRenderDependencies();
+  } catch (error) {
+    error.stage = "render";
+    throw error;
+  }
   const out = path.resolve(values.out || raw.out || "demo");
   const takeDir = await beginTake(out);
   let recordPath;

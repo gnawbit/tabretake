@@ -15,6 +15,18 @@ Submit a [first-demo report](https://github.com/gnawbit/tabretake/issues/new?tem
 Public links are optional. Never request login state or private recordings.
 Keep installation success, usable output, repeat use and adoption separate.
 
+Interactive `capture --run` sessions offer the same form after export or after a failure.
+Opening the link shares the prefilled CLI version, OS, Node version and stage with GitHub.
+The user can edit the fields before submitting. The link contains no project URL, path,
+story content or diagnostics. The CLI prints it locally. The built-in demo, JSON output,
+CI and piped sessions omit the prompt. Users who cannot install can use the README link.
+
+For a manual review, count a distinct external developer reporting a trial on their
+own project once, including blocked attempts. The environment field in an unedited
+terminal link identifies this entry point. The discovery-source field describes how
+the person found the project. Review self-reported evidence of usability separately
+from the CLI's export stage. The number of people who saw the prompt is unknown.
+
 ## Measurement definitions
 
 Maintainer metrics keep repository traffic distinct from external usage:

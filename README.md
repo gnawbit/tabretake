@@ -35,6 +35,8 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
 
 In the browser, perform a short task and click **Save & Finish** in the capture toolbar. TabRetake saves your steps in `demo.json`, replays them, and writes the media to `demo/`.
 
+After an interactive `capture --run`, the terminal offers an optional GitHub feedback form. Open the MP4 first and tell us whether you could use it as exported. If the run fails, the link follows the error and any recovery instructions. You control what you submit.
+
 Keep `demo.json` with your project. After a UI change, start the app at the same address, reset any demo data, and rerun the story. If a control changed, update its step first.
 
 If you rename a task in a captured story, update its name in the typing step and in any later `within` selector that uses the old name. Otherwise replay stops when it tries to find the original task.
