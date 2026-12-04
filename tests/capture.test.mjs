@@ -145,6 +145,65 @@ test("buildCapturedStory coalesces click+type, click+select, and clamps pauses",
   assert.deepEqual(formEnter.steps.map((s) => s.action), ["type", "press"]);
 });
 
+test("native select commands keep their order without replaying a popup closing click", () => {
+  const { steps } = buildCapturedStory({ url: "https://example.org", rawEvents: [
+    { action: "select", selector: "#edit", value: "undo", at: 100 },
+    { action: "click", selector: "#edit", isSelect: true, at: 101 },
+    { action: "select", selector: "#edit", value: "redo", at: 400 },
+    { action: "click", selector: "#edit", isSelect: true, at: 900 },
+  ] });
+  assert.deepEqual(steps.map(step => step.value || step.action), ["undo", "redo", "click"]);
+});
+
+test("capture and replay a labeled setting, floating field, SVG note and animated focus", { timeout: 30000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-editor-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const observations = [];
+  const server = createServer((req, res) => {
+    if (req.url.startsWith("/note?")) {
+      observations.push(new URL(req.url, "http://localhost").search);
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<style>
+      .field { position:relative; width:180px }
+      .field input { height:32px; width:100%; box-sizing:border-box }
+      .field label { position:absolute; top:0; left:0; width:100%; height:18px }
+      @keyframes drift { to { transform:translateX(25px) } }
+      #result { width:60px; animation:drift .6s infinite alternate linear }
+      </style>
+      <label for="grid">Show grid</label><input type="checkbox" id="grid">
+      <div class="field"><label for="tempo">Tempo</label><input id="tempo"></div>
+      <section>
+        <div class="tools"><button onclick="window.order='reversed'">Reverse</button></div>
+        <div class="tools"><button onclick="window.order+='-restored'"><i aria-hidden="true">undo</i></button></div>
+      </section>
+      <svg width="160" height="90" id="notes" style="border:3px solid"></svg>
+      <div id="result">Melody</div>
+      <script>notes.onclick = e => fetch('/note?grid='+grid.checked+'&tempo='+tempo.value+'&order='+window.order+'&x='+e.offsetX+'&y='+e.offsetY);</script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { story } = await runCaptureSession({ url, headless: true, onReady: async ({ page }) => {
+    await page.locator('label[for="grid"]').click();
+    await page.locator("#tempo").fill("126");
+    await page.getByRole("button", { name: "Reverse" }).click();
+    await page.getByText("undo", { exact: true }).click();
+    await page.locator("#notes").click({ position: { x: 18, y: 32 } });
+    await page.locator("#__tabretake_capture_hud #focus").click();
+    await page.locator("#result").click({ force: true });
+    await page.locator("#__tabretake_capture_hud #save").click();
+  } });
+  assert.deepEqual(story.steps.map(step => step.action), ["click", "type", "click", "click", "click", "focus"]);
+  assert.deepEqual(story.steps[4].position, { x: 18, y: 32 });
+  story.steps.at(-1).timeout = 1000;
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify(story));
+  await executeRecord({ config, headless: true, out: dir }, { command: "preview" });
+  assert.deepEqual(observations, Array(2).fill("?grid=true&tempo=126&order=reversed-restored&x=18&y=32"));
+});
+
 test("runCaptureSession captures interactions, skips passwords, and supports focus mode", { timeout: 30000 }, async (t) => {
   const secret = "super-secret-pass-999";
   const server = createServer((_req, res) => {

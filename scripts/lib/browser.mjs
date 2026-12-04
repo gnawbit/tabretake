@@ -484,16 +484,28 @@ export function moveAndDblClick(page, locator, pause = 700, timeout = 20000, pos
 export async function clickAndType(page, locator, text, pause = 500, timeout = 20000) {
   const remaining = createDeadline(timeout, "input");
 
-  await locator.click({ trial: true, timeout: remaining() });
+  // A floating label can cover the center of its own input. Aim at exposed
+  // padding if available and keep Playwright's normal actionability checks.
+  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
+  const position = await locator.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const hit = (x, y) => el.ownerDocument.elementFromPoint(box.left + x, box.top + y);
+    if (hit(box.width / 2, box.height / 2)?.closest("label")?.control !== el) return;
+    const style = getComputedStyle(el);
+    for (const [fx, fy] of [[0.5, 0.8], [0.8, 0.5], [0.2, 0.5], [0.5, 0.2]]) {
+      const x = box.width * fx, y = box.height * fy;
+      if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
+    }
+  });
+  await locator.click({ position, trial: true, timeout: remaining() });
   const box = await locator.boundingBox({ timeout: remaining() });
   if (!box) throw new Error("Element has no bounding box");
 
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
+  const { x, y } = await pointerPoint(locator, box, position, remaining());
 
   await page.mouse.move(x, y, { steps: 16 });
   await page.waitForTimeout(120);
-  await locator.click({ timeout: remaining() });
+  await locator.click({ position, timeout: remaining() });
   await page.waitForTimeout(80);
 
   await locator.fill("", { timeout: remaining() });

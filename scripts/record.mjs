@@ -207,7 +207,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
           case "focus": {
             resolvedLocator = await resolveLocator(page, step);
-            await resolvedLocator.scrollIntoViewIfNeeded({ timeout: Number(step.timeout ?? 20000) });
+            // A focus shot only needs visible geometry. Animated targets can
+            // keep moving indefinitely without ever becoming click-stable.
+            await resolvedLocator.evaluate(el => el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }),
+              undefined, { timeout: Number(step.timeout ?? 20000) });
             const box = await resolvedLocator.boundingBox();
             if (!box || box.width <= 0 || box.height <= 0) {
               throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.");

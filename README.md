@@ -185,7 +185,7 @@ During interactive capture you can click, type, select an option or pin the clos
 
 Default captions use the control label in its original language. Unlabeled actions have no automatic caption. Edit `caption` in the story to describe what changed.
 
-Capture preserves the `position` of canvas clicks and double-clicks in CSS pixels from the canvas padding box. Canvas strokes and native HTML drops within the same document become `drag` steps. Follow a board move or save with `waitFor` to verify the result on replay.
+Clicks and double-clicks on a canvas or directly on an SVG drawing surface preserve their `position` in CSS pixels from the target's padding box. Canvas strokes and native HTML drops within the same document become `drag` steps. Follow a board move or save with `waitFor` to verify the result on replay.
 `init --auto` scans your target page, skips navigation dead links and destructive actions, prioritizes main form/CTA controls, and generates a runnable multi-step story with captions.
 `run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect all DOM controls (including ARIA/HTML `label` and native select `options`).
 `name` remains the HTML attribute and `selector` is the suggested CSS locator; this is a DOM inventory rather than a full accessibility tree.

@@ -73,8 +73,8 @@ required errors first. Chinese captions need a CJK system font.
   `tabretake mark --video recording.mp4` for interactive timestamp picking. Read
   [recording input and branding](references/rendering.md); do not invent marks.
 - **Interactive capture:** `tabretake capture --url https://your-app.com --out demo.json --run`
-  saves the user's browser interactions as a reusable story. Canvas clicks and
-  double-clicks retain their `position`. Capture also records canvas strokes and
+  saves the user's browser interactions as a reusable story. Clicks and double-clicks
+  on a canvas or directly on an SVG drawing surface retain their `position`. Capture also records canvas strokes and
   same-document native HTML drops. Use `waitFor` after a move or save.
 - **Example requested:** `tabretake demo --story readme|onboarding|release --port 0`
   runs a fictional bundled app (not evidence of external adoption).

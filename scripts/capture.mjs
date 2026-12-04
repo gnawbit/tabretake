@@ -122,12 +122,10 @@ function pushCapturedEvent(merged, item) {
     merged[merged.length - 1] = { ...item };
     return merged;
   }
-  if (item.action === "select" && prev?.action === "select" && currKey && currKey === prevKey) {
-    prev.value = item.value;
-    prev.label = item.label ?? prev.label;
-    prev.at = item.at ?? prev.at;
-    return merged;
-  }
+  // A native popup can dispatch its closing click immediately after change.
+  // Keep successive selections: each one can execute a distinct command.
+  if (item.action === "click" && item.isSelect && prev?.action === "select" &&
+      currKey === prevKey && item.at - prev.at <= 120) return merged;
   merged.push({ ...item });
   return merged;
 }
@@ -297,6 +295,7 @@ function installCaptureScript(context) {
 
     function rowLocator(target, tag, role) {
       let row = target.closest('li, tr, article, [role="listitem"], [role="row"]');
+      const semanticRow = Boolean(row);
       // Many boards use repeated divs instead of list semantics.
       if (!row && /:nth-of-type\(/.test(cssPath(target))) {
         for (let el = target.parentElement; el && el !== document.body; el = el.parentElement) {
@@ -351,6 +350,12 @@ function installCaptureScript(context) {
           if (document.querySelectorAll(selector).length === 1) { within = selector; break; }
         }
       }
+      // Unlabeled layout divs also repeat around standalone toolbar commands.
+      if (!semanticRow && !within && role === "button") {
+        const name = cleanText(target.getAttribute("aria-label") || target.innerText);
+        if (name && [...document.querySelectorAll('button, [role="button"]')].filter(el =>
+          cleanText(el.getAttribute("aria-label") || el.innerText) === name).length === 1) return null;
+      }
       if (target === row) return { within, selector: ":scope" };
       const name = cleanText(target.getAttribute("aria-label") || target.innerText);
       if ((role === "button" || role === "link") && name) return { within, role, name };
@@ -391,6 +396,13 @@ function installCaptureScript(context) {
       if (role === "button" || role === "link") {
         const getName = (node) => cleanText(node.getAttribute("aria-label") || node.innerText);
         const name = getName(target);
+        // Icon fonts can supply visible glyph text that is hidden from the accessibility tree.
+        const icon = target.querySelector('[aria-hidden="true"]');
+        if (!target.hasAttribute("aria-label") && !target.hasAttribute("aria-labelledby") &&
+            name && icon && cleanText(icon.textContent) === name &&
+            [...document.querySelectorAll(tag + ' [aria-hidden="true"]')].filter(el => cleanText(el.textContent) === name).length === 1) {
+          return { target, locator: { selector: tag + ':has([aria-hidden="true"]:text-is(' + JSON.stringify(name) + '))' } };
+        }
         if (name && name.length <= 40 && !target.hasAttribute("aria-labelledby")) {
           const selector = role === "button" ? 'button:not([role]), [role="button"]' : 'a[href]:not([role]), [role="link"]';
           const matches = [...document.querySelectorAll(selector)].filter((node) => getName(node) === name);
@@ -596,6 +608,12 @@ function installCaptureScript(context) {
     }
     function clickTarget(event) {
       const target = event.target;
+      if (!focusMode && event.detail > 0 && target.localName === "svg" &&
+          !target.closest('button, a, [role="button"], [role="link"]')) {
+        const scoped = target.closest('li, tr, article, [role="listitem"], [role="row"]');
+        return { target, locator: { ...(scoped ? rowLocator(target, "svg", "") : { selector: cssPath(target) }),
+          position: pointerPosition(target, event) } };
+      }
       if (!focusMode && event.detail > 0 && target.matches("canvas")) {
         return { target, locator: { ...canvasLocator(target), position: pointerPosition(target, event) } };
       }
@@ -687,6 +705,7 @@ function installCaptureScript(context) {
       });
     }, true);
 
+    let labelControl;
     document.addEventListener("click", (event) => {
       flushEditableInput();
       if (isHudEvent(event)) return;
@@ -694,6 +713,10 @@ function installCaptureScript(context) {
         Math.hypot(event.clientX - lastDragRelease.x, event.clientY - lastDragRelease.y) <= 2) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;
+      if (rawTarget === labelControl && event.isTrusted) {
+        labelControl = undefined;
+        return;
+      }
       const { target, locator } = clickTarget(event);
       if (!locator.selector && !locator.name && !locator.text) return;
 
@@ -719,6 +742,10 @@ function installCaptureScript(context) {
       const isInput = (tag === "input" && !["checkbox", "radio", "button", "submit", "reset"].includes(inputType)) ||
         tag === "textarea" || target.isContentEditable;
       const isSelect = tag === "select";
+      if (rawTarget !== target && rawTarget.closest("label")?.control === target) {
+        labelControl = target;
+        setTimeout(() => { if (labelControl === target) labelControl = undefined; }, 0);
+      }
 
       stepCount += 1;
       syncHud();
