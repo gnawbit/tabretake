@@ -1,0 +1,354 @@
+{
+  "date": "2026-12-04",
+  "platform": "Windows x64",
+  "node": "v24.18.0",
+  "projects": [
+    {
+      "project": "my-mind",
+      "upstreamCommit": "e8d422094bbb985d1c8f9dddcc8727237780a61b",
+      "expectedState": [
+        [
+          "Release checklist",
+          false
+        ],
+        [
+          "Publish notes",
+          false
+        ]
+      ],
+      "runs": [
+        {
+          "package": "npm 0.5.10",
+          "story": "fresh",
+          "actions": [
+            "dblclick",
+            "type",
+            "press",
+            "press",
+            "type",
+            "press",
+            "focus"
+          ],
+          "preview": true,
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 8.467,
+              "sha256": "fd5308341833454b2261d2b9ebd4bf75648987905ca8d7e01f966418d1553160"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 8.47,
+              "sha256": "80010e2023696d9303feedd7e1126ddcd81e540b07924d454339a2648bca51aa"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 8.467,
+              "sha256": "7a28ef319ce5bc1190e8e512b54f9a359e716fe5d1d5c276492c86df336b0e6e"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 8.51,
+              "sha256": "32613079b3e057f4aa6de4a3216ae97943e2e5aa00ff0b1354521b9024a06ebb"
+            },
+            "recording.webm": {
+              "width": 1280,
+              "height": 800,
+              "seconds": 12.4,
+              "sha256": "c74d60faaa37ec74d78aa5d6d41a8eab99f49435de2661295dc46f9b6a856229"
+            }
+          },
+          "posters": {
+            "poster.png": "8fa10dc70a1fc8aee5601986999f9213d610bb9fd0d10804c914df57bd7f29e1",
+            "poster-9x16.png": "6dc3562839625a30a8360c57edc2fe534afb8a091483623ce74f478f57c7aac8"
+          }
+        },
+        {
+          "package": "npm 0.5.10",
+          "story": "saved",
+          "actions": [
+            "dblclick",
+            "type",
+            "press",
+            "press",
+            "type",
+            "press",
+            "waitFor",
+            "focus"
+          ],
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 9.267,
+              "sha256": "305ff66b6003b3a0f5101bd3aa0ba2bfb60e29c1487a6b279d16c283728ae41f"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 9.27,
+              "sha256": "bbbcdbc27a4678e4db608c56b0d32120460cdd8c5d61579eec90fffdca72ae24"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 9.267,
+              "sha256": "ae2e619fd0aa8840a96a26fcd570d49f0ffe032f23ba773b8df4a570da5229a1"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 9.26,
+              "sha256": "eb1c0c8b5865da9b76a74a9f0b03e5f6b1bf8b38185c153b064e691ec18e2df3"
+            },
+            "recording.webm": {
+              "width": 1600,
+              "height": 1000,
+              "seconds": 12.72,
+              "sha256": "51ac00fc8cc51435cc5bf2442a00201fb3b7b64d1dd21483e31df5aa36ae0f0d"
+            }
+          },
+          "posters": {
+            "poster.png": "7b06c4dcaef2a0ef605d9a12edec20a7959e1c33176fbf99cbc3e4d6be4ca53b",
+            "poster-9x16.png": "78e1897b438748812a067f6258c600e1433e60d1a7ddec79f169f2259eab84d2"
+          }
+        }
+      ]
+    },
+    {
+      "project": "awfice",
+      "upstreamCommit": "d4ba34d7a6a60067278116a2224594d50c81d37e",
+      "expectedState": [
+        "Units",
+        "12",
+        "Total",
+        "36"
+      ],
+      "runs": [
+        {
+          "package": "npm 0.5.10",
+          "story": "fresh",
+          "actions": [
+            "type",
+            "type",
+            "type",
+            "type",
+            "click",
+            "focus"
+          ],
+          "preview": false,
+          "failure": {
+            "step": 1,
+            "selector": "#A1",
+            "within": null,
+            "code": "TARGET_AMBIGUOUS"
+          }
+        },
+        {
+          "package": "npm 0.5.10",
+          "story": "saved",
+          "actions": [
+            "type",
+            "type",
+            "type",
+            "type",
+            "click",
+            "focus"
+          ],
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 8.8,
+              "sha256": "ab72631431767db98b783d3a09891f4cb5af680e24dcc23fe6e02432c3b718c4"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 8.79,
+              "sha256": "b70afc93af18a6807d2b129c4ceb1e7627e615d267c0b1e9be22729dfc0bd012"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 8.8,
+              "sha256": "0a2b0b3a5ac33a01db33942d852dfc25304eb6e2d06e06d28b794386d1b593c9"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 8.83,
+              "sha256": "211b3341b08cdd3b20be8786ad192a6157c1e9296e29bbe3a14e1a4a9e523e7d"
+            },
+            "recording.webm": {
+              "width": 1280,
+              "height": 800,
+              "seconds": 10.96,
+              "sha256": "343c529f02526f9a4c02e14824c46c9bf519d640604f925f47f370d973ac87f0"
+            }
+          },
+          "posters": {
+            "poster.png": "f6fc0b40ce3610fc20ffe02a4b5dff7783d5e6ca269f29eff9c5f9bfd1d41a62",
+            "poster-9x16.png": "5370c10abca03f7dbb3880f8a0c28dfe793e1c993145fa39f324b19b8ed1bacd"
+          }
+        },
+        {
+          "package": "local candidate",
+          "story": "fresh",
+          "actions": [
+            "type",
+            "type",
+            "type",
+            "type",
+            "click",
+            "focus"
+          ],
+          "preview": true,
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 7.8,
+              "sha256": "af2f2bd9d6aa166e7c4726a5d6f6578dc2f5725771982eb8834375c1bd65975c"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 7.79,
+              "sha256": "808ae38e3cf1c2fa4fe8d713673b9e62008d150e8ba4114b4159fc827a80f142"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 7.8,
+              "sha256": "277ec7447c0caa92260c6b0eefcd4bde82fac8c5d1060357151828782c7caa6b"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 7.83,
+              "sha256": "703f7002bcfa47addeb56fe42829ac54b75049d6d38dc5dbea85e2aa5920b770"
+            },
+            "recording.webm": {
+              "width": 640,
+              "height": 400,
+              "seconds": 10.2,
+              "sha256": "fb5d650c31620781bcc329a5767f92ac79299807528ef4178610e2fa6e9d1fd1"
+            }
+          },
+          "posters": {
+            "poster.png": "0a0284dc20e4cfedc28e43c59f377aedbe6400cb91a458053468f12734a5ad1a",
+            "poster-9x16.png": "f307f5df97c394051c41b4c9da959cff6c5d4680bd76ed3e68b3a79de358d46f"
+          }
+        }
+      ]
+    },
+    {
+      "project": "cubic-bezier",
+      "upstreamCommit": "a95f0a4674ef56eb760e0413276dc13d9a70f2fa",
+      "expectedState": [
+        "cubic-bezier(.25,.8,.83,.67)",
+        true
+      ],
+      "runs": [
+        {
+          "package": "npm 0.5.10",
+          "story": "fresh",
+          "actions": [
+            "click",
+            "click",
+            "focus"
+          ],
+          "preview": true,
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 4.3,
+              "sha256": "01d0dc14524a2d0d702febccbff1f87c9d9ef50a4e441d9887e11682d935a35a"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 4.34,
+              "sha256": "9aca1a171a9a0e8334a90a4964ec1efc1f61e87162aebe110f63518bd8a369b3"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 4.3,
+              "sha256": "21855c4ffedcdef213c6fabc6be9bc92dd98362e44ab5c65684afe97d6284b0a"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 4.33,
+              "sha256": "7a43d294af812aaff9990be8bc6c0ab7e23b7e236410636529fcbd284f82d286"
+            },
+            "recording.webm": {
+              "width": 1280,
+              "height": 800,
+              "seconds": 8.88,
+              "sha256": "ddebb080f9380bcf2848bbf6a5919830114f516960e2a7481b0c4836acb63dec"
+            }
+          },
+          "posters": {
+            "poster.png": "62c00ca0bdb7363b0a34850ac96bdfa492e11b565c14539b2fab7ff6cffa0995",
+            "poster-9x16.png": "46a7d5eea72ef7ab47224a9422b58ced06b7aff03f40af0e0a3e2ee197388f19"
+          }
+        },
+        {
+          "package": "npm 0.5.10",
+          "story": "saved",
+          "actions": [
+            "click",
+            "waitFor",
+            "click",
+            "waitFor",
+            "focus"
+          ],
+          "media": {
+            "demo-16x9.mp4": {
+              "width": 1920,
+              "height": 1080,
+              "seconds": 5.934,
+              "sha256": "49c3e19272c95f7d69706200e20e6eeae939c323bc39cf4d6d7aacd1365eb69d"
+            },
+            "demo.gif": {
+              "width": 960,
+              "height": 540,
+              "seconds": 5.94,
+              "sha256": "676dc70060b094917d8687ec841e941fab373d535a8ba43414b4c891db37c351"
+            },
+            "demo-9x16.mp4": {
+              "width": 1080,
+              "height": 1920,
+              "seconds": 5.934,
+              "sha256": "1550eab0a719db8559815bdd8401cc4dafc256ecd2ceb745ade04eb90eeea3ad"
+            },
+            "demo-9x16.gif": {
+              "width": 540,
+              "height": 960,
+              "seconds": 5.91,
+              "sha256": "ccea7a22f7a17901798de78b69d3b0f7e187a90b29cf3609265ec59bf10d6624"
+            },
+            "recording.webm": {
+              "width": 1280,
+              "height": 800,
+              "seconds": 10.44,
+              "sha256": "7fb4316e8f01b3354305551bb986c64496aa2da75470a8381b13607613aad2ae"
+            }
+          },
+          "posters": {
+            "poster.png": "468a77182795b227d71031720e6f8d243a12a38d3525c708582382ccd240c0b8",
+            "poster-9x16.png": "6661d4c038995aa966ab6cabdbb1d39c227c7bd62afe64a2b99445f6330c3eeb"
+          }
+        }
+      ]
+    }
+  ]
+}

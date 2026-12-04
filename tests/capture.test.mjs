@@ -60,6 +60,26 @@ test("capture binds repeated controls to the item across reordering and fails cl
   assert.deepEqual(hits, ["Alpha"]);
 });
 
+test("capture recognizes a unique spreadsheet address from both table headers", { timeout: 30000 }, async (t) => {
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<table><tr><td></td><td>A</td><td>B</td></tr>
+      <tr><td>1</td><td><input id="A1"></td><td><input id="B9"></td></tr>
+      <tr><td>2</td><td><input id="A2"></td><td><input id="B2"></td></tr></table>
+      <input id="A2">`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { story } = await runCaptureSession({ url, headless: true, onReady: async ({ page }) => {
+    for (const id of ["A1", "B9", "A2", "B2"]) await page.locator("table #" + id).fill("12");
+    await page.locator("#__tabretake_capture_hud #save").click();
+  } });
+  const fields = story.steps.filter(step => step.action === "type");
+  assert.deepEqual(fields.map(step => step.selector), ["#A1", "#B9", "#A2", "#B2"]);
+  assert.deepEqual(fields.map(step => step.within), [undefined, null, null, undefined]);
+});
+
 test("buildCapturedStory coalesces click+type, click+select, and clamps pauses", () => {
   const story = buildCapturedStory({
     url: "https://example.com/app",

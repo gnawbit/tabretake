@@ -309,6 +309,18 @@ function installCaptureScript(context) {
         }
       }
       if (!row) return null;
+      // A spreadsheet address identifies the cell itself, even on an otherwise unlabeled row.
+      if (row.localName === "tr" && /^[A-Z]+[1-9]\d*$/.test(target.id)) {
+        const cell = target.closest("td, th");
+        const header = row.closest("table")?.rows[0]?.cells[cell?.cellIndex];
+        const column = header?.textContent.trim();
+        const number = row.cells[0]?.textContent.trim();
+        const selector = "#" + CSS.escape(target.id);
+        if (cell?.parentElement === row && /^[A-Z]+$/.test(column || "") && /^[1-9]\d*$/.test(number || "") &&
+            target.id === column + number && document.querySelectorAll(selector).length === 1) {
+          return { selector };
+        }
+      }
       let within = null;
       const rowTag = row.tagName.toLowerCase();
       const parentId = row.parentElement?.id;
