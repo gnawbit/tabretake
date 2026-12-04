@@ -37,6 +37,8 @@ In the browser, perform a short task and click **Save & Finish** in the capture 
 
 Keep `demo.json` with your project. After a UI change, start the app at the same address, reset any demo data, and rerun the story. If a control changed, update its step first.
 
+If you rename a task in a captured story, update its name in the typing step and in any later `within` selector that uses the old name. Otherwise replay stops when it tries to find the original task.
+
 ```bash
 tabretake run --config demo.json --vertical
 ```

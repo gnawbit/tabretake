@@ -37,6 +37,8 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
 
 把 `demo.json` 和项目一起保存。下次界面改版后，在同一地址启动应用，重置演示数据，再运行下面的命令。如果控件变了，先更新对应步骤。
 
+如果在故事里给任务改名，除了修改输入步骤里的名称，也要更新后续 `within` 选择器里引用的旧名称，否则重放会在查找原任务时停止。
+
 ```bash
 tabretake run --config demo.json --vertical
 ```
