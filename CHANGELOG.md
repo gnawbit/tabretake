@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.11 — 2026-12-04
+
+- Capture spreadsheet cells by their row and column headers, and preserve click positions on SVG drawing surfaces.
+- Replay edits in fields with floating labels, recognize toolbar commands and icon buttons, and preserve successive native menu commands. Clicking a field label records a single activation.
+- Frame animated targets for the closing shot without waiting for the animation to stop.
+- Offer an optional feedback link after interactive `capture --run` exports and failures. The link prefills the CLI version, OS, Node version and stage. Users decide whether to submit a report.
+- Add reproducible capture and retake stories for Flexbox Froggy, SVG Path Editor and BeepBox. Explain how to update a captured task name in subsequent steps.
+
 ## 0.5.10 — 2026-12-03
 
 - Bind repeated list controls to their item during capture. Replay stops when the item or control cannot be identified uniquely.

@@ -96,7 +96,7 @@ Featured in [Ruan Yifeng’s Technology Weekly, issue 421](https://www.ruanyifen
 Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. The [quickstart](#try-the-bundled-demo) installs the current npm release. To reproduce this revision, pin its CLI version once published to npm.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.5.10
+npm install --global --include=optional @gnawbit/tabretake@0.5.11
 ```
 
 ### Browser setup
@@ -147,7 +147,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.10" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.5.11" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -158,7 +158,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.10"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.5.11"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
