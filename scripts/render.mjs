@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { parseCommand } from "./lib/options.mjs";
+import { parseCommand, parseSize } from "./lib/options.mjs";
+import { encodeGif, optimizeGif } from "./lib/gif.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
@@ -392,6 +393,8 @@ async function renderLayout({
   cjkFont,
   hostname,
   noGif,
+  readme,
+  limit,
   posterAt,
   log,
 }) {
@@ -481,16 +484,15 @@ async function renderLayout({
   logLine(`Video: ${outputPath}`);
   artifacts.push({ kind: "video", path: outputPath, layout: layout.key, width: layout.width, height: layout.height });
 
+  let gif;
   if (!noGif) {
     const gifPath = path.join(outDir, layout.gif);
-    await ffmpeg([
-      "-i", outputPath,
-      "-vf",
-      `fps=${layout.gifFps},scale=${layout.gifWidth}:-1:flags=lanczos,split[s0][s1];` +
-        "[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3",
-      "-loop", "0",
-      gifPath,
-    ]);
+    if (readme && layout.key === "landscape") {
+      gif = await optimizeGif(outputPath, gifPath, videoW, limit);
+      logLine(`README GIF: ${gif.gifBytes} bytes, ${gif.width}px, ${gif.fps} fps, ${gif.colors} colors`);
+    } else {
+      await encodeGif(outputPath, gifPath, { width: layout.gifWidth, fps: layout.gifFps, colors: 128, dither: true });
+    }
     logLine(`GIF:   ${gifPath}`);
     artifacts.push({ kind: "gif", path: gifPath, layout: layout.key });
   }
@@ -506,7 +508,7 @@ async function renderLayout({
   logLine(`Poster: ${posterPath} (${posterAt.toFixed(2)}s)`);
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
-  return { outputPath, moves: camera.moves, artifacts, logs };
+  return { outputPath, moves: camera.moves, artifacts, logs, gif };
 }
 
 function marksToEvents(marks, videoW, videoH) {
@@ -665,6 +667,8 @@ export async function executeRender(values, {
     cjkFont,
     hostname,
     noGif: values["no-gif"],
+    readme: values.readme,
+    limit: values["max-size"] === undefined ? undefined : parseSize(values["max-size"]),
     posterAt,
   })));
   const failed = settled.find(result => result.status === "rejected");
@@ -673,6 +677,8 @@ export async function executeRender(values, {
     throw failed.reason;
   }
   const results = settled.map(result => result.value);
+  const readme = results[0].gif;
+  if (readme && !readme.withinTarget) reporter.warn("GIF_SIZE_EXCEEDED: README GIF exceeds the 2 MB soft target.");
   const artifacts = await publishTake(stage, outDir, [...recordedArtifacts, ...results.flatMap(result => result.artifacts)]);
   for (const result of results) result.logs.forEach(line => reporter.log(line.replaceAll(stage, outDir)));
   const last = results.at(-1) || null;
@@ -683,7 +689,7 @@ export async function executeRender(values, {
       ".\n",
   );
   return {
-    summary: { duration: durationSec, posterAt, artifacts },
+    summary: { duration: durationSec, posterAt, artifacts, ...(readme && { readme }) },
     outputPath: path.join(outDir, path.basename(last.outputPath)),
   };
 }

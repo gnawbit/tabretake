@@ -51,7 +51,7 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     if (recordPath) {
       const { command, args, hint } = captureReplayCommand(values, { recordPath });
       error.recovery = { command, args };
-      error.hint = "Recording saved separately. Correct any invalid render settings before retrying.\n" + hint;
+      error.hint = [error.hint, "Recording saved separately. Correct any invalid render settings before retrying.", hint].filter(Boolean).join("\n");
     } else if (!(await readdir(takeDir)).length) {
       await rmdir(takeDir);
     }
