@@ -4,14 +4,13 @@ import { loadSharp } from "./optional-dependencies.mjs";
 
 const end = event => event.tEnd ?? event.t;
 
-export function reviewTimes(events, durationMs) {
-  const last = Math.max(0, durationMs - 150);
+export function reviewTimes(events, last) {
   const selected = [0];
   function add(ms) {
     const time = Math.min(ms, last);
     if (selected.length < 6 && selected.every(other => Math.abs(other - time) >= 250)) selected.push(time);
   }
-  if (last >= 100) selected.push(last);
+  if (last > 0) selected.push(last);
   const focus = events.filter(event => event.action === "focus").at(-1);
   if (focus) add(end(focus) + 450);
   // Cover the whole take even when actions cluster near the beginning.
@@ -41,7 +40,7 @@ export function reviewWarnings({ events, durationMs, results, captionsUnavailabl
   return warnings;
 }
 
-async function sheet(gifPath, output, times, portrait) {
+async function sheet(gifPath, output, events, portrait) {
   const sharp = await loadSharp();
   // libvips may cache open files and prevent a take from being renamed on Windows.
   const gif = await readFile(gifPath);
@@ -49,6 +48,7 @@ async function sheet(gifPath, output, times, portrait) {
   // Use actual GIF timestamps: centisecond rounding makes frame delays variable.
   const starts = [0];
   for (let i = 1; i < pages; i++) starts.push(starts[i - 1] + delay[i - 1]);
+  const times = reviewTimes(events, starts.at(-1));
   const frames = [...new Set(times.map(ms => starts.findLastIndex(start => start <= ms)))];
   const columns = Math.min(portrait ? 3 : 2, frames.length);
   const width = portrait ? 288 : 640, height = portrait ? 512 : 360;
@@ -69,14 +69,13 @@ async function sheet(gifPath, output, times, portrait) {
 export async function writeReview({ stage, record, duration, results, captionsUnavailable }) {
   const durationMs = Math.round(duration * 1000);
   const events = (record.events || []).filter(e => e.t >= 0 && e.t < durationMs).sort((a, b) => a.t - b.t);
-  const times = reviewTimes(events, durationMs);
   const warnings = reviewWarnings({ events, durationMs, results, captionsUnavailable, browser: Array.isArray(record.config?.steps) });
   const reviews = [], artifacts = [];
   for (const result of results) {
     const portrait = result.layout === "vertical";
     const name = portrait ? "review-9x16.png" : "review.png";
     const file = path.join(stage, name);
-    const timesMs = await sheet(result.artifacts.find(a => a.kind === "gif").path, file, times, portrait);
+    const timesMs = await sheet(result.artifacts.find(a => a.kind === "gif").path, file, events, portrait);
     reviews.push({ layout: result.layout, path: name, timesMs, cameraMoves: result.moves.length });
     artifacts.push({ kind: "review", layout: result.layout, path: file });
   }

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import sharp from "sharp";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 import { executeRender } from "../scripts/render.mjs";
 import { reviewTimes, reviewWarnings } from "../scripts/lib/review.mjs";
@@ -17,9 +18,10 @@ test("review checks distinguish timeline gaps, focus, and missing evidence", () 
   ]);
   events[1] = { t: 4500, action: "focus" };
   assert.equal(reviewWarnings(options).length, 3);
-  assert.deepEqual(reviewTimes([], 50), [0]);
+  assert.deepEqual(reviewTimes([], 0), [0]);
+  assert.deepEqual(reviewTimes([], 70), [0, 70]);
   const times = reviewTimes(events, 7000);
-  assert.ok(times.includes(4950) && times.length <= 6 && times.at(-1) === 6850);
+  assert.ok(times.includes(4950) && times.length <= 6 && times.at(-1) === 7000);
 });
 
 test("review sheets use encoded GIFs, protect local files and switch modes atomically", { timeout: 120000 }, async t => {
@@ -47,6 +49,9 @@ test("review sheets use encoded GIFs, protect local files and switch modes atomi
   assert.match(await read("embed.md"), /\.\/demo\.gif/);
   for (const review of report.reviews) {
     assert.ok(review.timesMs.length >= 2);
+    const gif = summary.artifacts.find(a => a.kind === "gif" && a.layout === review.layout);
+    const { delay } = await sharp(await readFile(gif.path)).metadata();
+    assert.equal(review.timesMs.at(-1), delay.slice(0, -1).reduce((sum, ms) => sum + ms, 0));
     assert.ok((await stat(file(review.path))).size > 100);
   }
   const previous = await read("last-success.json");
