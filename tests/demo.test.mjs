@@ -27,6 +27,7 @@ test("installed package sets up and renders a demo outside its checkout", { time
   assert.equal(pkg.name, "@gnawbit/tabretake");
   for (const required of [
     "bin/tabretake.mjs", "scripts/setup.mjs", "scripts/capture.mjs", "scripts/run.mjs", "scripts/mark.mjs",
+    "scripts/lib/gif.mjs", "scripts/lib/review.mjs",
     "schemas/story.schema.json", "references/story.md", "references/rendering.md", "agents/openai.yaml",
     "examples/story.json", "examples/stories/readme.json", "examples/stories/release.json", "examples/site/index.html", "SKILL.md",
   ]) {

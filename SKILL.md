@@ -123,6 +123,29 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    artifacts. Re-record after flow changes; re-render `record.json` after caption,
    zoom, or theme preset changes. Output videos have no audio.
 
+## Publish a README demo
+
+Confirm the feature and the visible result. Pin the result with `focus` where
+possible. For README requests, use `capture --run --readme`, or run a saved
+story with `tabretake run --config demo.json --readme --json`. Add
+`--max-size 2MB` only for a strict landscape GIF limit. Without a limit the
+2 MB target is advisory. Do not combine this mode with `--no-gif`.
+
+1. Read `readme`, `warnings`, and `reviews` in the JSON response. Open the
+   `review` PNG artifacts, then check the actual GIF at its intended display
+   width. Verify the expected result, framing and legibility. A successful
+   export alone cannot establish these. Inspect the portrait sheet too when requested.
+2. Prefer `tabretake render --config demo/record.json --readme --json` for
+   presentation changes. For `GIF_SIZE_EXCEEDED`, compare
+   `error.budget.smallestBytes` and `targetBytes`. Follow the saved recording
+   path in `error.recovery` when present. Honor user limits. Never retry the
+   same failed command unchanged or silently relax a requested limit.
+3. Replay only if steps or timing need edits and the actions are safe to repeat.
+   Stop after two correction rounds and report unresolved issues. Return the
+   story, final media and `embed.md`. Its links assume the same directory as
+   the media. Adjust them for the destination and write descriptive alt text.
+   Check for private content before sharing. Keep reports and review sheets local.
+
 ## Interpret results and recover
 
 `--json` writes one object to stdout; stderr carries progress. Check the exit

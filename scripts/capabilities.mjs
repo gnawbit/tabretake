@@ -9,7 +9,7 @@ export function capabilities(argv) {
     commands: Object.fromEntries(Object.entries(commandOptions).map(([command, options]) => [
       command, { options, json: Boolean(options.json) },
     ])),
-    outputs: ["mp4", "gif", "png"],
+    outputs: ["mp4", "gif", "png", "md", "json"],
   };
   if (values.json) console.log(JSON.stringify(result));
   else {

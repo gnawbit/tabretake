@@ -50,6 +50,11 @@ test("version and capabilities work outside the checkout", async () => {
   assert.equal(result.commands.capture.json, true);
   assert.equal(result.commands.mark.json, true);
   assert.equal(result.commands.render.options["zoom-duration"].type, "string");
+  for (const name of ["run", "render", "capture"]) {
+    assert.equal(result.commands[name].options.readme.default, false);
+    assert.equal(result.commands[name].options["max-size"].type, "string");
+  }
+  assert.ok(result.outputs.includes("md"));
 });
 
 test("doctor JSON is a single report and rejects unknown arguments", async () => {

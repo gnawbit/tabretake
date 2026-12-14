@@ -147,6 +147,41 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   assert.equal(clicks, 1);
 });
 
+test("a strict README budget preserves the previous take and allows render-only recovery", { timeout: 90000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-budget-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end("<button>Test</button>");
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}`, viewport: { width: 320, height: 180 },
+    initialWait: 0, tail: 400, steps: [{ action: "focus", selector: "button", pause: 100 }],
+  }));
+  const run = (...args) => exec(process.execPath, [cli, ...args, "--json"], { cwd: dir, windowsHide: true });
+  await writeFile(path.join(dir, "demo.gif"), "previous");
+  let retry;
+  await assert.rejects(run("run", "--config", storyPath, "--out", dir, "--readme", "--max-size", "1KB"), error => {
+    const result = JSON.parse(error.stdout).error;
+    assert.equal(result.code, "GIF_SIZE_EXCEEDED");
+    assert.ok(result.budget.smallestBytes > result.budget.targetBytes);
+    assert.equal(result.recovery.command, "render");
+    retry = result.recovery.args;
+    assert.deepEqual(retry.slice(-3), ["--readme", "--max-size", "1KB"]);
+    return true;
+  });
+  assert.equal(await readFile(path.join(dir, "demo.gif"), "utf8"), "previous");
+  await new Promise(resolve => server.close(resolve));
+  const result = JSON.parse((await run("render", ...retry.slice(0, -1), "1MB")).stdout);
+  assert.equal(result.readme.withinTarget, true);
+  assert.equal(result.reviews.length, 1);
+  assert.ok(result.artifacts.some(a => a.kind === "report" && a.bytes > 0));
+  assert.equal(await readFile(path.join(dir, "demo.gif"), "utf8"), "previous");
+});
+
 test("run executes record + render in one command with HiDPI scale and select action", { timeout: 120000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-run-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
