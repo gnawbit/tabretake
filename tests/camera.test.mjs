@@ -7,6 +7,32 @@ import sharp from "sharp";
 import { buildCameraFilter } from "../scripts/lib/camera.mjs";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 
+test("README stabilizes rapid nearby actions but preserves focus, marks, cuts and distant moves", () => {
+  const options = {
+    videoW: 800, videoH: 400, contentW: 400, contentH: 200, durationSec: 3, zoom: 2,
+    events: ["click", "type", "type", "click", "focus", "click", "mark", "press", "type"].map((action, i) => ({
+      action, t: i * 150, x: i < 3 ? 210 + i * 10 : 760, y: 200, zoom: i !== 7,
+    })),
+  };
+  assert.equal(buildCameraFilter(options).moves.length, 9);
+  const { moves } = buildCameraFilter({ ...options, readme: true });
+  assert.deepEqual(moves.map(m => m.start), [0, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2]);
+  assert.equal(moves[5].to.z, 1);
+});
+
+test("README fits a wide HiDPI result unless the requested zoom would crop it", () => {
+  const options = {
+    videoW: 1600, videoH: 800, scale: 2, contentW: 800, contentH: 400, durationSec: 2, readme: true,
+    events: [{ t: 200, action: "focus", x: 400, y: 150, focusBounds: { x: 10, y: 100, width: 780, height: 100 } }],
+  };
+  const fit = buildCameraFilter(options);
+  assert.equal(fit.moves[0].to.z, 1);
+  assert.deepEqual(fit.cropped, []);
+  const explicit = buildCameraFilter({ ...options, explicitZoom: true, zoom: 2 });
+  assert.equal(explicit.moves[0].to.z, 2);
+  assert.deepEqual(explicit.cropped, [200]);
+});
+
 function marker(frames, index, width = 320, height = 180) {
   const frame = frames.subarray(index * width * height * 3, (index + 1) * width * height * 3);
   let minX = width, maxX = -1, minY = height, maxY = -1;

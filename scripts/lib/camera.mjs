@@ -2,9 +2,9 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 const ease = (progress) => (1 - Math.cos(Math.PI * clamp(progress, 0, 1))) / 2;
 const number = (value) => Number(value.toFixed(8)).toString();
 
-export function buildCameraFilter({
+export function planCamera({
   events, durationSec, videoW, videoH, contentW, contentH,
-  scale = 1, zoom = 1.28, focusZoom, transition = 0.35, videoOffset = 0,
+  scale = 1, zoom = 1.28, focusZoom, transition = 0.35, readme = false, explicitZoom = false,
 }) {
   if (transition > 0) transition = Math.max(transition, 1 / 30);
   // Work at twice the output size so integer crop positions move in half pixels.
@@ -24,18 +24,27 @@ export function buildCameraFilter({
   const cssToX = scale * sourceW / videoW;
   const cssToY = scale * sourceH / videoH;
   const moves = [];
+  const cropped = [];
+  let lastOrdinary;
   for (const event of events.filter((event) => (
     Number.isFinite(event.t) && event.t >= 0 && event.t < durationSec * 1000 &&
     (event.zoom === false || (Number.isFinite(event.x) && Number.isFinite(event.y)))
   )).sort((a, b) => a.t - b.t)) {
     const start = event.t / 1000;
     const previous = moves.at(-1);
+    const ordinary = event.zoom !== false && !["focus", "mark"].includes(event.action);
+    const rapid = ordinary && event.t - lastOrdinary < 600;
+    lastOrdinary = ordinary ? event.t : undefined;
+    if (readme && rapid &&
+        Math.abs(left + event.x * cssToX - previous.to.x) <= width * 0.4 / previous.to.z &&
+        Math.abs(top + event.y * cssToY - previous.to.y) <= height * 0.4 / previous.to.z) continue;
     const from = previous ? Object.fromEntries(["z", "x", "y"].map((key) => [
       key, previous.from[key] + (previous.to[key] - previous.from[key]) *
         (transition === 0 ? 1 : ease((start - previous.start) / transition)),
     ])) : overview;
     const isFocus = event.action === "focus";
-    const bounds = isFocus && focusZoom !== undefined ? event.focusBounds : undefined;
+    const target = isFocus ? event.focusBounds : undefined;
+    const bounds = focusZoom !== undefined || (readme && !explicitZoom) ? target : undefined;
     const requested = baseZoom * (isFocus ? (focusZoom ?? zoom) : zoom);
     // Leave a small margin around the visible target when the default focus can fit it.
     const z = bounds ? Math.max(baseZoom, Math.min(requested,
@@ -47,8 +56,20 @@ export function buildCameraFilter({
       x: clamp(left + x * cssToX, left + width / z / 2, left + sourceW - width / z / 2),
       y: clamp(top + y * cssToY, top + height / z / 2, top + sourceH - height / z / 2),
     };
+    if (readme && target) {
+      const dx = Math.abs(left + (target.x + target.width / 2) * cssToX - to.x);
+      const dy = Math.abs(top + (target.y + target.height / 2) * cssToY - to.y);
+      if (dx + target.width * cssToX / 2 > width / (2 * to.z) + 1 ||
+          dy + target.height * cssToY / 2 > height / (2 * to.z) + 1) cropped.push(event.t);
+    }
     moves.push({ start, from, to });
   }
+  return { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped };
+}
+
+export function buildCameraFilter(options) {
+  const { videoOffset = 0, durationSec, contentW, contentH, zoom = 1.28 } = options;
+  const { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped } = planCamera(options);
 
   // Fast path: when source matches content aspect and no zoom/pan occurs, skip 2x zoompan.
   const isStaticOverview =
@@ -57,7 +78,7 @@ export function buildCameraFilter({
 
   if (isStaticOverview) {
     return {
-      moves,
+      moves, cropped,
       filter: [
         `trim=start=${number(videoOffset)}:end=${number(videoOffset + durationSec)}`,
         "setpts=PTS-STARTPTS",
@@ -76,7 +97,7 @@ export function buildCameraFilter({
   }, number(overview[key]));
 
   return {
-    moves,
+    moves, cropped,
     filter: [
       `trim=start=${number(videoOffset)}:end=${number(videoOffset + durationSec)}`,
       "setpts=PTS-STARTPTS", "fps=30", "format=yuv444p",

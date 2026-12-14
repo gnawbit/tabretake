@@ -395,6 +395,7 @@ async function renderLayout({
   noGif,
   readme,
   limit,
+  explicitZoom,
   posterAt,
   log,
 }) {
@@ -419,6 +420,7 @@ async function renderLayout({
         : makeCardFrame(framePath, layout, theme);
 
   const camera = buildCameraFilter({
+    readme, explicitZoom,
     events: record.events || [],
     durationSec,
     videoW,
@@ -508,7 +510,7 @@ async function renderLayout({
   logLine(`Poster: ${posterPath} (${posterAt.toFixed(2)}s)`);
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
-  return { outputPath, moves: camera.moves, artifacts, logs, gif };
+  return { outputPath, moves: camera.moves, cropped: camera.cropped, artifacts, logs, gif };
 }
 
 function marksToEvents(marks, videoW, videoH) {
@@ -668,6 +670,8 @@ export async function executeRender(values, {
     hostname,
     noGif: values["no-gif"],
     readme: values.readme,
+    explicitZoom: values.zoom !== undefined || (layout.key === "vertical" && !useDefaultPortraitFocus &&
+      (values["vertical-zoom"] !== undefined || record.config?.vertical?.zoom !== undefined)),
     limit: values["max-size"] === undefined ? undefined : parseSize(values["max-size"]),
     posterAt,
   })));
