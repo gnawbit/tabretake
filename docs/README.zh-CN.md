@@ -30,7 +30,7 @@ tabretake demo --preset daylight
 [装好 CLI](#先跑内置示例) 后，启动你的 Web 应用。另开一个空目录存放这次录制，把下面的网址换成你应用的地址。请使用可重置的演示数据，因为 `--run` 在保存后会再执行一遍你的操作。
 
 ```bash
-tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
+tabretake capture --url http://localhost:3000 --out demo.json --run --readme --vertical
 ```
 
 在弹出的浏览器里完成一项简短的操作，点击捕获工具栏里的 **Save & Finish**。TabRetake 会把步骤存到 `demo.json`，重放一次，再把成片写入 `demo/`。
@@ -42,12 +42,28 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
 如果在故事里给任务改名，除了修改输入步骤里的名称，也要更新后续 `within` 选择器里引用的旧名称，否则重放会在查找原任务时停止。
 
 ```bash
-tabretake run --config demo.json --vertical
+tabretake run --config demo.json --readme --vertical
 ```
 
 重拍会更新 `demo/` 中的成片。想保留前后两个版本，可在命令末尾加 `--out take-2`。[反馈你录了什么、是否成功，或卡在哪一步](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
 
 `last-success.json` 列出最近一次成功导出的文件。重拍若在渲染时失败，上一版成片和录像仍在原处。重试提示会给出本轮录像单独保存的时间线，修正参数后可直接在那里渲染，无需再次操作网页。
+
+### 发布 README 动图
+
+先用 `demo/review.png` 查看最终 GIF 的带时间戳抽帧，再按实际展示宽度核对动图中的操作结果和隐私信息。复制 `demo/embed.md` 中的示例，按 README 所在目录调整链接，并补充描述操作的替代文字。工具不会修改你的 README。
+
+要限制文件大小，可以复用已保存的时间线，无需重复操作网页。
+
+```bash
+tabretake render --config demo/record.json --out smaller --readme --max-size 2MB --json
+```
+
+`--readme` 会稳定相邻操作的镜头，在自动缩放时尽量完整展示显式聚焦的目标，保留原有时间顺序。横屏 GIF 最多尝试六种编码。默认以 2 MB 为目标，超出时保留最小成片并警告。指定 `--max-size` 后，超限会返回 `GIF_SIZE_EXCEEDED`，最小实测字节数在 `error.budget.smallestBytes` 中，上次成功的成片保持不变。KB、MB 按十进制计算，KiB、MiB 按二进制计算。此模式与 `--no-gif` 冲突，捕获时需要同时指定 `--run`。
+
+`report.json` 记录编码参数、抽帧时间和体积、聚焦、停顿、字体等提示。使用 `--vertical` 时另有 `review-9x16.png`。审阅文件建议仅留本地，体积限制只作用于 `demo.gif`。
+
+Windows 实测中，SVG Path Editor 的 28.46 秒演示从 5.67 MB 降至 1.88 MB，优化后宽 860 像素、每秒 8 帧。按[复现步骤](../evals/2026-12-04-long-workflows/README.md)录制展示版故事，再对其 `record.json` 执行上面的命令。不同录制的大小会有差异。
 
 ## 实际项目案例
 
@@ -74,7 +90,7 @@ CLI 可在 Windows、macOS 和 Linux 上直接运行，也可交给 Claude Code�
 | 录制与导出选项 | 可选设置 |
 |---|---|
 | 浏览器 | Playwright Chromium，或通过 `--browser auto` 使用本机 Chrome 或 Edge |
-| 分辨率 | 横屏 MP4 为 1920 × 1080，竖屏 MP4 为 1080 × 1920。GIF 的宽高各减半。需要放大细节时，可加 `--scale 2` 提高录制分辨率。 |
+| 分辨率 | 横屏 MP4 为 1920 × 1080，竖屏 MP4 为 1080 × 1920。GIF 默认宽高各减半，`--readme` 可进一步减小横屏动图宽度。需要放大细节时，可加 `--scale 2` 提高录制分辨率。 |
 | 画面样式 | 五套[主题预设](#主题预设与竖屏品牌配置)、浏览器或手机边框，以及独立的字幕区域 |
 
 ### 改动后要重跑哪一步

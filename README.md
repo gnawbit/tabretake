@@ -30,7 +30,7 @@ This records the bundled sample app. Open `demo/demo.gif` for the README animati
 With the CLI [installed](#try-the-bundled-demo), start your web app. In a fresh directory for this recording, replace the URL below with your app’s address. Use demo data you can reset, since `--run` repeats your actions after you save.
 
 ```bash
-tabretake capture --url http://localhost:3000 --out demo.json --run --vertical
+tabretake capture --url http://localhost:3000 --out demo.json --run --readme --vertical
 ```
 
 In the browser, perform a short task and click **Save & Finish** in the capture toolbar. TabRetake saves your steps in `demo.json`, replays them, and writes the media to `demo/`.
@@ -42,12 +42,28 @@ Keep `demo.json` with your project. After a UI change, start the app at the same
 If you rename a task in a captured story, update its name in the typing step and in any later `within` selector that uses the old name. Otherwise replay stops when it tries to find the original task.
 
 ```bash
-tabretake run --config demo.json --vertical
+tabretake run --config demo.json --readme --vertical
 ```
 
 This updates the files in `demo/`. To keep both takes, add `--out take-2`. [Share what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
 
 `last-success.json` lists the files from the completed export. If a retake fails during rendering, the previous export stays in place. The retry hint points to the new recording's separate timeline. Correct any invalid options and render it there without repeating browser actions.
+
+### Publish a README GIF
+
+Open `demo/review.png` for a timestamped sample of the final GIF. Check the actual GIF at README width, including the result and any private content. Copy an example from `demo/embed.md`, adjust the links relative to your README and replace the generic alt text. The CLI leaves your README untouched.
+
+To enforce a size limit without replaying the browser, render the saved timeline again.
+
+```bash
+tabretake render --config demo/record.json --out smaller --readme --max-size 2MB --json
+```
+
+`--readme` steadies nearby actions and fits explicit focus targets when zoom is automatic. It preserves the timeline. It tries up to six encodings for the landscape GIF. Without a limit it aims for 2 MB and warns if the smallest result is larger. With `--max-size` it fails with `GIF_SIZE_EXCEEDED` and reports the smallest measured size in `error.budget.smallestBytes`. The previous export stays intact. Use KB or MB for decimal units, KiB or MiB for binary units. This mode requires GIF export and `--run` during capture.
+
+`report.json` records the encoding, review timestamps and warnings about file size, focus, timing and fonts. Check `review-9x16.png` too when using `--vertical`. Keep the review files local. The size limit applies only to `demo.gif`.
+
+**Example.** On Windows, a 28.46 s SVG Path Editor walkthrough went from 5.67 MB to 1.88 MB at 860 px and 8 fps. [Reproduce the recording](evals/2026-12-04-long-workflows/README.md) with the presentation story, then run the command above against its `record.json`. Sizes vary by take.
 
 ## Example stories
 
@@ -74,7 +90,7 @@ Use the CLI on Windows, macOS or Linux, directly or through Claude Code, Codex o
 | Recording and export options | Available settings |
 |---|---|
 | Browser | Playwright Chromium, or local Chrome or Edge with `--browser auto` |
-| Resolution | Landscape MP4 is 1920 × 1080 and portrait MP4 is 1080 × 1920. GIFs are half those dimensions. Add `--scale 2` for a higher-resolution source when zooming in. |
+| Resolution | Landscape MP4 is 1920 × 1080 and portrait MP4 is 1080 × 1920. GIFs default to half those dimensions. `--readme` can reduce the landscape GIF width. Add `--scale 2` for a higher-resolution source when zooming in. |
 | Appearance | Five [theme presets](#theme-presets--vertical-branding), browser or phone frames, and a separate caption area |
 
 ### What to rerun after a change
