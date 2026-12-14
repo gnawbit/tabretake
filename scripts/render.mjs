@@ -2,6 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand, parseSize } from "./lib/options.mjs";
 import { encodeGif, optimizeGif } from "./lib/gif.mjs";
+import { writeReview } from "./lib/review.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
@@ -510,7 +511,7 @@ async function renderLayout({
   logLine(`Poster: ${posterPath} (${posterAt.toFixed(2)}s)`);
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
-  return { outputPath, moves: camera.moves, cropped: camera.cropped, artifacts, logs, gif };
+  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped, artifacts, logs, gif };
 }
 
 function marksToEvents(marks, videoW, videoH) {
@@ -682,8 +683,24 @@ export async function executeRender(values, {
   }
   const results = settled.map(result => result.value);
   const readme = results[0].gif;
-  if (readme && !readme.withinTarget) reporter.warn("GIF_SIZE_EXCEEDED: README GIF exceeds the 2 MB soft target.");
-  const artifacts = await publishTake(stage, outDir, [...recordedArtifacts, ...results.flatMap(result => result.artifacts)]);
+  let review, artifacts;
+  try {
+    if (readme) {
+      const captionsUnavailable = !values["no-captions"] && (record.events || []).some(e =>
+        e.caption && (!font || (!cjkFont && hasCjk(e.caption))));
+      review = await writeReview({ stage, record, duration: durationSec, results, captionsUnavailable });
+    }
+    artifacts = await publishTake(stage, outDir, [
+      ...recordedArtifacts, ...results.flatMap(result => result.artifacts), ...(review?.artifacts || []),
+    ]);
+  } catch (error) {
+    if (!takeDir) await rm(stage, { recursive: true, force: true });
+    throw error;
+  }
+  if (review) {
+    for (const warning of review.warnings) reporter.warn("README review: " + warning.code);
+    reporter.log(`Review: ${path.join(outDir, "report.json")} (open review.png before publishing)`);
+  }
   for (const result of results) result.logs.forEach(line => reporter.log(line.replaceAll(stage, outDir)));
   const last = results.at(-1) || null;
 
@@ -693,7 +710,8 @@ export async function executeRender(values, {
       ".\n",
   );
   return {
-    summary: { duration: durationSec, posterAt, artifacts, ...(readme && { readme }) },
+    summary: { duration: durationSec, posterAt, artifacts,
+      ...(readme && { readme, warnings: review.warnings, reviews: review.reviews }) },
     outputPath: path.join(outDir, path.basename(last.outputPath)),
   };
 }

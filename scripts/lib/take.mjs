@@ -9,6 +9,7 @@ export async function beginTake(outDir) {
 
 const exportFile = /^(?:demo-(?:16x9|9x16)\.mp4|demo(?:-9x16)?\.gif|poster(?:-9x16)?\.png)$/;
 const manifest = "last-success.json";
+const reviewFile = /^(?:review(?:-9x16)?\.png|report\.json|embed\.md)$/;
 
 // Keep unrelated files in --out (including --out .). The manifest is installed
 // last, under the same writer lock as its artifacts. Roll back failed renames.
@@ -34,13 +35,19 @@ export async function publishTake(stage, outDir, artifacts) {
     try {
       previous = JSON.parse(await readFile(path.join(outDir, manifest), "utf8")).artifacts || [];
     } catch (error) { if (error.code !== "ENOENT") throw error; }
-    const obsolete = previous.map(item => item.path).filter(file => exportFile.test(file) && !files.has(file));
+    const owned = new Set(previous.filter(item => ["review", "report", "embed"].includes(item.kind)).map(item => item.path));
+    const obsolete = previous.map(item => item.path).filter(file =>
+      (exportFile.test(file) || (reviewFile.test(file) && owned.has(file))) && !files.has(file));
     const backups = await mkdtemp(path.join(stage, ".previous-"));
     for (const file of [...new Set([...files, ...obsolete, manifest])]) {
       const dest = path.join(outDir, file);
       await mkdir(path.dirname(dest), { recursive: true });
       const info = await lstat(dest).catch(error => { if (error.code !== "ENOENT") throw error; });
       if (info && !info.isFile()) throw new Error(`Expected a regular output file: ${dest}`);
+      if (info && reviewFile.test(file) && !owned.has(file) &&
+          entries.some(entry => entry.path === file && entry.kind !== "screenshot")) {
+        throw commandError("OUTPUT_CONFLICT", `Refusing to overwrite unrelated ${file}. Choose a different output directory.`);
+      }
       const source = path.join(stage, file);
       const change = { dest, source };
       if (info) {
