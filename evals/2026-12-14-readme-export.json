@@ -1,0 +1,200 @@
+{
+  "date": "2026-12-14",
+  "candidate": "0.6.0",
+  "kind": "Local maintainer verification on Windows x64, Node 24.18.0",
+  "method": "Compare default and --readme renders of the same timeline. CityCore used --max-size 2MB. TodoMVC and My Mind also exported portrait. Times include the render command and vary with machine load.",
+  "fullMediaDecodes": 40,
+  "review": "Inspected optimized GIF samples, posters and last frames scaled to 860 and 390 px. Scores and readability were reviewed manually.",
+  "tests": {
+    "passed": 131,
+    "failed": 0,
+    "skipped": 1,
+    "skip": "Unix SIGTERM escalation on Windows"
+  },
+  "cleanTarball": "Installed in an empty directory. Verified CityCore strict export, TodoMVC retake failure at 1KB, unchanged previous GIF and recovery from the new timeline at 2MB with the app stopped.",
+  "cases": [
+    {
+      "project": "CityCore",
+      "recording": "saved",
+      "durationMs": 12013,
+      "standard": {
+        "bytes": 5091230,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 5,
+        "renderSeconds": 29.738
+      },
+      "readme": {
+        "bytes": 1738223,
+        "width": 860,
+        "fps": 8,
+        "cameraMoves": 5,
+        "renderSeconds": 31.364
+      },
+      "warnings": [
+        "LONG_ACTION_GAP",
+        "MISSING_RESULT_FOCUS"
+      ],
+      "review": "Five entries, street and score visible at 860 px. Small map text is hard to read at 390 px.",
+      "gifSha256": "1a151bbd5327115fb521e7aae9346c54a2cb3aff38531e9e20ddb6b0e49e638b"
+    },
+    {
+      "project": "TodoMVC",
+      "recording": "fresh",
+      "durationMs": 13117,
+      "standard": {
+        "bytes": 938712,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 7.018
+      },
+      "readme": {
+        "bytes": 518861,
+        "width": 640,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 9.068
+      },
+      "warnings": [
+        "MISSING_RESULT_FOCUS"
+      ],
+      "review": "Active and completed tasks are distinct. Filter controls are small on narrow displays.",
+      "gifSha256": "51e580bf1a2abaf7768eb78bcdb07b5df7bf727733995f70ccd4860c72bf311e"
+    },
+    {
+      "project": "Memos",
+      "recording": "saved",
+      "durationMs": 11110,
+      "standard": {
+        "bytes": 991778,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 6,
+        "renderSeconds": 5.579
+      },
+      "readme": {
+        "bytes": 991778,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 6,
+        "renderSeconds": 6.444
+      },
+      "warnings": [],
+      "review": "The closing search result and caption are distinct. The note text is small at 390 px.",
+      "gifSha256": "bd8c4ce0aa577934b8f4611b71b873638b4029a24b43ae4ef5545079be850db0"
+    },
+    {
+      "project": "My Mind",
+      "recording": "saved",
+      "durationMs": 8960,
+      "standard": {
+        "bytes": 948744,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 5.309
+      },
+      "readme": {
+        "bytes": 771892,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 5,
+        "renderSeconds": 6.107
+      },
+      "warnings": [],
+      "review": "Both node labels remain in frame. The narrow version favors the two nodes over the sidebar.",
+      "gifSha256": "3c1209e916e76c05c99ddf24a61adf5e66656cea1b277ff1015248ad8e1236ef"
+    },
+    {
+      "project": "SVG Path Editor",
+      "recording": "fresh",
+      "durationMs": 28461,
+      "standard": {
+        "bytes": 5666778,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 31,
+        "renderSeconds": 12.692
+      },
+      "readme": {
+        "bytes": 1877446,
+        "width": 860,
+        "fps": 8,
+        "cameraMoves": 23,
+        "renderSeconds": 19.62
+      },
+      "warnings": [],
+      "review": "The entire filled outline is visible at the end. The editor controls are small.",
+      "gifSha256": "1435ef25fc23537acc123fe434491fe0f306918badfbad32cf41eddda8d7723d"
+    },
+    {
+      "project": "Flexbox Froggy",
+      "recording": "fresh",
+      "durationMs": 53102,
+      "standard": {
+        "bytes": 7798328,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 22,
+        "renderSeconds": 23.723
+      },
+      "readme": {
+        "bytes": 2613142,
+        "width": 720,
+        "fps": 8,
+        "cameraMoves": 22,
+        "renderSeconds": 40.614
+      },
+      "warnings": [
+        "GIF_SIZE_EXCEEDED"
+      ],
+      "review": "The frog and final caption remain visible. The left edge of the editor is cropped on the closing focus.",
+      "gifSha256": "d7f84d56b81680876300fc5e4d363460fa3f804a82fd4b4538c749e21877027e"
+    },
+    {
+      "project": "2048 4ad15d4",
+      "recording": "fresh",
+      "durationMs": 5990,
+      "standard": {
+        "bytes": 544651,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 3.44
+      },
+      "readme": {
+        "bytes": 544651,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 4.201
+      },
+      "warnings": [],
+      "review": "The centered restart button works. The last frame shows two tiles.",
+      "gifSha256": "16a6b8de92fa99988f942bb0a387affbc9b86b9b25db616aef1ec50f52226b1b"
+    },
+    {
+      "project": "2048 560859f",
+      "recording": "fresh",
+      "durationMs": 5921,
+      "standard": {
+        "bytes": 373099,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 3.412
+      },
+      "readme": {
+        "bytes": 373099,
+        "width": 960,
+        "fps": 15,
+        "cameraMoves": 7,
+        "renderSeconds": 3.867
+      },
+      "warnings": [],
+      "review": "The same story activates the relocated button and ends on two tiles.",
+      "gifSha256": "8cc2dc9bd26347d235db44d2f07bb4ead598ae45085d5322f176c9e7c42c59f7"
+    }
+  ]
+}
