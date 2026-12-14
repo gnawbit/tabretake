@@ -1,7 +1,7 @@
 import path from "node:path";
 import { readdir, rmdir } from "node:fs/promises";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
-import { beginTake } from "./lib/take.mjs";
+import { beginTake, checkReadmeOutputs } from "./lib/take.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
@@ -26,13 +26,18 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     const rendered = await executeRender(values, { reporter });
     return { ...rendered.summary, outputPath: rendered.outputPath };
   }
+  const out = path.resolve(values.out || raw.out || "demo");
+  if (values.readme) {
+    const screenshots = raw.steps.filter(step => step.action === "screenshot" && step.file)
+      .map(step => path.join(out, step.file));
+    await checkReadmeOutputs(out, values.vertical, [configPath, ...screenshots]);
+  }
   try {
     await checkRenderDependencies();
   } catch (error) {
     error.stage = "render";
     throw error;
   }
-  const out = path.resolve(values.out || raw.out || "demo");
   const takeDir = await beginTake(out);
   let recordPath;
   try {

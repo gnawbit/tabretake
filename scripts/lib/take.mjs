@@ -9,7 +9,34 @@ export async function beginTake(outDir) {
 
 const exportFile = /^(?:demo-(?:16x9|9x16)\.mp4|demo(?:-9x16)?\.gif|poster(?:-9x16)?\.png)$/;
 const manifest = "last-success.json";
-const reviewFile = /^(?:review(?:-9x16)?\.png|report\.json|embed\.md)$/;
+const reviewFiles = new Set(["review.png", "review-9x16.png", "report.json", "embed.md"]);
+
+async function previousTake(outDir) {
+  let previous = [];
+  try {
+    previous = JSON.parse(await readFile(path.join(outDir, manifest), "utf8")).artifacts || [];
+  } catch (error) { if (error.code !== "ENOENT") throw error; }
+  const owned = new Set(previous.filter(item => ["review", "report", "embed"].includes(item.kind)).map(item => item.path));
+  return { previous, owned };
+}
+
+function outputConflict(file) {
+  return commandError("OUTPUT_CONFLICT", `Refusing to overwrite unrelated ${file}. Choose a different output directory.`);
+}
+
+// Fail before repeating app actions. publishTake rechecks ownership under the writer lock.
+export async function checkReadmeOutputs(outDir, vertical, inputs) {
+  const { owned } = await previousTake(outDir);
+  for (const file of reviewFiles) {
+    if (!vertical && file === "review-9x16.png") continue;
+    const dest = path.join(outDir, file);
+    if (inputs.some(input => path.relative(dest, input) === "")) {
+      throw commandError("OUTPUT_CONFLICT", `The story or a screenshot uses ${file}. Rename it before exporting README assets.`);
+    }
+    const info = await lstat(dest).catch(error => { if (error.code !== "ENOENT") throw error; });
+    if (info && (!info.isFile() || !owned.has(file))) throw outputConflict(file);
+  }
+}
 
 // Keep unrelated files in --out (including --out .). The manifest is installed
 // last, under the same writer lock as its artifacts. Roll back failed renames.
@@ -31,22 +58,18 @@ export async function publishTake(stage, outDir, artifacts) {
   });
   const changes = [];
   try {
-    let previous = [];
-    try {
-      previous = JSON.parse(await readFile(path.join(outDir, manifest), "utf8")).artifacts || [];
-    } catch (error) { if (error.code !== "ENOENT") throw error; }
-    const owned = new Set(previous.filter(item => ["review", "report", "embed"].includes(item.kind)).map(item => item.path));
+    const { previous, owned } = await previousTake(outDir);
     const obsolete = previous.map(item => item.path).filter(file =>
-      (exportFile.test(file) || (reviewFile.test(file) && owned.has(file))) && !files.has(file));
+      (exportFile.test(file) || (reviewFiles.has(file) && owned.has(file))) && !files.has(file));
     const backups = await mkdtemp(path.join(stage, ".previous-"));
     for (const file of [...new Set([...files, ...obsolete, manifest])]) {
       const dest = path.join(outDir, file);
       await mkdir(path.dirname(dest), { recursive: true });
       const info = await lstat(dest).catch(error => { if (error.code !== "ENOENT") throw error; });
       if (info && !info.isFile()) throw new Error(`Expected a regular output file: ${dest}`);
-      if (info && reviewFile.test(file) && !owned.has(file) &&
+      if (info && reviewFiles.has(file) && !owned.has(file) &&
           entries.some(entry => entry.path === file && entry.kind !== "screenshot")) {
-        throw commandError("OUTPUT_CONFLICT", `Refusing to overwrite unrelated ${file}. Choose a different output directory.`);
+        throw outputConflict(file);
       }
       const source = path.join(stage, file);
       const change = { dest, source };

@@ -10,6 +10,7 @@ import { resolveTheme } from "./lib/themes.mjs";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
 export { captureReplayCommand } from "./lib/replay-command.mjs";
 import { runPipeline } from "./run.mjs";
+import { checkReadmeOutputs } from "./lib/take.mjs";
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -1008,6 +1009,9 @@ function captureFeedback(stage) {
 
 async function captureToFile(values, parsedUrl, reporter) {
   const outPath = path.resolve(values.out);
+  if (values.readme) {
+    await checkReadmeOutputs(path.resolve(values["media-out"] || "demo"), values.vertical, [outPath]);
+  }
   if (!values.force) {
     try {
       await access(outPath);
