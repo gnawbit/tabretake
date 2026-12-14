@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 — Unreleased
+
+- Add `--readme` to `capture --run`, `run` and `render`. The landscape GIF targets 2 MB and keeps the smallest candidate with a warning if needed. Set `--max-size 2MB` to enforce a strict limit and keep the previous take on failure.
+- Steady nearby camera moves and fit visible focus targets in README mode without cutting the recording. Explicit zoom and full-view steps still take precedence.
+- Generate timestamped GIF review sheets, `report.json` and `embed.md`. JSON responses expose encoding details, review times and warnings. Review these files for private content before sharing.
+
 ## 0.5.11 — 2026-12-04
 
 - Capture spreadsheet cells by their row and column headers, and preserve click positions on SVG drawing surfaces.
