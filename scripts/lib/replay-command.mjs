@@ -10,10 +10,10 @@ export function captureReplayCommand(values, { storyPath, recordPath, storageSta
   const args = ["--config", displayPath(recordPath || storyPath)];
   if (!recordPath && (!next || values["media-out"])) args.push("--out", displayPath(values["media-out"] || "demo"));
   if (next || values.vertical) args.push("--vertical");
-  for (const flag of ["no-gif", "no-captions"]) {
+  for (const flag of ["no-gif", "no-captions", "readme"]) {
     if (values[flag]) args.push(`--${flag}`);
   }
-  for (const flag of ["zoom", "vertical-zoom", "zoom-duration", "poster-at", "preset"]) {
+  for (const flag of ["zoom", "vertical-zoom", "zoom-duration", "poster-at", "preset", "max-size"]) {
     if (values[flag] !== undefined) args.push(`--${flag}`, values[flag]);
   }
   if (!recordPath && storageState) args.push("--storage-state", displayPath(storageState));

@@ -14,6 +14,8 @@ const browserOptions = {
 };
 
 const renderStyleOptions = {
+  readme: { type: "boolean", default: false },
+  "max-size": { type: "string" },
   "no-gif": { type: "boolean", default: false },
   "no-captions": { type: "boolean", default: false },
   vertical: { type: "boolean", default: false },
@@ -114,7 +116,29 @@ commandOptions.preview = {
 };
 
 export function parseCommand(command, argv) {
-  return parseArgs({ args: argv, options: commandOptions[command], strict: true, allowPositionals: false });
+  const parsed = parseArgs({ args: argv, options: commandOptions[command], strict: true, allowPositionals: false });
+  const { values } = parsed;
+  if (values.readme && (values["no-gif"] || (command === "capture" && !values.run))) {
+    throw commandError("INVALID_CONFIG", "--readme requires GIF export and capture requires --run.");
+  }
+  if (values["max-size"] !== undefined) {
+    if (!values.readme) throw commandError("INVALID_CONFIG", "--max-size requires --readme.");
+    parseSize(values["max-size"]);
+  }
+  return parsed;
+}
+
+const units = { KB: 1000, MB: 1000000, KIB: 1024, MIB: 1048576 };
+
+export function parseSize(value) {
+  const match = /^(\d+)(?:\.(\d+))?\s*(Ki?B|Mi?B)$/i.exec(value.trim());
+  if (match) {
+    // Round down exactly, including decimal limits such as 1.001KB.
+    const [, whole, fraction = "", unit] = match;
+    const bytes = BigInt(whole + fraction) * BigInt(units[unit.toUpperCase()]) / 10n ** BigInt(fraction.length);
+    if (bytes > 0 && bytes <= Number.MAX_SAFE_INTEGER) return Number(bytes);
+  }
+  throw commandError("INVALID_CONFIG", "--max-size must specify a positive byte budget in KB, MB, KiB or MiB, e.g. 2MB.");
 }
 
 export function parseViewport(value, fallback = { width: 1440, height: 810 }) {

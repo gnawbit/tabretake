@@ -26,6 +26,7 @@ Examples:
   tabretake capture --url https://your-app.com --run --vertical
   tabretake init --url https://your-app.com --auto
   tabretake run --config demo.json --vertical
+  tabretake run --config demo.json --readme --max-size 2MB
   tabretake mark --video recording.mp4
   tabretake record --config examples/story.json --out demo
 
@@ -43,6 +44,8 @@ Options:
   --vertical-zoom     Override portrait zoom (1–10; default desktop focus without overrides: 1.8).
   --video             Use an existing screen recording; the config needs "marks".
   --no-gif            Skip GIF export.
+  --readme            Optimize the landscape GIF and write review sheets, report.json and embed.md (capture --run, run, render).
+  --max-size          Strict --readme GIF limit in KB, MB, KiB or MiB (otherwise aim for 2 MB).
   --no-captions       Suppress captions and portrait text overlays.
   --browser           Browser channel: auto (default), chromium, chrome or msedge.
   --preset            Brand theme preset: ${PRESET_NAMES.join(", ")}.
