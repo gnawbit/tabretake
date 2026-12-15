@@ -3,7 +3,9 @@
 ## 0.6.1
 
 - Recognize Japanese kana, Hangul syllables and supplementary ideographs when selecting CJK fonts for captions and portrait text. Thanks to @shiwng for [#3](https://github.com/gnawbit/tabretake/pull/3).
-- Prefer an installed Korean font for portrait titles, badges, subtitles and calls to action containing Hangul. Use system font fallback for lines that mix Hangul and Chinese characters, and warn if no Korean font is found.
+- Support halfwidth katakana and decomposed Hangul. Check Korean fonts separately in `doctor` and use system font fallback for mixed Korean and Chinese text.
+- Render apostrophes, percent signs and markup literally in portrait text. Fit each line within 40 px side margins and preserve the previous take if the text cannot fit.
+- Identify resized fields and font fallback in CLI JSON and README reports without including the original text.
 
 ## 0.6.0
 

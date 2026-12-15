@@ -354,8 +354,15 @@ Choose a built-in `brand.preset` (`midnight`, `daylight`, `paper`, `slate`, or `
 }
 ```
 
-`titleLines` is capped at two lines. `watermark: false` removes the small
-TabRetake mark. Chinese text automatically uses a CJK font.
+`titleLines` accepts up to two lines. `watermark: false` removes the TabRetake mark.
+Write apostrophes and percent signs literally. Portrait text keeps 40 px side
+margins. Each line shrinks only as needed, down to 28 px for titles, 20 px for
+subtitles and calls to action, or 18 px for badges. Smaller explicit sizes stay
+unchanged. If a line still cannot fit, shorten the named field or split the title
+and render again. The previous export stays intact.
+
+Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
+and `FONT_FALLBACK`. Run `tabretake doctor` to check CJK and Korean fonts.
 
 Both 16:9 landscape and 9:16 portrait outputs fit the source video's aspect ratio
 and reserve dedicated space below the content for captions. For a mobile flow,

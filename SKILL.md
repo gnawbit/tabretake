@@ -122,6 +122,9 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
 4. Inspect the generated poster and video, then return clickable paths to the actual
    artifacts. Re-record after flow changes; re-render `record.json` after caption,
    zoom, or theme preset changes. Output videos have no audio.
+   Check `warnings` for `FONT_FALLBACK` and `PORTRAIT_TEXT_RESIZED` and inspect the
+   named fields. For `PORTRAIT_TEXT_TOO_LONG`, shorten the text or split the title
+   across two `vertical.titleLines` entries before re-rendering.
 
 ## Publish a README demo
 
