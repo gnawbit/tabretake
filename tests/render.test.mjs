@@ -78,6 +78,66 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     { skip: !hasWindowsFont("malgun.ttf") || !hasWindowsFont("msyh.ttc") },
     () => expectDistinctTitles(["한简视", "한频录"]));
 
+  await t.test("halfwidth katakana uses distinct glyphs",
+    { skip: !hasWindowsFont("msyh.ttc") }, () => expectDistinctTitles(["ｶﾀｶﾅ", "ﾃｽﾄﾓ"]));
+
+  await t.test("portrait text renders apostrophes, literal percentages and markup in every field", async () => {
+    const label = "What's 50% <off> & 100%?";
+    await save({ video: "source.mp4", marks: [], vertical: {
+      titleLines: ["Save 50%", label], badge: label, subtitle: label, cta: label,
+    } });
+    await exec(process.execPath, [cli, "render", "--config", config, "--out", out, "--vertical", "--no-gif"],
+      { windowsHide: true, timeout: 60000 });
+    for (const top of [180, 250, 320, 398, 1740]) {
+      const mask = await sharp(path.join(out, "poster-9x16.png"))
+        .extract({ left: 0, top, width: 1080, height: 45 }).greyscale().threshold(120).raw().toBuffer();
+      assert.ok(mask.filter(Boolean).length > 100, `missing portrait text at y=${top}`);
+    }
+  });
+
+  await t.test("wide portrait text fits the safe area and reports the field without leaking content", async () => {
+    const title = "Confidential " + "W".repeat(23);
+    await save({ video: "source.mp4", marks: [], vertical: { titleLines: [title], titleSize: 60, subtitle: "한글 简体中文" } });
+    const args = ["render", "--config", config, "--out", out, "--vertical", "--json"];
+    const render = (...extra) => exec(process.execPath, [cli, ...args, ...extra], { windowsHide: true, timeout: 60000 });
+    const { stdout } = await render("--readme");
+    const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8"));
+    assert.deepEqual(JSON.parse(stdout).warnings, report.warnings);
+    const warning = report.warnings.find(w => w.code === "PORTRAIT_TEXT_RESIZED");
+    assert.equal(warning.field, "vertical.titleLines[0]");
+    assert.ok(warning.size >= 28 && warning.size < 60);
+    const fallback = report.warnings.find(w => w.code === "FONT_FALLBACK");
+    assert.equal(fallback.field, "vertical.subtitle");
+    assert.equal(fallback.layout, "vertical");
+    assert.ok(fallback.reason && fallback.hint);
+    assert.doesNotMatch(JSON.stringify(report), /Confidential|한글/);
+    const pixels = await sharp(path.join(out, "poster-9x16.png"))
+      .extract({ left: 0, top: 250, width: 1080, height: 65 }).greyscale().threshold(160).raw().toBuffer();
+    assert.ok(pixels.some(Boolean));
+    assert.ok(!pixels.some((v, i) => v && (i % 1080 < 40 || i % 1080 >= 1040)));
+    const normal = JSON.parse((await render("--no-gif")).stdout);
+    assert.deepEqual(normal.warnings, [warning, fallback]);
+    const previous = await readFile(path.join(out, "poster-9x16.png"));
+    await save({ video: "source.mp4", marks: [], vertical: { titleLines: [title.repeat(10)] } });
+    await assert.rejects(render("--no-gif"), error => {
+      const { error: detail } = JSON.parse(error.stdout);
+      assert.equal(detail.code, "PORTRAIT_TEXT_TOO_LONG");
+      assert.match(detail.message, /vertical\.titleLines\[0\]/);
+      assert.doesNotMatch(error.stdout, /Confidential/);
+      return true;
+    });
+    assert.deepEqual(await readFile(path.join(out, "poster-9x16.png")), previous);
+    await save({ video: "source.mp4", marks: [], vertical: { cta: "Try it", ctaY: 1920 } });
+    await assert.rejects(render("--no-gif"), error => {
+      const { error: detail } = JSON.parse(error.stdout);
+      assert.equal(detail.code, "PORTRAIT_TEXT_OUT_OF_BOUNDS");
+      assert.match(detail.message, /vertical\.cta/);
+      return true;
+    });
+    const hidden = JSON.parse((await render("--no-gif", "--no-captions")).stdout);
+    assert.equal(hidden.warnings, undefined);
+  });
+
   await t.test("imported audio is disclosed and exports are silent", async () => {
     const voiced = path.join(temp, "with-tone.mp4");
     await ffmpeg(["-i", source, "-f", "lavfi", "-i", "sine=frequency=440:duration=0.6",

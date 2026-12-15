@@ -64,6 +64,10 @@ export async function diagnose({
     if (!fonts.cjk()) throw new Error("CJK font not found");
     return "CJK font found";
   });
+  await check("font.korean", false, "For Hangul, install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK.", () => {
+    if (!fonts.cjk({ korean: true })) throw new Error("Korean font not found");
+    return "Korean font found";
+  });
   const errors = checks.filter((check) => check.status === "error").length;
   const warnings = checks.filter((check) => check.status === "warning").length;
   return { schemaVersion, version, ok: errors === 0, checks, summary: { errors, warnings } };

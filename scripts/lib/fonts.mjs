@@ -39,12 +39,16 @@ function windowsFonts(env, files) {
 
 function defaultFcMatch(pattern) {
   try {
-    return execFileSync("fc-match", ["-f", "%{file}\n", pattern], {
+    const [file, languages] = execFileSync("fc-match", ["-f", "%{file}\n%{lang}\n", pattern], {
       encoding: "utf8",
       windowsHide: true,
       timeout: 1500,
       stdio: ["ignore", "pipe", "ignore"],
-    }).split(/\r?\n/)[0]?.trim() || null;
+    }).split(/\r?\n/);
+    // Fontconfig can return its default Latin font even for a language it cannot match.
+    const language = pattern.split(":lang=")[1];
+    if (language && !languages?.split("|").includes(language)) return null;
+    return file?.trim() || null;
   } catch {
     return null;
   }
@@ -95,27 +99,31 @@ export function findFont({
     || findCjkFont({ exists, env, platform, fcMatch });
 }
 
-const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]|[\u{20000}-\u{2fa1f}]/u;
+const CJK = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Katakana}\p{Script=Hiragana}\u3040-\u30ff\uff61-\uff9f]/u;
+
+// Request installed families by name. Registering a new file with Sharp while
+// the other layout renders can change the font map used by its captions.
+const families = {
+  latin: "Segoe UI, Helvetica, DejaVu Sans, sans-serif",
+  cjk: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif",
+  korean: "Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR, NanumGothic, sans-serif",
+};
 
 export function hasCjk(text) {
   return CJK.test(String(text || ""));
 }
 
-export function createTitleFontPicker(font, cjkFont, options = {}) {
+export function createTitleFontPicker(cjkFont, options = {}) {
   let koreanFont;
-  return (text) => {
+  return (value) => {
+    const text = String(value).normalize("NFC");
     if (!/\p{Script=Hangul}/u.test(text)) {
-      return { text, fontfile: hasCjk(text) ? cjkFont || font : font };
+      if (!hasCjk(text)) return { text, family: families.latin };
+      return { text, family: families.cjk, fallback: cjkFont ? null : "missing-cjk-font" };
     }
     if (koreanFont === undefined) koreanFont = findCjkFont({ ...options, korean: true });
-    // A single drawtext font can support Hangul but lack Chinese characters on the same line.
-    const useFallback = !koreanFont || koreanFont === font || /\p{Script=Han}/u.test(text);
-    return {
-      text: text.normalize("NFC"),
-      // Sharp shares its font map across layouts. Use the same base font as CJK captions.
-      fontfile: useFallback ? cjkFont || font : koreanFont,
-      missingKorean: !koreanFont,
-      useFallback,
-    };
+    const mixed = /\p{Script=Han}/u.test(text);
+    return { text, family: mixed ? families.cjk : families.korean,
+      fallback: !koreanFont ? "missing-korean-font" : mixed ? "mixed-scripts" : null };
   };
 }

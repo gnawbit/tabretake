@@ -67,7 +67,8 @@ test("doctor JSON is a single report and rejects unknown arguments", async () =>
   );
   assert.equal(stderr, "");
   assert.equal(report.version, version);
-  assert.equal(report.checks.length, 8);
+  assert.equal(report.checks.length, 9);
+  assert.ok(report.checks.some(c => c.id === "font.korean" && !c.required));
   assert.equal(report.ok, report.summary.errors === 0);
   assert.equal(result.code || 0, report.ok ? 0 : 1);
   await assert.rejects(run(["doctor", "--json", "--unknown"]), (error) => {
@@ -87,7 +88,7 @@ test("doctor JSON is a single report and rejects unknown arguments", async () =>
 test("missing optional fonts warn; failed native binaries block readiness", async () => {
   const options = { fonts: { latin: () => null, cjk: () => null } };
   const report = await diagnose(options);
-  assert.equal(report.summary.warnings, 2);
+  assert.equal(report.summary.warnings, 3);
   assert.ok(report.checks.filter((c) => c.id.startsWith("font.")).every((c) => !c.required));
   assert.equal(report.ok, report.checks.every((c) => c.status !== "error"));
   const broken = await diagnose({ ...options, run: async () => { throw new Error("Cannot execute binary"); } });
@@ -261,8 +262,10 @@ test("media runner enforces timeouts and doctor supports FFmpeg path overrides",
     const report = await diagnose({
       checkBrowser: async () => {},
       run: async (file) => ({ stdout: file === "/custom/ffmpeg" ? "ffmpeg version 7.1-custom" : "ffprobe version 7.1", stderr: "" }),
-      fonts: { latin: () => "Arial", cjk: () => "SimHei" },
+      fonts: { latin: () => "Arial", cjk: ({ korean } = {}) => korean ? null : "SimHei" },
     });
+    assert.equal(report.checks.find(c => c.id === "font.cjk").status, "ok");
+    assert.equal(report.checks.find(c => c.id === "font.korean").status, "warning");
     const ffmpegCheck = report.checks.find((c) => c.id === "ffmpeg");
     assert.equal(ffmpegCheck.status, "ok");
     assert.match(ffmpegCheck.detail, /7\.1-custom \(override\)/);

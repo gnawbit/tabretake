@@ -5,9 +5,9 @@ import { encodeGif, optimizeGif } from "./lib/gif.mjs";
 import { writeReview } from "./lib/review.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
-import { createTitleFontPicker, findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
+import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
-import { createCaptionLayers, createTitleLayer } from "./lib/captions.mjs";
+import { createCaptionLayers, createPortraitLayer } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { createReporter } from "./lib/report.mjs";
 import { beginTake, publishTake } from "./lib/take.mjs";
@@ -120,23 +120,6 @@ function escapeXml(s) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;");
-}
-
-function escapeDrawtext(s) {
-  return String(s)
-    .replace(/\\/g, "\\\\")
-    .replace(/:/g, "\\:")
-    .replace(/'/g, "\\'")
-    .replace(/%/g, "\\%")
-    .replace(/,/g, "\\,")
-    .replace(/;/g, "\\;")
-    .replace(/\[/g, "\\[")
-    .replace(/\]/g, "\\]")
-    .replace(/\n/g, "\\n");
-}
-
-function fontPathForFilter(font) {
-  return font.replace(/\\/g, "/").replace(/:/g, "\\:");
 }
 
 export async function checkRenderDependencies() {
@@ -309,71 +292,35 @@ async function makePhoneFrame(file, layout, theme, vertical = {}) {
   await writeSvgLayer(svg, file);
 }
 
-async function buildVerticalChrome({ font, cjkFont, hostname, layout, vertical, theme, assetsDir, durationSec, warn }) {
-  if (!font || !layout.title) return { filter: "", layers: [] };
-
-  const pickFont = createTitleFontPicker(font, cjkFont);
-  const accentHex = String(theme.accent || "#6C5CE7").replace("#", "0x");
+async function buildVerticalChrome({ font, cjkFont, hostname, layout, vertical, theme, assetsDir, durationSec }) {
+  if (!font || !layout.title) return { layers: [], warnings: [] };
   const c = theme.chrome;
-  const filters = [];
-  const layers = [];
-
-  function label(value, size, color, y, box = 0, alpha = 0) {
-    const selected = pickFont(value);
-    if (selected.useFallback) {
-      layers.push({ ...selected, size, color, y, box, background: { ...hexToRgb(theme.accent), alpha } });
-      return;
-    }
-    const { text, fontfile } = selected;
-    const backdrop = box ? `box=1:boxcolor=${accentHex}@${alpha}:boxborderw=${box}:` : "";
-    filters.push(
-      `drawtext=fontfile='${fontPathForFilter(fontfile)}':text='${escapeDrawtext(text)}':` +
-      `fontsize=${size}:fontcolor=${color}:${backdrop}x=(w-text_w)/2:y=${y}`,
-    );
-  }
-
-  label(vertical.badge || "PRODUCT DEMO", 20, c.text, layout.title.pillY, 12, c.badgeBoxAlpha);
-
-  const titleLines =
-    Array.isArray(vertical.titleLines) && vertical.titleLines.length
-      ? vertical.titleLines.slice(0, 2)
-      : [hostname || "your-app.com"];
-  const titleSize = Number(
-    vertical.titleSize || (Array.isArray(vertical.titleLines) ? 52 : 30),
-  );
-  const startY = Number(
-    vertical.titleY ?? layout.title.pillY + (Array.isArray(vertical.titleLines) ? 70 : 50),
-  );
-
-  titleLines.forEach((line, index) => {
-    label(line, titleSize, c.text, startY + index * (titleSize + 18));
+  const labels = [{
+    field: "vertical.badge", text: vertical.badge || "PRODUCT DEMO", size: 20, minSize: 18,
+    color: c.text, y: layout.title.pillY, box: 12, alpha: c.badgeBoxAlpha,
+  }];
+  const custom = Array.isArray(vertical.titleLines) && vertical.titleLines.length > 0;
+  const lines = custom ? vertical.titleLines.slice(0, 2) : [hostname || "your-app.com"];
+  const size = Number(vertical.titleSize || (custom ? 52 : 30));
+  const startY = Number(vertical.titleY ?? layout.title.pillY + (custom ? 70 : 50));
+  lines.forEach((text, i) => labels.push({
+    field: custom ? `vertical.titleLines[${i}]` : "displayUrl", text, size, minSize: 28,
+    color: c.text, y: startY + i * (size + 18),
+  }));
+  if (vertical.subtitle) labels.push({
+    field: "vertical.subtitle", text: vertical.subtitle, size: Number(vertical.subtitleSize || 26),
+    minSize: 20, color: c.muted, y: startY + lines.length * (size + 18) + Number(vertical.subtitleGap ?? 8),
   });
-
-  if (vertical.subtitle) {
-    const subtitleY = startY + titleLines.length * (titleSize + 18) + Number(vertical.subtitleGap ?? 8);
-    label(vertical.subtitle, Number(vertical.subtitleSize || 26), c.muted, subtitleY);
-  }
-  if (vertical.cta) {
-    label(vertical.cta, Number(vertical.ctaSize || 28), c.ctaText, Number(vertical.ctaY ?? 1740), 18, 0.92);
-  }
-
-  if (vertical.watermark !== false && layout.watermark) {
-    filters.push(
-      `drawtext=fontfile='${fontPathForFilter(font)}':text='TabRetake':` +
-        `fontsize=${layout.watermark.size}:fontcolor=${c.watermark}:` +
-        `x=(w-text_w)/2:y=${layout.watermark.y}`,
-    );
-  }
-
-  if (layers.some((layer) => layer.missingKorean)) {
-    warn("No dedicated Korean font found. Check portrait text or install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK.");
-  }
-  return {
-    filter: filters.join(","),
-    layers: await Promise.all(layers.map((layer, index) => createTitleLayer({
-      ...layer, file: path.join(assetsDir, `title-${index}.png`), width: layout.width, durationSec,
-    }))),
-  };
+  if (vertical.cta) labels.push({
+    field: "vertical.cta", text: vertical.cta, size: Number(vertical.ctaSize || 28),
+    minSize: 20, color: c.ctaText, y: Number(vertical.ctaY ?? 1740), box: 18, alpha: 0.92,
+  });
+  if (vertical.watermark !== false && layout.watermark) labels.push({
+    field: "vertical.watermark", text: "TabRetake", size: layout.watermark.size,
+    minSize: layout.watermark.size, color: c.watermark, y: layout.watermark.y,
+  });
+  return createPortraitLayer({ labels, layout, cjkFont, theme,
+    file: path.join(assetsDir, "portrait-text.png"), durationSec });
 }
 
 async function renderLayout({
@@ -397,7 +344,6 @@ async function renderLayout({
   limit,
   explicitZoom,
   posterAt,
-  warn,
 }) {
   const logs = [];
   const logLine = (msg) => logs.push(msg);
@@ -441,7 +387,7 @@ async function renderLayout({
       events: record.events || [], durationSec, font, cjkFont, layout, assetsDir, theme,
     }),
     buildVerticalChrome({
-      font, cjkFont, hostname, layout, vertical: record.config?.vertical || {}, theme, assetsDir, durationSec, warn,
+      font, cjkFont, hostname, layout, vertical: record.config?.vertical || {}, theme, assetsDir, durationSec,
     }),
   ]);
   const layers = [...captions, ...chrome.layers];
@@ -458,7 +404,7 @@ async function renderLayout({
       `enable='gte(t,${layer.start})*lt(t,${layer.end})'[caption${i}]`);
     lastLayer = `caption${i}`;
   });
-  graph.push(chrome.filter ? `[${lastLayer}]${chrome.filter}[v]` : `[${lastLayer}]null[v]`);
+  graph.push(`[${lastLayer}]null[v]`);
 
   const outputPath = path.join(outDir, layout.video);
   await ffmpeg([
@@ -506,7 +452,7 @@ async function renderLayout({
   logLine(`Poster: ${posterPath} (${posterAt.toFixed(2)}s)`);
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
-  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped, artifacts, logs, gif };
+  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped, warnings: chrome.warnings, artifacts, logs, gif };
 }
 
 function marksToEvents(marks, videoW, videoH) {
@@ -634,12 +580,6 @@ export async function executeRender(values, {
   }
   const font = values["no-captions"] ? null : findFont();
   const cjkFont = values["no-captions"] ? null : findCjkFont();
-  if (!values["no-captions"] && !font) {
-    reporter.warn("No system font found; captions will be skipped.");
-  }
-  if (!values["no-captions"] && !cjkFont) {
-    reporter.warn("No CJK font found; Chinese captions may render as boxes.");
-  }
 
   const theme = resolveTheme(record.config?.brand, values.preset);
   const frameMode = record.config?.brand?.frame || "auto";
@@ -664,7 +604,6 @@ export async function executeRender(values, {
     font,
     cjkFont,
     hostname,
-    warn: (message) => reporter.warn(message),
     noGif: values["no-gif"],
     readme: values.readme,
     explicitZoom: values.zoom !== undefined || (layout.key === "vertical" && !useDefaultPortraitFocus &&
@@ -679,11 +618,15 @@ export async function executeRender(values, {
   }
   const results = settled.map(result => result.value);
   const readme = results[0].gif;
+  if (!values["no-captions"] && !font && values.vertical) {
+    results[1].warnings.push({ code: "PORTRAIT_TEXT_UNAVAILABLE", layout: "vertical", field: "vertical",
+      hint: "Portrait text was skipped. Install a system font and run tabretake doctor." });
+  }
+  const captionsUnavailable = !values["no-captions"] && (record.events || []).some(e =>
+    e.caption && (e.tEnd ?? e.t) < durationSec * 1000 && (!font || (!cjkFont && hasCjk(e.caption))));
   let review, artifacts;
   try {
     if (readme) {
-      const captionsUnavailable = !values["no-captions"] && (record.events || []).some(e =>
-        e.caption && (!font || (!cjkFont && hasCjk(e.caption))));
       review = await writeReview({ stage, record, duration: durationSec, results, captionsUnavailable });
     }
     artifacts = await publishTake(stage, outDir, [
@@ -693,8 +636,14 @@ export async function executeRender(values, {
     if (!takeDir) await rm(stage, { recursive: true, force: true });
     throw error;
   }
+  const warnings = review?.warnings ?? results.flatMap(result => result.warnings);
+  if (!review && captionsUnavailable) warnings.push({ code: "CAPTIONS_UNAVAILABLE" });
+  for (const warning of warnings) {
+    if (warning.code === "CAPTIONS_UNAVAILABLE") reporter.warn("CAPTIONS_UNAVAILABLE: Check caption fonts with tabretake doctor.");
+    else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
+    else reporter.warn("README review: " + warning.code);
+  }
   if (review) {
-    for (const warning of review.warnings) reporter.warn("README review: " + warning.code);
     reporter.log(`Review: ${path.join(outDir, "report.json")} (open review.png before publishing)`);
   }
   for (const result of results) result.logs.forEach(line => reporter.log(line.replaceAll(stage, outDir)));
@@ -707,7 +656,8 @@ export async function executeRender(values, {
   );
   return {
     summary: { duration: durationSec, posterAt, artifacts,
-      ...(readme && { readme, warnings: review.warnings, reviews: review.reviews }) },
+      ...(readme && { readme, reviews: review.reviews }),
+      ...((readme || warnings.length) && { warnings }) },
     outputPath: path.join(outDir, path.basename(last.outputPath)),
   };
 }

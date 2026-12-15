@@ -1,6 +1,8 @@
 import path from "node:path";
 import { loadSharp } from "./optional-dependencies.mjs";
-import { hasCjk } from "./fonts.mjs";
+import { createTitleFontPicker, hasCjk } from "./fonts.mjs";
+import { commandError } from "./report.mjs";
+import { hexToRgb } from "./themes.mjs";
 
 const escapeMarkup = (text) => String(text).replace(/&/g, "&amp;")
   .replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -12,13 +14,75 @@ async function writeTextLayer(sharp, rendered, { box, background, file, width, y
   return { file, start, end, x: Math.floor((width - info.width) / 2), y };
 }
 
-export async function createTitleLayer({ text, fontfile, size, color, box, background, file, width, y, durationSec }) {
+async function fitLabel(sharp, label, available) {
+  const { text, field, family, color, size, minSize } = label;
+  const hint = field.startsWith("vertical.titleLines")
+    ? "Shorten the title or split it across two vertical.titleLines entries."
+    : "Shorten the text in " + field + ".";
+  const tooLong = () => commandError("PORTRAIT_TEXT_TOO_LONG", field + " does not fit the portrait safe area.", { hint });
+  const minimum = Math.min(minSize, size);
+  const markup = `<span foreground="${color.replace("0x", "#")}">${escapeMarkup(text)}</span>`;
+  let current = size;
+  // Measure the same pixels we composite. Keep the user's size when it fits.
+  while (true) {
+    const image = sharp({ text: { text: markup, font: `${family} ${current}`, rgba: true, dpi: 72 } });
+    let width;
+    try {
+      ({ width } = await image.metadata());
+    } catch (error) {
+      // Pango can reject extremely wide surfaces before returning their width.
+      if (!/too big|too large/i.test(error.message)) throw error;
+      width = Infinity;
+    }
+    if (width <= available) {
+      const { data, info } = await image.png().toBuffer({ resolveWithObject: true });
+      if (info.width <= available) return { data, ...info, size: current };
+      width = info.width;
+    }
+    if (current <= minimum) throw tooLong();
+    current = Math.max(minimum, Math.min(current - 1, Math.floor(current * available / width)));
+  }
+}
+
+export async function createPortraitLayer({ labels, layout, cjkFont, theme, file, durationSec }) {
   const sharp = await loadSharp();
-  const rendered = await sharp({ text: {
-    text: `<span foreground="${color.replace("0x", "#")}">${escapeMarkup(text)}</span>`,
-    font: `sans-serif ${size}`, fontfile, rgba: true, dpi: 72,
-  } }).png().toBuffer({ resolveWithObject: true });
-  return writeTextLayer(sharp, rendered, { box, background, file, width, y: y - box, start: 0, end: durationSec });
+  const pick = createTitleFontPicker(cjkFont);
+  const overlays = [], warnings = [];
+  const { width, height } = layout;
+  for (const label of labels) {
+    const { field, size, box = 0, alpha = 0 } = label;
+    if (!label.text.trim()) continue;
+    const selected = pick(label.text);
+    if (selected.fallback) {
+      const hint = selected.fallback === "missing-korean-font"
+        ? "Check Hangul or install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK."
+        : selected.fallback === "missing-cjk-font" ? "Check the text or install Noto Sans CJK."
+        : "Check that both Hangul and Chinese characters are visible.";
+      warnings.push({ code: "FONT_FALLBACK", layout: layout.key, field, reason: selected.fallback, hint });
+    }
+    const rendered = await fitLabel(sharp, { ...label, ...selected }, width - 2 * (40 + box));
+    if (rendered.size < size) warnings.push({
+      code: "PORTRAIT_TEXT_RESIZED", layout: layout.key, field, requestedSize: size, size: rendered.size,
+      hint: "Shorten the text if the reduced size is hard to read.",
+    });
+    const left = Math.floor((width - rendered.width) / 2);
+    const top = Math.round(label.y);
+    if (top < box || top + rendered.height + box > height) {
+      throw commandError("PORTRAIT_TEXT_OUT_OF_BOUNDS", field + " extends outside the portrait frame.", {
+        hint: "Check the vertical position, line breaks and font size.",
+      });
+    }
+    if (box) overlays.push({
+      input: { create: { width: rendered.width + 2 * box, height: rendered.height + 2 * box,
+        channels: 4, background: { ...hexToRgb(theme.accent), alpha } } },
+      left: left - box, top: top - box,
+    });
+    overlays.push({ input: rendered.data, left, top });
+  }
+  if (!overlays.length) return { layers: [], warnings };
+  await sharp({ create: { width, height, channels: 4, background: "transparent" } })
+    .composite(overlays).png().toFile(file);
+  return { layers: [{ file, start: 0, end: durationSec, x: 0, y: 0 }], warnings };
 }
 
 export async function createCaptionLayers({
@@ -42,7 +106,7 @@ export async function createCaptionLayers({
   }
   return Promise.all(specs.map(async ({ index, text, start, end }) => {
     const options = {
-      text: `<span foreground="${fg}">${escapeMarkup(text)}</span>`,
+      text: `<span foreground="${fg}">${escapeMarkup(text.normalize("NFC"))}</span>`,
       font: `sans-serif ${size}`, fontfile: hasCjk(text) ? cjkFont || font : font,
       width: width - box * 2, align: "centre", rgba: true, wrap: "word-char",
     };
