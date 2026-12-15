@@ -101,14 +101,21 @@ export function hasCjk(text) {
   return CJK.test(String(text || ""));
 }
 
-// FFmpeg drawtext uses one font file per line, without system font fallback.
 export function createTitleFontPicker(font, cjkFont, options = {}) {
   let koreanFont;
   return (text) => {
-    if (/\p{Script=Hangul}/u.test(text)) {
-      koreanFont ??= findCjkFont({ ...options, korean: true }) || cjkFont || font;
-      return koreanFont;
+    if (!/\p{Script=Hangul}/u.test(text)) {
+      return { text, fontfile: hasCjk(text) ? cjkFont || font : font };
     }
-    return hasCjk(text) ? cjkFont || font : font;
+    if (koreanFont === undefined) koreanFont = findCjkFont({ ...options, korean: true });
+    // A single drawtext font can support Hangul but lack Chinese characters on the same line.
+    const useFallback = !koreanFont || koreanFont === font || /\p{Script=Han}/u.test(text);
+    return {
+      text: text.normalize("NFC"),
+      // Sharp shares its font map across layouts. Use the same base font as CJK captions.
+      fontfile: useFallback ? cjkFont || font : koreanFont,
+      missingKorean: !koreanFont,
+      useFallback,
+    };
   };
 }

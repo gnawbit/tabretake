@@ -3,7 +3,7 @@
 ## 0.6.1
 
 - Recognize Japanese kana, Hangul syllables and supplementary ideographs when selecting CJK fonts for captions and portrait text. Thanks to @shiwng for [#3](https://github.com/gnawbit/tabretake/pull/3).
-- Prefer an installed Korean font for portrait titles, badges, subtitles and calls to action containing Hangul. This fixes missing glyphs on Windows systems with Malgun Gothic.
+- Prefer an installed Korean font for portrait titles, badges, subtitles and calls to action containing Hangul. Use system font fallback for lines that mix Hangul and Chinese characters, and warn if no Korean font is found.
 
 ## 0.6.0
 

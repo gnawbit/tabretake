@@ -53,14 +53,12 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     await expectColor("poster.png", 1920, 1080, 0);
   });
 
-  await t.test("portrait titles show distinct Hangul glyphs with Malgun Gothic", {
-    skip: process.platform !== "win32" || !existsSync(path.join(process.env.WINDIR || "C:/Windows", "Fonts", "malgun.ttf")),
-  }, async () => {
+  const hasWindowsFont = (name) => process.platform === "win32" &&
+    existsSync(path.join(process.env.WINDIR || "C:/Windows", "Fonts", name));
+  const expectDistinctTitles = async (titleLines) => {
     const titleY = 250;
     const titleSize = 52;
-    await save({ video: "source.mp4", marks: [], vertical: {
-      titleY, titleSize, titleLines: ["한국어", "가나다"],
-    } });
+    await save({ video: "source.mp4", marks: [], vertical: { titleY, titleSize, titleLines } });
     await exec(process.execPath, [cli, "render", "--config", config, "--out", out, "--no-gif", "--vertical"],
       { windowsHide: true, timeout: 60000 });
     const titleMask = (top) => sharp(path.join(out, "poster-9x16.png"))
@@ -70,8 +68,15 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     const second = await titleMask(titleY + titleSize + 18);
     // Equal-length strings produced identical rows of missing-glyph boxes.
     assert.ok(first.some(Boolean) && second.some(Boolean));
-    assert.ok(first.filter((pixel, i) => pixel !== second[i]).length > 300);
-  });
+    assert.ok(first.filter((pixel, i) => pixel !== second[i]).length > 300, "title glyphs must differ");
+  };
+
+  await t.test("portrait titles show distinct Hangul glyphs with Malgun Gothic",
+    { skip: !hasWindowsFont("malgun.ttf") }, () => expectDistinctTitles(["한국어", "가나다"]));
+
+  await t.test("portrait Hangul titles preserve distinct Simplified Chinese characters",
+    { skip: !hasWindowsFont("malgun.ttf") || !hasWindowsFont("msyh.ttc") },
+    () => expectDistinctTitles(["한简视", "한频录"]));
 
   await t.test("imported audio is disclosed and exports are silent", async () => {
     const voiced = path.join(temp, "with-tone.mp4");

@@ -5,6 +5,22 @@ import { hasCjk } from "./fonts.mjs";
 const escapeMarkup = (text) => String(text).replace(/&/g, "&amp;")
   .replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+async function writeTextLayer(sharp, rendered, { box, background, file, width, y, start, end }) {
+  const info = await sharp({ create: {
+    width: rendered.info.width + box * 2, height: rendered.info.height + box * 2, channels: 4, background,
+  } }).composite([{ input: rendered.data, top: box, left: box }]).png().toFile(file);
+  return { file, start, end, x: Math.floor((width - info.width) / 2), y };
+}
+
+export async function createTitleLayer({ text, fontfile, size, color, box, background, file, width, y, durationSec }) {
+  const sharp = await loadSharp();
+  const rendered = await sharp({ text: {
+    text: `<span foreground="${color.replace("0x", "#")}">${escapeMarkup(text)}</span>`,
+    font: `sans-serif ${size}`, fontfile, rgba: true, dpi: 72,
+  } }).png().toBuffer({ resolveWithObject: true });
+  return writeTextLayer(sharp, rendered, { box, background, file, width, y: y - box, start: 0, end: durationSec });
+}
+
 export async function createCaptionLayers({
   events, durationSec, font, cjkFont, layout, assetsDir,
   theme = { caption: { fg: "white", bg: { r: 11, g: 15, b: 25, alpha: 0.74 } } },
@@ -38,10 +54,6 @@ export async function createCaptionLayers({
       }
     }
     const file = path.join(assetsDir, `caption-${layout.key}-${index}.png`);
-    const info = await sharp({ create: {
-      width: rendered.info.width + box * 2, height: rendered.info.height + box * 2,
-      channels: 4, background: bg,
-    } }).composite([{ input: rendered.data, top: box, left: box }]).png().toFile(file);
-    return { file, start, end, x: Math.floor((layout.width - info.width) / 2), y };
+    return writeTextLayer(sharp, rendered, { box, background: bg, file, width: layout.width, y, start, end });
   }));
 }

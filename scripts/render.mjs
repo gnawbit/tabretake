@@ -7,7 +7,7 @@ import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { createTitleFontPicker, findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
-import { createCaptionLayers } from "./lib/captions.mjs";
+import { createCaptionLayers, createTitleLayer } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { createReporter } from "./lib/report.mjs";
 import { beginTake, publishTake } from "./lib/take.mjs";
@@ -124,8 +124,6 @@ function escapeXml(s) {
 
 function escapeDrawtext(s) {
   return String(s)
-    // Compose decomposed Korean syllables before drawtext lays out the glyphs.
-    .replace(/\p{Script=Hangul}+/gu, (run) => run.normalize("NFC"))
     .replace(/\\/g, "\\\\")
     .replace(/:/g, "\\:")
     .replace(/'/g, "\\'")
@@ -311,21 +309,30 @@ async function makePhoneFrame(file, layout, theme, vertical = {}) {
   await writeSvgLayer(svg, file);
 }
 
-function buildVerticalChrome(font, cjkFont, hostname, layout, vertical = {}, theme) {
-  if (!font || !layout.title) return "";
+async function buildVerticalChrome({ font, cjkFont, hostname, layout, vertical, theme, assetsDir, durationSec, warn }) {
+  if (!font || !layout.title) return { filter: "", layers: [] };
 
   const pickFont = createTitleFontPicker(font, cjkFont);
   const accentHex = String(theme.accent || "#6C5CE7").replace("#", "0x");
   const c = theme.chrome;
   const filters = [];
+  const layers = [];
 
-  const badge = vertical.badge || "PRODUCT DEMO";
-  const badgeFont = pickFont(badge);
-  filters.push(
-    `drawtext=fontfile='${fontPathForFilter(badgeFont)}':text='${escapeDrawtext(badge)}':` +
-      `fontsize=20:fontcolor=${c.text}:box=1:boxcolor=${accentHex}@${c.badgeBoxAlpha}:boxborderw=12:` +
-      `x=(w-text_w)/2:y=${layout.title.pillY}`,
-  );
+  function label(value, size, color, y, box = 0, alpha = 0) {
+    const selected = pickFont(value);
+    if (selected.useFallback) {
+      layers.push({ ...selected, size, color, y, box, background: { ...hexToRgb(theme.accent), alpha } });
+      return;
+    }
+    const { text, fontfile } = selected;
+    const backdrop = box ? `box=1:boxcolor=${accentHex}@${alpha}:boxborderw=${box}:` : "";
+    filters.push(
+      `drawtext=fontfile='${fontPathForFilter(fontfile)}':text='${escapeDrawtext(text)}':` +
+      `fontsize=${size}:fontcolor=${color}:${backdrop}x=(w-text_w)/2:y=${y}`,
+    );
+  }
+
+  label(vertical.badge || "PRODUCT DEMO", 20, c.text, layout.title.pillY, 12, c.badgeBoxAlpha);
 
   const titleLines =
     Array.isArray(vertical.titleLines) && vertical.titleLines.length
@@ -339,33 +346,15 @@ function buildVerticalChrome(font, cjkFont, hostname, layout, vertical = {}, the
   );
 
   titleLines.forEach((line, index) => {
-    const lineFont = pickFont(line);
-    filters.push(
-      `drawtext=fontfile='${fontPathForFilter(lineFont)}':text='${escapeDrawtext(line)}':` +
-        `fontsize=${titleSize}:fontcolor=${c.text}:x=(w-text_w)/2:` +
-        `y=${startY + index * (titleSize + 18)}`,
-    );
+    label(line, titleSize, c.text, startY + index * (titleSize + 18));
   });
 
   if (vertical.subtitle) {
-    const subtitleFont = pickFont(vertical.subtitle);
-    const subtitleY =
-      startY + titleLines.length * (titleSize + 18) + Number(vertical.subtitleGap ?? 8);
-    filters.push(
-      `drawtext=fontfile='${fontPathForFilter(subtitleFont)}':text='${escapeDrawtext(vertical.subtitle)}':` +
-        `fontsize=${Number(vertical.subtitleSize || 26)}:fontcolor=${c.muted}:` +
-        `x=(w-text_w)/2:y=${subtitleY}`,
-    );
+    const subtitleY = startY + titleLines.length * (titleSize + 18) + Number(vertical.subtitleGap ?? 8);
+    label(vertical.subtitle, Number(vertical.subtitleSize || 26), c.muted, subtitleY);
   }
-
   if (vertical.cta) {
-    const ctaFont = pickFont(vertical.cta);
-    filters.push(
-      `drawtext=fontfile='${fontPathForFilter(ctaFont)}':text='${escapeDrawtext(vertical.cta)}':` +
-        `fontsize=${Number(vertical.ctaSize || 28)}:fontcolor=${c.ctaText}:` +
-        `box=1:boxcolor=${accentHex}@0.92:boxborderw=18:` +
-        `x=(w-text_w)/2:y=${Number(vertical.ctaY ?? 1740)}`,
-    );
+    label(vertical.cta, Number(vertical.ctaSize || 28), c.ctaText, Number(vertical.ctaY ?? 1740), 18, 0.92);
   }
 
   if (vertical.watermark !== false && layout.watermark) {
@@ -376,7 +365,15 @@ function buildVerticalChrome(font, cjkFont, hostname, layout, vertical = {}, the
     );
   }
 
-  return filters.join(",");
+  if (layers.some((layer) => layer.missingKorean)) {
+    warn("No dedicated Korean font found. Check portrait text or install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK.");
+  }
+  return {
+    filter: filters.join(","),
+    layers: await Promise.all(layers.map((layer, index) => createTitleLayer({
+      ...layer, file: path.join(assetsDir, `title-${index}.png`), width: layout.width, durationSec,
+    }))),
+  };
 }
 
 async function renderLayout({
@@ -400,7 +397,7 @@ async function renderLayout({
   limit,
   explicitZoom,
   posterAt,
-  log,
+  warn,
 }) {
   const logs = [];
   const logLine = (msg) => logs.push(msg);
@@ -437,42 +434,38 @@ async function renderLayout({
     contentH: layout.content.h,
   });
 
-  const [, , captions] = await Promise.all([
+  const [, , captions, chrome] = await Promise.all([
     makeBackground(bgPath, theme, layout),
     framePromise,
     createCaptionLayers({
       events: record.events || [], durationSec, font, cjkFont, layout, assetsDir, theme,
     }),
+    buildVerticalChrome({
+      font, cjkFont, hostname, layout, vertical: record.config?.vertical || {}, theme, assetsDir, durationSec, warn,
+    }),
   ]);
-  const chromeFilter = buildVerticalChrome(
-    font,
-    cjkFont,
-    hostname,
-    layout,
-    record.config?.vertical || {},
-    theme,
-  );
+  const layers = [...captions, ...chrome.layers];
   const graph = [
     `[0:v]scale=${layout.width}:${layout.height}[bg]`,
     `[1:v]${camera.filter}[base]`,
     `[bg][base]overlay=${layout.content.x}:${layout.content.y}:format=auto[${hasFrame ? "comp" : "out"}]`,
   ];
   if (hasFrame) graph.push(`[comp][2:v]overlay=0:0[out]`);
-  const captionInputOffset = hasFrame ? 3 : 2;
+  const layerInputOffset = hasFrame ? 3 : 2;
   let lastLayer = "out";
-  captions.forEach((caption, i) => {
-    graph.push(`[${lastLayer}][${i + captionInputOffset}:v]overlay=${caption.x}:${caption.y}:` +
-      `enable='gte(t,${caption.start})*lt(t,${caption.end})'[caption${i}]`);
+  layers.forEach((layer, i) => {
+    graph.push(`[${lastLayer}][${i + layerInputOffset}:v]overlay=${layer.x}:${layer.y}:` +
+      `enable='gte(t,${layer.start})*lt(t,${layer.end})'[caption${i}]`);
     lastLayer = `caption${i}`;
   });
-  graph.push(chromeFilter ? `[${lastLayer}]${chromeFilter}[v]` : `[${lastLayer}]null[v]`);
+  graph.push(chrome.filter ? `[${lastLayer}]${chrome.filter}[v]` : `[${lastLayer}]null[v]`);
 
   const outputPath = path.join(outDir, layout.video);
   await ffmpeg([
     "-loop", "1", "-framerate", "30", "-i", bgPath,
     "-i", videoPath,
     ...(hasFrame ? ["-i", framePath] : []),
-    ...captions.flatMap((caption) => ["-i", caption.file]),
+    ...layers.flatMap((layer) => ["-i", layer.file]),
     "-filter_complex", graph.join(";"),
     "-map", "[v]",
     "-an",
@@ -671,6 +664,7 @@ export async function executeRender(values, {
     font,
     cjkFont,
     hostname,
+    warn: (message) => reporter.warn(message),
     noGif: values["no-gif"],
     readme: values.readme,
     explicitZoom: values.zoom !== undefined || (layout.key === "vertical" && !useDefaultPortraitFocus &&

@@ -19,13 +19,16 @@ test("portrait text selects a Korean font per line without changing Latin or kan
     platform: "win32", env: { WINDIR: "D:\\Windows" },
     exists: (file) => [latin, cjk, korean].includes(file),
   });
-  assert.equal(pick("한국어"), korean);
-  assert.equal(pick("TabRetake 한국어".normalize("NFD")), korean);
-  assert.equal(pick("한글 漢字"), korean);
-  assert.equal(pick("ㄱㄴㄷ"), korean);
-  assert.equal(pick("こんにちは"), cjk);
-  assert.equal(pick("中文"), cjk);
-  assert.equal(pick("TabRetake"), latin);
+  assert.equal(pick("한국어").fontfile, korean);
+  assert.equal(pick("한국어").useFallback, false);
+  assert.deepEqual(pick("TabRetake 한국어".normalize("NFD")), pick("TabRetake 한국어"));
+  assert.equal(pick("한글 漢字").fontfile, cjk);
+  assert.equal(pick("한글 简体中文").useFallback, true);
+  assert.equal(pick("한글 简体中文").missingKorean, false);
+  assert.equal(pick("ㄱㄴㄷ").fontfile, korean);
+  assert.equal(pick("こんにちは").fontfile, cjk);
+  assert.equal(pick("中文").fontfile, cjk);
+  assert.equal(pick("TabRetake").fontfile, latin);
 });
 
 test("portrait Hangul prefers Korean system fonts and uses fontconfig only when needed", () => {
@@ -36,22 +39,24 @@ test("portrait Hangul prefers Korean system fonts and uses fontconfig only when 
     const pick = createTitleFontPicker("latin", "cjk", {
       platform, exists: (p) => p === file, fcMatch: () => assert.fail("unexpected lookup"),
     });
-    assert.equal(pick("한국어"), file);
+    assert.equal(pick("한국어").fontfile, file);
   }
   const queries = [];
   const pick = createTitleFontPicker("latin", "cjk", {
     platform: "linux", exists: (p) => p === "/custom/korean.ttf",
     fcMatch: (pattern) => { queries.push(pattern); return "/custom/korean.ttf"; },
   });
-  assert.equal(pick("カタカナ"), "cjk");
+  assert.equal(pick("カタカナ").fontfile, "cjk");
   assert.deepEqual(queries, []);
-  assert.equal(pick("시작"), "/custom/korean.ttf");
-  assert.equal(pick("완료"), "/custom/korean.ttf");
+  assert.equal(pick("시작").fontfile, "/custom/korean.ttf");
+  assert.equal(pick("완료").fontfile, "/custom/korean.ttf");
   assert.deepEqual(queries, ["sans-serif:lang=ko"]);
 });
 
-test("missing Korean fonts retain the previous CJK and Latin fallbacks", () => {
+test("missing Korean fonts request system fallback and flag the missing font", () => {
   const options = { platform: "win32", exists: () => false };
-  assert.equal(createTitleFontPicker("latin", "cjk", options)("한국어"), "cjk");
-  assert.equal(createTitleFontPicker("latin", null, options)("한국어"), "latin");
+  assert.deepEqual(createTitleFontPicker("latin", "cjk", options)("한국어"), {
+    text: "한국어", fontfile: "cjk", useFallback: true, missingKorean: true,
+  });
+  assert.equal(createTitleFontPicker("latin", null, options)("한국어").fontfile, "latin");
 });
