@@ -9,13 +9,25 @@ const POSIX_LATIN = [
   "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 ];
 
+const NOTO_CJK = [
+  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+  "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+];
+
 const POSIX_CJK = [
   "/System/Library/Fonts/PingFang.ttc",
   "/System/Library/Fonts/STHeiti Medium.ttc",
-  "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-  "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+  ...NOTO_CJK,
   "/usr/share/fonts/opentype/noto/NotoSansCJKsc-Regular.otf",
   "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+];
+
+const POSIX_KOREAN = [
+  "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+  "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+  "/usr/share/fonts/opentype/noto/NotoSansCJKkr-Regular.otf",
+  ...NOTO_CJK,
+  "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
 ];
 
 const fcCache = new Map();
@@ -51,17 +63,20 @@ function matchWithFc(pattern, { exists, platform, fcMatch, useCache }) {
 }
 
 export function findCjkFont({
+  korean = false,
   exists = existsSync,
   env = process.env,
   platform = process.platform,
   fcMatch = defaultFcMatch,
 } = {}) {
-  const candidates = platform === "win32"
-    ? windowsFonts(env, ["msyh.ttc", "msyhbd.ttc", "simhei.ttf", "simsun.ttc"])
-    : POSIX_CJK;
+  const files = korean
+    ? ["malgun.ttf", "malgunbd.ttf", "gulim.ttc", "batang.ttc"]
+    : ["msyh.ttc", "msyhbd.ttc", "simhei.ttf", "simsun.ttc"];
+  const candidates = platform === "win32" ? windowsFonts(env, files) : (korean ? POSIX_KOREAN : POSIX_CJK);
   const useCache = exists === existsSync && fcMatch === defaultFcMatch;
+  const pattern = korean ? "sans-serif:lang=ko" : "sans-serif:lang=zh-cn";
   return candidates.find((p) => exists(p))
-    || matchWithFc("sans-serif:lang=zh-cn", { exists, platform, fcMatch, useCache })
+    || matchWithFc(pattern, { exists, platform, fcMatch, useCache })
     || null;
 }
 
@@ -84,4 +99,16 @@ const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]|[\u{20000}-\
 
 export function hasCjk(text) {
   return CJK.test(String(text || ""));
+}
+
+// FFmpeg drawtext uses one font file per line, without system font fallback.
+export function createTitleFontPicker(font, cjkFont, options = {}) {
+  let koreanFont;
+  return (text) => {
+    if (/\p{Script=Hangul}/u.test(text)) {
+      koreanFont ??= findCjkFont({ ...options, korean: true }) || cjkFont || font;
+      return koreanFont;
+    }
+    return hasCjk(text) ? cjkFont || font : font;
+  };
 }

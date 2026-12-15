@@ -5,7 +5,7 @@ import { encodeGif, optimizeGif } from "./lib/gif.mjs";
 import { writeReview } from "./lib/review.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
-import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
+import { createTitleFontPicker, findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
 import { createCaptionLayers } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
@@ -124,6 +124,8 @@ function escapeXml(s) {
 
 function escapeDrawtext(s) {
   return String(s)
+    // Compose decomposed Korean syllables before drawtext lays out the glyphs.
+    .replace(/\p{Script=Hangul}+/gu, (run) => run.normalize("NFC"))
     .replace(/\\/g, "\\\\")
     .replace(/:/g, "\\:")
     .replace(/'/g, "\\'")
@@ -312,7 +314,7 @@ async function makePhoneFrame(file, layout, theme, vertical = {}) {
 function buildVerticalChrome(font, cjkFont, hostname, layout, vertical = {}, theme) {
   if (!font || !layout.title) return "";
 
-  const pickFont = (text) => (hasCjk(text) ? cjkFont || font : font);
+  const pickFont = createTitleFontPicker(font, cjkFont);
   const accentHex = String(theme.accent || "#6C5CE7").replace("#", "0x");
   const c = theme.chrome;
   const filters = [];

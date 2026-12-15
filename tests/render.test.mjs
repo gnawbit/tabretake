@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -50,6 +51,26 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     await save({ video: "source.mp4", marks: [], posterAt: 0 });
     await run();
     await expectColor("poster.png", 1920, 1080, 0);
+  });
+
+  await t.test("portrait titles show distinct Hangul glyphs with Malgun Gothic", {
+    skip: process.platform !== "win32" || !existsSync(path.join(process.env.WINDIR || "C:/Windows", "Fonts", "malgun.ttf")),
+  }, async () => {
+    const titleY = 250;
+    const titleSize = 52;
+    await save({ video: "source.mp4", marks: [], vertical: {
+      titleY, titleSize, titleLines: ["한국어", "가나다"],
+    } });
+    await exec(process.execPath, [cli, "render", "--config", config, "--out", out, "--no-gif", "--vertical"],
+      { windowsHide: true, timeout: 60000 });
+    const titleMask = (top) => sharp(path.join(out, "poster-9x16.png"))
+      .extract({ left: 420, top, width: 240, height: titleSize + 8 })
+      .greyscale().threshold(160).raw().toBuffer();
+    const first = await titleMask(titleY);
+    const second = await titleMask(titleY + titleSize + 18);
+    // Equal-length strings produced identical rows of missing-glyph boxes.
+    assert.ok(first.some(Boolean) && second.some(Boolean));
+    assert.ok(first.filter((pixel, i) => pixel !== second[i]).length > 300);
   });
 
   await t.test("imported audio is disclosed and exports are silent", async () => {
