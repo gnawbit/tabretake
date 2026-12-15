@@ -310,6 +310,20 @@ test("brand.frame supports phone bezel and none without breaking source framing"
     assert.equal(meta.height, 1920);
     const center = await poster.extract({ left: 540, top: 900, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
     assert.ok(center[0] > 230 && center[1] > 230 && center[2] > 230, `${frame} must retain center content`);
+    if (frame === "none") {
+      // This source fits at (287, 451). A 4:2:0 overlay can round both coordinates down.
+      const firstWhite = async () => {
+        const strip = await sharp(path.join(out, "poster-9x16.png"))
+          .extract({ left: 540, top: 440, width: 1, height: 24 }).greyscale().raw().toBuffer();
+        return strip.findIndex(value => value > 180);
+      };
+      const before = await firstWhite();
+      assert.ok(before > 0);
+      await exec(process.execPath, [
+        cli, "render", "--config", config, "--out", out, "--vertical", "--no-gif",
+      ], { windowsHide: true, timeout: 60000 });
+      assert.equal(await firstWhite(), before, "adding portrait text must not shift the recording");
+    }
   }
 
   const tall = path.join(temp, "tall.mp4");

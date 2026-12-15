@@ -398,10 +398,13 @@ async function renderLayout({
   ];
   if (hasFrame) graph.push(`[comp][2:v]overlay=0:0[out]`);
   const layerInputOffset = hasFrame ? 3 : 2;
+  // With only portrait text over an unframed recording, forcing 4:2:0 here
+  // also rounds the upstream recording's odd x/y coordinates down.
+  const layerFormat = !hasFrame && captions.length === 0 ? "format=auto:" : "";
   let lastLayer = "out";
   layers.forEach((layer, i) => {
     graph.push(`[${lastLayer}][${i + layerInputOffset}:v]overlay=${layer.x}:${layer.y}:` +
-      `enable='gte(t,${layer.start})*lt(t,${layer.end})'[caption${i}]`);
+      `${layerFormat}enable='gte(t,${layer.start})*lt(t,${layer.end})'[caption${i}]`);
     lastLayer = `caption${i}`;
   });
   graph.push(`[${lastLayer}]null[v]`);
