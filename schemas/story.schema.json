@@ -126,6 +126,25 @@
         },
         "watermark": {
           "type": "boolean"
+        },
+        "layout": {
+          "enum": ["card", "fullscreen"],
+          "description": "card (default) frames the recording between title and captions; fullscreen fills the 9:16 frame and lays captions over it."
+        },
+        "outro": {
+          "type": "object",
+          "description": "End card over the last seconds of the portrait video.",
+          "properties": {
+            "lines": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "maxItems": 4 },
+            "seconds": { "type": "number", "minimum": 0.5, "maximum": 10 }
+          },
+          "required": ["lines"],
+          "additionalProperties": false
+        },
+        "captionY": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Top of the caption box in portrait pixels (fullscreen layout)."
         }
       },
       "additionalProperties": false
@@ -152,7 +171,8 @@
             "scroll",
             "press",
             "waitFor",
-            "screenshot"
+            "screenshot",
+            "upload"
           ]
         },
         "frame": {
@@ -298,7 +318,8 @@
                   "select",
                   "hover",
                   "focus",
-                  "drag"
+                  "drag",
+                  "upload"
                 ]
               }
             }
@@ -325,6 +346,23 @@
                   "text"
                 ]
               }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "upload"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "file"
             ]
           }
         },
@@ -528,7 +566,8 @@
           "type": "integer",
           "enum": [
             1,
-            2
+            2,
+            3
           ]
         },
         "initialWait": {
@@ -590,7 +629,8 @@
           "type": "integer",
           "enum": [
             1,
-            2
+            2,
+            3
           ]
         },
         "initialWait": {
@@ -689,7 +729,8 @@
           "type": "integer",
           "enum": [
             1,
-            2
+            2,
+            3
           ]
         },
         "video": {

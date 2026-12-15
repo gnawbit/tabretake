@@ -1,4 +1,5 @@
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
 import {
@@ -295,6 +296,35 @@ export async function executeRecord(values, { command = "record", reporter = cre
             break;
           }
 
+          case "upload": {
+            // The target is the visible control people click (button, drop zone or a visible
+            // file input). Clicking it opens the native file chooser, which is answered with
+            // the story's file, so the recording shows the real interaction.
+            resolvedLocator = await resolveLocator(page, step);
+            const file = path.resolve(configPath ? path.dirname(configPath) : process.cwd(), String(step.file));
+            if (!existsSync(file)) {
+              throw commandError("UPLOAD_FILE_MISSING", `Upload file not found: ${file}`, {
+                hint: "Paths in upload steps are relative to the story file. Use demo data, since the file is read into the page.",
+              });
+            }
+            const timeout = Number(step.timeout ?? 20000);
+            const chooser = page.waitForEvent("filechooser", { timeout });
+            chooser.catch(() => {});
+            const point = await moveAndClick(page, resolvedLocator, 0, timeout, { position: step.position });
+            let fileChooser;
+            try {
+              fileChooser = await chooser;
+            } catch {
+              throw commandError("UPLOAD_NO_CHOOSER", "Clicking the upload target did not open a file chooser.", {
+                hint: "Point the step at the button, label or drop zone that opens the file dialog.",
+              });
+            }
+            await fileChooser.setFiles(file);
+            pushEvent("upload", point, { label: path.basename(file) });
+            await page.waitForTimeout(Number(step.pause ?? 900));
+            break;
+          }
+
           case "screenshot": {
             const file = path.join(outDir, step.file || `shot-${Date.now()}.png`);
             if (confineScreenshots && !file.startsWith(outDir + path.sep)) throw new Error("A take screenshot must be inside the output directory.");
@@ -309,7 +339,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             throw new Error(`Unknown step action: ${step.action}`);
         }
       } catch (error) {
-        const navigationError = ["PAGE_UNREACHABLE", "PAGE_HTTP_ERROR"].includes(error.code);
+        const navigationError = ["PAGE_UNREACHABLE", "PAGE_HTTP_ERROR", "UPLOAD_FILE_MISSING", "UPLOAD_NO_CHOOSER"].includes(error.code);
         const targetError = error.code === "TARGET_AMBIGUOUS";
         const code = navigationError || targetError
           ? error.code

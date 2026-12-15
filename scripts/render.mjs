@@ -7,7 +7,7 @@ import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
-import { createCaptionLayers, createPortraitLayer } from "./lib/captions.mjs";
+import { createCaptionLayers, createOutroLayer, createPortraitLayer } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { createReporter } from "./lib/report.mjs";
 import { beginTake, publishTake } from "./lib/take.mjs";
@@ -78,6 +78,19 @@ function verticalChromeBottom(layout, vertical = {}) {
 
 function verticalLayout(videoW, videoH, frameMode = "auto", vertical = {}) {
   const layout = LAYOUTS.vertical;
+  if (vertical.layout === "fullscreen") {
+    // The recording fills the whole 9:16 frame (cropped around the camera target when the
+    // source is wider), captions sit over its lower part, and no title chrome is drawn.
+    return {
+      ...layout,
+      fullscreen: true,
+      content: { x: 0, y: 0, w: layout.width, h: layout.height },
+      frame: { ...layout.frame, type: "none", x: 0, y: 0, w: layout.width, h: layout.height },
+      caption: { ...layout.caption, y: Number(vertical.captionY ?? 1480), size: 58, height: 260 },
+      title: null,
+      watermark: null,
+    };
+  }
   // Fit the source between branding and captions instead of cropping a phone
   // recording into the landscape card. Keep the existing 16:9 card geometry.
   let maxHeight = frameMode === "phone" ? 800 : 900;
@@ -355,7 +368,7 @@ async function renderLayout({
   const bgPath = path.join(assetsDir, `background-${layout.key}.png`);
   const framePath = path.join(assetsDir, `frame-${layout.key}.png`);
   const frameMode = record.config?.brand?.frame || "auto";
-  const hasFrame = frameMode !== "none";
+  const hasFrame = frameMode !== "none" && !layout.fullscreen;
 
   const framePromise = !hasFrame
     ? Promise.resolve()
@@ -380,17 +393,27 @@ async function renderLayout({
     contentH: layout.content.h,
   });
 
-  const [, , captions, chrome] = await Promise.all([
+  const [, , captions, chrome, outro] = await Promise.all([
     makeBackground(bgPath, theme, layout),
     framePromise,
     createCaptionLayers({
-      events: record.events || [], durationSec, font, cjkFont, layout, assetsDir, theme,
+      events: record.events || [], durationSec, font, cjkFont, layout, assetsDir,
+      // Over a full-bleed page the caption needs a near-solid box to stay readable.
+      theme: layout.fullscreen
+        ? { ...theme, caption: { ...theme.caption, bg: { ...(theme.caption?.bg || { r: 11, g: 15, b: 25 }), alpha: 0.92 } } }
+        : theme,
     }),
     buildVerticalChrome({
       font, cjkFont, hostname, layout, vertical: record.config?.vertical || {}, theme, assetsDir, durationSec,
     }),
+    layout.key === "vertical"
+      ? createOutroLayer({
+        outro: record.config?.vertical?.outro, layout, cjkFont, theme,
+        file: path.join(assetsDir, "outro.png"), durationSec,
+      })
+      : { layers: [], warnings: [] },
   ]);
-  const layers = [...captions, ...chrome.layers];
+  const layers = [...captions, ...chrome.layers, ...outro.layers];
   const graph = [
     `[0:v]scale=${layout.width}:${layout.height}[bg]`,
     `[1:v]${camera.filter}[base]`,
@@ -455,7 +478,7 @@ async function renderLayout({
   logLine(`Poster: ${posterPath} (${posterAt.toFixed(2)}s)`);
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
-  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped, warnings: chrome.warnings, artifacts, logs, gif };
+  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped, warnings: [...chrome.warnings, ...outro.warnings], artifacts, logs, gif };
 }
 
 function marksToEvents(marks, videoW, videoH) {

@@ -48,6 +48,7 @@ For older captures that identify a list row only by its position, recapture that
 | `press` | `key`, `pause`, `caption`, `zoom` |
 | `waitFor` | `selector`, `text` or `url`; optional `timeout`, `pause` |
 | `screenshot` | `file`, relative to the output directory |
+| `upload` | locator of the control that opens the file chooser, `file` (relative to the story file), `pause`, `caption`, `zoom` |
 
 Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`, plus optional `frame` (iframe selector or nested selector array).
 An explicit selector is tried first. A supplied `role` restricts name matching

@@ -301,7 +301,7 @@ Preview checks browser actions. Use a rendered clip to check zooms and captions.
 ```
 
 Actions: `wait`, `goto`, `click`, `dblclick`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`,
-`waitFor`, `screenshot`.
+`waitFor`, `screenshot`, `upload`.
 
 `click` and `dblclick` wait for an enabled, unobstructed target up to `timeout` (milliseconds, default 20,000; blocked clicks return `STEP_TIMEOUT`).
 
@@ -361,6 +361,31 @@ margins. Each line shrinks only as needed, down to 28 px for titles, 20 px for
 subtitles and calls to action, or 18 px for badges. Smaller explicit sizes stay
 unchanged. If a line still cannot fit, shorten the named field or split the title
 and render again. The previous export stays intact.
+
+For a phone-sized recording that should fill the whole portrait video, set
+`"layout": "fullscreen"`. The page covers the 1080 × 1920 frame without a card,
+title or watermark, and captions sit over its lower part on a near-solid box
+(`captionY`, default 1480, moves them). A 360 × 640 viewport with `"scale": 3`
+records at exactly 1080 × 1920. `outro` adds an end card in the brand
+background for the last `seconds` (0.5 to 10, default 2.5), with up to four
+centred lines:
+
+```json
+"viewport": { "width": 360, "height": 640 },
+"scale": 3,
+"vertical": {
+  "layout": "fullscreen",
+  "outro": { "lines": ["Try it free", "your-app.com"], "seconds": 2.5 }
+}
+```
+
+To show a file upload, point an `upload` step at the button or drop zone that
+opens the file chooser. TabRetake clicks it like a user and answers the chooser
+with `file`, resolved relative to the story file:
+
+```json
+{ "action": "upload", "selector": "label.drop .btn", "file": "sample.csv", "caption": "Upload the export" }
+```
 
 Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
 and `FONT_FALLBACK`. Run `tabretake doctor` to check CJK and Korean fonts.
@@ -433,7 +458,7 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 --storage-state auth.json
 --proxy http://127.0.0.1:8080
 --viewport 1440x810
---scale 2               # 1 (default) or 2 (HiDPI Retina recording for crisp zooms)
+--scale 2               # 1 (default), 2 (HiDPI Retina recording for crisp zooms) or 3 (phone viewport at full portrait size)
 --headed                # watch the recording happen
 --vertical              # also render 9:16 + vertical GIF
 --video recording.mp4   # render an existing recording + marks

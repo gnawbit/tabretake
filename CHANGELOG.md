@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add an `upload` step. It clicks the control that opens the file chooser and answers it with `file`, resolved relative to the story file. A missing file fails with `UPLOAD_FILE_MISSING`, a control that opens no chooser with `UPLOAD_NO_CHOOSER`.
+- Add `vertical.layout: "fullscreen"` for phone recordings that fill the portrait frame, with captions on a near-solid box at `vertical.captionY`.
+- Add `vertical.outro`, an end card in the brand background with up to four lines for the last seconds of the portrait video.
+- Accept `scale: 3`, so a 360 × 640 viewport records at 1080 × 1920.
+
 ## 0.6.1
 
 - Recognize Japanese kana, Hangul syllables and supplementary ideographs when selecting CJK fonts for captions and portrait text. Thanks to @shiwng for [#3](https://github.com/gnawbit/tabretake/pull/3).

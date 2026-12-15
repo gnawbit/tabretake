@@ -121,3 +121,42 @@ export async function createCaptionLayers({
     return writeTextLayer(sharp, rendered, { box, background: bg, file, width: layout.width, y, start, end });
   }));
 }
+
+// End card for the last seconds of a portrait video: a solid panel in the
+// brand background with up to four centred lines, the first one larger.
+export async function createOutroLayer({ outro, layout, cjkFont, theme, file, durationSec }) {
+  const lines = Array.isArray(outro?.lines) ? outro.lines.slice(0, 4).map(String) : [];
+  if (!lines.some((line) => line.trim())) return { layers: [], warnings: [] };
+  const sharp = await loadSharp();
+  const pick = createTitleFontPicker(cjkFont);
+  const warnings = [];
+  const { width, height } = layout;
+  const c = theme.chrome;
+  const rendered = [];
+  for (const [i, text] of lines.entries()) {
+    if (!text.trim()) continue;
+    const field = `vertical.outro.lines[${i}]`;
+    const selected = pick(text);
+    if (selected.fallback) warnings.push({ code: "FONT_FALLBACK", layout: layout.key, field, reason: selected.fallback });
+    const size = i === 0 ? 96 : 64;
+    const color = i === 0 ? c.text : theme.light ? theme.accent : c.text;
+    const label = await fitLabel(sharp, { field, ...selected, color, size, minSize: i === 0 ? 48 : 36 }, width - 80);
+    if (label.size < size) warnings.push({
+      code: "PORTRAIT_TEXT_RESIZED", layout: layout.key, field, requestedSize: size, size: label.size,
+      hint: "Shorten the text if the reduced size is hard to read.",
+    });
+    rendered.push(label);
+  }
+  const gap = 34;
+  const total = rendered.reduce((sum, r) => sum + r.height, 0) + gap * (rendered.length - 1);
+  let top = Math.round((height - total) / 2);
+  const overlays = rendered.map((r) => {
+    const overlay = { input: r.data, left: Math.floor((width - r.width) / 2), top };
+    top += r.height + gap;
+    return overlay;
+  });
+  await sharp({ create: { width, height, channels: 4, background: { ...hexToRgb(theme.background), alpha: 1 } } })
+    .composite(overlays).png().toFile(file);
+  const seconds = Math.min(Math.max(Number(outro.seconds ?? 2.5), 0.5), durationSec);
+  return { layers: [{ file, start: Math.max(0, durationSec - seconds), end: durationSec, x: 0, y: 0 }], warnings };
+}

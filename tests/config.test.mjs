@@ -17,8 +17,9 @@ test("parseHttpUrl and parseScale validate shared CLI option values", () => {
 
   assert.equal(parseScale(undefined, 1), 1);
   assert.equal(parseScale("2", 1), 2);
-  assert.throws(() => parseScale("", 1), /scale \/ --scale must be 1 or 2/);
-  assert.throws(() => parseScale("3", 1), /scale \/ --scale must be 1 or 2/);
+  assert.equal(parseScale("3", 1), 3);
+  assert.throws(() => parseScale("", 1), /scale \/ --scale must be 1, 2 or 3/);
+  assert.throws(() => parseScale("4", 1), /scale \/ --scale must be 1, 2 or 3/);
 });
 
 const exec = promisify(execFile);
@@ -52,7 +53,7 @@ test("validation identifies bad fields without coercing or echoing values", () =
     [{ ...story, steps: [{ action: "waitFor" }] }, "/steps/0"],
     [{ ...story, steps: [{ action: "type", selector: "input" }] }, "/steps/0"],
     [{ ...story, steps: [{ action: "select", selector: "select" }] }, "/steps/0"],
-    [{ ...story, scale: 3 }, "/scale"],
+    [{ ...story, scale: 4 }, "/scale"],
     [{ ...story, brand: { frame: "tablet" } }, "/brand/frame"],
     [{ ...story, steps: [{ action: "wait", ms: "100" }] }, "/steps/0/ms"],
     [{ ...story, viewport: { width: 0, height: 720 } }, "/viewport/width"],
@@ -118,4 +119,17 @@ test("validate JSON supports success, schema, syntax and file errors", async (t)
       return true;
     });
   }
+});
+
+test("upload steps need a target and a file; portrait fullscreen and outro validate", () => {
+  const base = { url: "https://example.com" };
+  const ok = (steps, extra = {}) => inspectConfig({ ...base, ...extra, steps }).ok;
+  assert.equal(ok([{ action: "upload", selector: "label.drop", file: "orders.csv" }]), true);
+  assert.equal(ok([{ action: "upload", selector: "label.drop" }]), false, "file is required");
+  assert.equal(ok([{ action: "upload", file: "orders.csv" }]), false, "a target is required");
+  const step = [{ action: "wait", ms: 100 }];
+  assert.equal(ok(step, { vertical: { layout: "fullscreen", captionY: 1500, outro: { lines: ["Try it free", "example.com"], seconds: 2 } } }), true);
+  assert.equal(ok(step, { vertical: { layout: "stretched" } }), false);
+  assert.equal(ok(step, { vertical: { outro: { lines: [] } } }), false);
+  assert.equal(ok(step, { scale: 3 }), true);
 });

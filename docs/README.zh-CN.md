@@ -290,7 +290,7 @@ demo/
 }
 ```
 
-动作：`wait`、`goto`、`click`、`dblclick`、`type`、`select`、`hover`、`focus`、`drag`、`scroll`、`press`、`waitFor`、`screenshot`。
+动作：`wait`、`goto`、`click`、`dblclick`、`type`、`select`、`hover`、`focus`、`drag`、`scroll`、`press`、`waitFor`、`screenshot`、`upload`。
 
 `click` 与 `dblclick` 会等待目标启用且不被遮挡（步骤 `timeout` 使用毫秒，默认 20,000；持续阻挡会返回 `STEP_TIMEOUT`）。
 
@@ -342,6 +342,27 @@ demo/
 `titleLines` 最多两行，`watermark: false` 可移除 TabRetake 水印。单引号和百分号直接写入文案即可。
 竖屏文字左右各留 40 像素，超宽时逐行缩小。标题最低缩至 28 像素，副标题和行动按钮 20 像素，标签 18 像素。
 手动设置更小的字号时保留原值。仍放不下时，工具会保留上次成片。按报错指出的字段缩短文案或拆分标题后重新渲染即可。
+
+手机尺寸的录制如果要铺满整个竖屏，可设置 `"layout": "fullscreen"`：页面直接占满
+1080 × 1920，不加卡片、标题和水印，字幕以接近不透明的底框叠在画面下部（用 `captionY`
+调整位置，默认 1480）。360 × 640 视口配合 `"scale": 3` 正好录出 1080 × 1920。
+`outro` 会在最后 `seconds` 秒（0.5 到 10，默认 2.5）显示品牌底色的结尾卡，最多四行居中文字：
+
+```json
+"viewport": { "width": 360, "height": 640 },
+"scale": 3,
+"vertical": {
+  "layout": "fullscreen",
+  "outro": { "lines": ["免费试用", "your-app.com"], "seconds": 2.5 }
+}
+```
+
+要演示文件上传，把 `upload` 步骤指向会打开文件选择框的按钮或拖放区。TabRetake 会像用户一样点击它，
+并用 `file`（相对于 story 文件的路径）回应文件选择框：
+
+```json
+{ "action": "upload", "selector": "label.drop .btn", "file": "sample.csv", "caption": "上传导出文件" }
+```
 
 在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。
 `tabretake doctor` 会分别检查常用中日文字体和韩文字体。
@@ -407,7 +428,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 --storage-state auth.json
 --proxy http://127.0.0.1:8080
 --viewport 1440x810
---scale 2               # 1（默认）或 2（2x Retina 高清录制，放大不发虚）
+--scale 2               # 1（默认）、2（2x Retina 高清录制，放大不发虚）或 3（手机视口直接输出全尺寸竖屏）
 --headed                # 看着它录
 --vertical              # 同时输出 9:16 和竖屏 GIF
 --video recording.mp4   # 渲染已有录屏 + marks

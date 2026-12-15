@@ -168,9 +168,9 @@ export function parseScale(cliValue, fallback = 1) {
   const scale = cliValue === undefined
     ? fallback
     : (String(cliValue).trim() === "" ? NaN : Number(cliValue));
-  if (scale !== 1 && scale !== 2) {
-    throw commandError("INVALID_CONFIG", "scale / --scale must be 1 or 2", {
-      hint: "Choose 1 (standard) or 2 (HiDPI Retina).",
+  if (scale !== 1 && scale !== 2 && scale !== 3) {
+    throw commandError("INVALID_CONFIG", "scale / --scale must be 1, 2 or 3", {
+      hint: "Choose 1 (standard), 2 (HiDPI Retina) or 3 (phone, e.g. a 360x640 viewport for a 1080x1920 portrait video).",
     });
   }
   return scale;
