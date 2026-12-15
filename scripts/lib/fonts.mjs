@@ -80,6 +80,8 @@ export function findFont({
     || findCjkFont({ exists, env, platform, fcMatch });
 }
 
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]|[\u{20000}-\u{2fa1f}]/u;
+
 export function hasCjk(text) {
-  return /[\u3400-\u9fff\uf900-\ufaff]/.test(String(text || ""));
+  return CJK.test(String(text || ""));
 }
