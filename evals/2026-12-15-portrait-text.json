@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-15",
+  "candidate": "0.6.1",
+  "commit": "464b6da69b523f35aab9a40287506609f4050894",
+  "baseline": "f7770359ca930cb5d5c685af94dfb72d5d7ef00e",
+  "kind": "Local maintainer verification on Windows x64, Node 24.18.0",
+  "method": "Re-render the eight saved timelines from 2026-12-14-readme-export.json with --vertical --readme on both builds. CityCore also used --max-size 2MB. Inspect GIF frames at 390 and 860 px. No new browser interactions.",
+  "tests": {
+    "passed": 141,
+    "failed": 0,
+    "skipped": 1
+  },
+  "fullMediaDecodes": {
+    "baseline": 32,
+    "candidate": 32,
+    "additionalBaseline": 4,
+    "additionalCandidate": 16
+  },
+  "comparison": "All eight landscape MP4s, GIFs, posters and review images match the baseline byte for byte. All eight JSON reports match. Each candidate review samples the first and last GIF frames.",
+  "portraitMetric": "FFmpeg SSIM All over the central 1080 x 896 region at (0, 452) across both 1080 x 1920 videos. Excludes titles and bottom labels.",
+  "cases": [
+    {
+      "project": "CityCore",
+      "landscapeGifBytes": 1738223,
+      "oldPortraitGifBytes": 2885514,
+      "portraitGifBytes": 2919084,
+      "bodySsim": 0.996742,
+      "warnings": [
+        "LONG_ACTION_GAP",
+        "MISSING_RESULT_FOCUS"
+      ]
+    },
+    {
+      "project": "TodoMVC",
+      "landscapeGifBytes": 518861,
+      "oldPortraitGifBytes": 914493,
+      "portraitGifBytes": 898074,
+      "bodySsim": 0.999098,
+      "warnings": [
+        "MISSING_RESULT_FOCUS"
+      ]
+    },
+    {
+      "project": "Memos",
+      "landscapeGifBytes": 991778,
+      "oldPortraitGifBytes": 713355,
+      "portraitGifBytes": 705081,
+      "bodySsim": 0.99947,
+      "warnings": []
+    },
+    {
+      "project": "My Mind",
+      "landscapeGifBytes": 771892,
+      "oldPortraitGifBytes": 550446,
+      "portraitGifBytes": 556473,
+      "bodySsim": 0.999482,
+      "warnings": []
+    },
+    {
+      "project": "SVG Path Editor",
+      "landscapeGifBytes": 1877446,
+      "oldPortraitGifBytes": 3745770,
+      "portraitGifBytes": 3720004,
+      "bodySsim": 0.998826,
+      "warnings": [
+        "FOCUS_TARGET_CROPPED"
+      ]
+    },
+    {
+      "project": "Flexbox Froggy",
+      "landscapeGifBytes": 2613142,
+      "oldPortraitGifBytes": 5606451,
+      "portraitGifBytes": 5558590,
+      "bodySsim": 0.999016,
+      "warnings": [
+        "GIF_SIZE_EXCEEDED"
+      ]
+    },
+    {
+      "project": "2048 4ad15d4",
+      "landscapeGifBytes": 544651,
+      "oldPortraitGifBytes": 388300,
+      "portraitGifBytes": 385117,
+      "bodySsim": 0.999723,
+      "warnings": []
+    },
+    {
+      "project": "2048 560859f",
+      "landscapeGifBytes": 373099,
+      "oldPortraitGifBytes": 376103,
+      "portraitGifBytes": 365725,
+      "bodySsim": 0.999706,
+      "warnings": []
+    }
+  ],
+  "samples": [
+    "The same Memos story showed boxes for Hangul in 0.6.0 and readable Korean in both title lines, subtitle and CTA in 0.6.1. The mixed Chinese and Korean line raised FONT_FALLBACK.",
+    "A decomposed Hangul title fit at 38 px instead of 52 px. TodoMVC preserved halfwidth kana, apostrophes and percent signs. Its custom dark background reduced contrast with glass. The CLI --preset glass override restored contrast.",
+    "CityCore retained its unframed content position. Map labels remain small at 390 px. SVG Path Editor shows the full final outline despite a portrait crop warning. Flexbox Froggy exceeds the soft GIF target and cuts off the left side of the editor."
+  ]
+}
