@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Recognize Japanese kana, Hangul syllables and supplementary ideographs when selecting CJK fonts for captions and portrait text. Thanks to @shiwng for [#3](https://github.com/gnawbit/tabretake/pull/3).
+- Prefer an installed Korean font for portrait titles, badges, subtitles and calls to action containing Hangul. This fixes missing glyphs on Windows systems with Malgun Gothic.
+
 ## 0.6.0
 
 - Add `--readme` to `capture --run`, `run` and `render`. The landscape GIF targets 2 MB and keeps the smallest candidate with a warning if needed. Set `--max-size 2MB` to enforce a strict limit and keep the previous take on failure.
