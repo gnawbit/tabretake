@@ -8,6 +8,13 @@ import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
 import { executeRecord } from "../scripts/record.mjs";
 
+test("captured stories preserve phone and HiDPI scales on replay", () => {
+  for (const scale of [1, 2, 3]) {
+    const story = buildCapturedStory({ url: "https://example.com", scale, viewport: { width: 360, height: 640 } });
+    assert.equal(story.scale ?? 1, scale);
+  }
+});
+
 test("capture binds repeated controls to the item across reordering and fails closed on ambiguity", { timeout: 60000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-list-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

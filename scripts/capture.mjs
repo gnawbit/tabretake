@@ -174,7 +174,7 @@ function storyFromMergedEvents({
     url: parsedUrl.href,
     displayUrl: displayUrl || parsedUrl.host,
     viewport,
-    ...(scale === 2 ? { scale: 2 } : {}),
+    ...(scale !== 1 ? { scale } : {}),
     initialWait: 700,
     tail: 1200,
     brand: { preset: theme.preset, background: theme.background, accent: theme.accent },
