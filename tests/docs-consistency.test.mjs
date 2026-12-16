@@ -51,6 +51,7 @@ test("package, plugin, skill, docs and site pages stay on the same version", asy
     "site/index.html",
     "site/vikunja/index.html",
     "site/memos/index.html",
+    "site/daybreak/index.html",
     "site/todomvc/index.html",
   ]) {
     const content = await readFile(path.join(root, relPath), "utf8");

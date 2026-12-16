@@ -1,0 +1,121 @@
+{
+  "url": "http://127.0.0.1:45783/icon?icon=moon&fileName=Daybreak&backgroundStartColor=%23894CFF&backgroundEndColor=%23171363&backgroundAngle=55&backgroundRadialGlare=true&backgroundStrokeSize=5&backgroundStrokeOpacity=20&iconSize=358",
+  "initialWait": 480,
+  "tail": 330,
+  "zoomDuration": 0.5,
+  "brand": {
+    "preset": "midnight",
+    "background": "#080C16",
+    "accent": "#7960F9",
+    "frame": "none"
+  },
+  "viewport": {
+    "width": 360,
+    "height": 640
+  },
+  "scale": 3,
+  "vertical": {
+    "layout": "fullscreen",
+    "zoom": 1.12,
+    "captionY": 1660
+  },
+  "steps": [
+    {
+      "action": "focus",
+      "selector": "svg[viewBox=\"0 0 512 512\"]",
+      "pause": 690,
+      "caption": "From moonlight to sunrise",
+      "zoom": false,
+      "timeout": 4000
+    },
+    {
+      "action": "click",
+      "selector": "button[class*=\"panelHandleLeft\"]",
+      "zoom": false,
+      "pause": 340,
+      "timeout": 4000
+    },
+    {
+      "action": "type",
+      "selector": "input[placeholder^=\"Search icons\"]",
+      "value": "sun",
+      "pause": 320,
+      "caption": "Pick the sunrise symbol",
+      "timeout": 4000,
+      "zoom": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "label:has(input[name=\"icon\"][value=\"sunrise\"])",
+      "timeout": 4000
+    },
+    {
+      "action": "click",
+      "selector": "label:has(input[name=\"icon\"][value=\"sunrise\"])",
+      "zoom": false,
+      "pause": 200,
+      "timeout": 4000
+    },
+    {
+      "action": "waitFor",
+      "selector": "label:has(input[name=\"icon\"][value=\"sunrise\"]:checked)",
+      "timeout": 4000
+    },
+    {
+      "action": "click",
+      "selector": "div[class*=\"preview\"]:has(svg[viewBox=\"0 0 512 512\"])",
+      "zoom": false,
+      "pause": 830,
+      "position": {
+        "x": 347,
+        "y": 166
+      },
+      "timeout": 4000
+    },
+    {
+      "action": "click",
+      "selector": "button[class*=\"panelHandleRight\"]",
+      "zoom": false,
+      "pause": 300,
+      "caption": "Switch to golden hour",
+      "timeout": 4000
+    },
+    {
+      "action": "click",
+      "selector": "label:has(input[name=\"preset\"][value=\"4\"])",
+      "zoom": false,
+      "pause": 290,
+      "timeout": 4000
+    },
+    {
+      "action": "waitFor",
+      "selector": "label:has(input[name=\"preset\"][value=\"4\"]:checked)",
+      "timeout": 4000
+    },
+    {
+      "action": "click",
+      "selector": "div[class*=\"preview\"]:has(svg[viewBox=\"0 0 512 512\"])",
+      "zoom": false,
+      "pause": 340,
+      "position": {
+        "x": 14,
+        "y": 166
+      },
+      "timeout": 4000
+    },
+    {
+      "action": "press",
+      "key": "Control+.",
+      "zoom": false,
+      "pause": 420
+    },
+    {
+      "action": "focus",
+      "selector": "svg[viewBox=\"0 0 512 512\"]",
+      "pause": 1450,
+      "caption": "Daybreak",
+      "zoom": false,
+      "timeout": 4000
+    }
+  ]
+}

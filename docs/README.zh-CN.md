@@ -63,11 +63,13 @@ tabretake run --config demo.json --readme --vertical --out take-2
 
 以下演示由维护者录制。每个开源应用都附有故事文件和搭建步骤。
 
-| [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | [Memos](https://gnawbit.github.io/tabretake/memos/) | [TodoMVC](https://gnawbit.github.io/tabretake/todomvc/) |
+| [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | [Memos](https://gnawbit.github.io/tabretake/memos/) | [Daybreak](https://gnawbit.github.io/tabretake/daybreak/) |
 |:---:|:---:|:---:|
-| <a href="https://gnawbit.github.io/tabretake/vikunja/"><img src="poster.png" alt="Vikunja 看板拖拽" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/memos/"><img src="examples/memos.png" alt="Memos 富文本与搜索" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/todomvc/"><img src="examples/todomvc.png" alt="TodoMVC 任务过滤" width="100%"></a> |
-| 把任务拖入 Doing 列 | 写一条笔记，保存后搜索 | 完成任务，再筛选列表 |
-| [故事](../site/vikunja/story.json) · [复现](https://gnawbit.github.io/tabretake/vikunja/) | [故事](../site/memos/story.json) · [复现](https://gnawbit.github.io/tabretake/memos/) | [故事](../site/todomvc/story.json) · [复现](https://gnawbit.github.io/tabretake/todomvc/) |
+| <a href="https://gnawbit.github.io/tabretake/vikunja/"><img src="poster.png" alt="Vikunja 看板拖拽" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/memos/"><img src="examples/memos.png" alt="Memos 富文本与搜索" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/daybreak/"><img src="examples/daybreak.png" alt="Daybreak 竖屏演示，橙色渐变日出图标" width="100%"></a> |
+| 把任务拖入 Doing 列 | 写一条笔记，保存后搜索 | 用 Ray.so 制作日出图标 |
+| [故事](../site/vikunja/story.json) · [复现](https://gnawbit.github.io/tabretake/vikunja/) | [故事](../site/memos/story.json) · [复现](https://gnawbit.github.io/tabretake/memos/) | [9:16 MP4](https://gnawbit.github.io/tabretake/daybreak/daybreak.mp4) · [故事](../site/daybreak/story.json) · [复现](https://gnawbit.github.io/tabretake/daybreak/) |
+
+更多案例 · TodoMVC（[故事](../site/todomvc/story.json) · [复现](https://gnawbit.github.io/tabretake/todomvc/)）
 
 ## 功能与指南
 

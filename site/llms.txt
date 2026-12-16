@@ -55,4 +55,5 @@ tabretake render --config demo/record.json --vertical --json
 - [JSON Schema](https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json)
 - [Vikunja Kanban Recipe](https://gnawbit.github.io/tabretake/vikunja/)
 - [Memos Notes Recipe](https://gnawbit.github.io/tabretake/memos/)
+- [Daybreak portrait video and Ray.so Icon Maker recipe](https://gnawbit.github.io/tabretake/daybreak/)
 - [TodoMVC Benchmark Recipe](https://gnawbit.github.io/tabretake/todomvc/)

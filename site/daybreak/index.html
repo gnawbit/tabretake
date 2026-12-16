@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Daybreak in Ray.so Icon Maker · TabRetake</title>
+  <meta name="description" content="Watch a 9:16 walkthrough of Ray.so Icon Maker and download the TabRetake story to record it locally.">
+  <link rel="canonical" href="https://gnawbit.github.io/tabretake/daybreak/">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #070a12; color: #e9edf5; font: 17px/1.6 system-ui, sans-serif; }
+    main { width: min(840px, calc(100% - 40px)); margin: 28px auto 64px; }
+    a { color: #c9c2ff; text-underline-offset: 4px; }
+    nav, .note { color: #a4aec0; font-size: 14px; }
+    header { display: grid; grid-template-columns: 1fr 288px; gap: 36px; align-items: center; margin: 28px 0 40px; }
+    h1 { font-size: clamp(40px, 7vw, 64px); margin: 0; line-height: 1.1; letter-spacing: -.04em; }
+    h2 { font-size: 24px; margin: 32px 0 8px; }
+    video { width: 100%; height: auto; display: block; border: 1px solid #394155; border-radius: 18px; background: #101322; }
+    .download { display: inline-block; padding: 9px 16px; margin-right: 14px; border-radius: 10px; background: #6752d9; color: white; text-decoration: none; }
+    pre { padding: 18px; background: #0d121b; border: 1px solid #29344a; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    code { font: 14px/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+    @media (max-width: 680px) {
+      header { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+      video { width: min(100%, 52svh, 320px); }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <nav><a href="../">TabRetake</a> / Ray.so Icon Maker</nav>
+  <header>
+    <div>
+      <h1>Daybreak</h1>
+      <p>Turn a crescent moon into a sunrise in Ray.so Icon Maker. Search for the symbol, apply a warm gradient and hide the controls to show the finished icon.</p>
+      <p class="note">9:16 · 1080 × 1920 · 10 seconds · Silent</p>
+      <p><a class="download" href="story.json" download="daybreak.json">Get the story</a> <a href="daybreak.mp4">Open MP4</a></p>
+    </div>
+    <video controls playsinline preload="none" width="1080" height="1920" poster="poster.webp" aria-label="Daybreak walkthrough in Ray.so Icon Maker">
+      <source src="daybreak.mp4" type="video/mp4">
+      <a href="daybreak.mp4">Watch the portrait video</a>
+    </video>
+  </header>
+  <h2>Run Ray.so locally</h2>
+  <p>Use Node.js 22 and Git in an empty directory. This story targets the <a href="https://github.com/raycast/ray-so/tree/1298a944166d53d59e6211609366cbfdd08da623">Ray.so revision used in the recording</a>. Keep the server running on port 45783.</p>
+  <pre><code>git clone https://github.com/raycast/ray-so.git
+cd ray-so
+git checkout 1298a944166d53d59e6211609366cbfdd08da623
+npm ci
+npm run build
+npm start -- --hostname 127.0.0.1 --port 45783</code></pre>
+  <h2>Record the walkthrough</h2>
+  <p>Save the <a href="story.json" download="daybreak.json">story</a> as <code>daybreak.json</code>. Open a second terminal in the folder containing that file.</p>
+  <pre><code>npm install --global --include=optional @gnawbit/tabretake@0.7.1
+tabretake setup
+tabretake validate --config daybreak.json --json
+tabretake run --config daybreak.json --vertical --no-gif --out daybreak</code></pre>
+  <p>Open <code>daybreak/demo-9x16.mp4</code>. The story records a 360 × 640 viewport at 3× scale and checks the selected symbol and gradient before showing the result.</p>
+  <p class="note">Recorded by the TabRetake maintainer on Windows using the <a href="https://github.com/gnawbit/tabretake/tree/13ff9c49b2e96f01af50e53cf94d54ba6b6631c8">source checkout</a>. The published 0.7.1 CLI predates the smoother pointer movement in this clip. Ray.so is a Raycast project.</p>
+</main>
+</body>
+</html>

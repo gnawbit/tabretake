@@ -63,11 +63,13 @@ Only changing the theme or zoom? [Render the saved recording](docs/guide.md#what
 
 We recorded these open-source apps. Each example includes the story and setup instructions.
 
-| [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | [Memos](https://gnawbit.github.io/tabretake/memos/) | [TodoMVC](https://gnawbit.github.io/tabretake/todomvc/) |
+| [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | [Memos](https://gnawbit.github.io/tabretake/memos/) | [Daybreak](https://gnawbit.github.io/tabretake/daybreak/) |
 |:---:|:---:|:---:|
-| <a href="https://gnawbit.github.io/tabretake/vikunja/"><img src="docs/poster.png" alt="Vikunja Kanban" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/memos/"><img src="docs/examples/memos.png" alt="Memos Note-Taking" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/todomvc/"><img src="docs/examples/todomvc.png" alt="TodoMVC Benchmark" width="100%"></a> |
-| Move a task to Doing | Write, save and find a memo | Complete a task and filter the list |
-| [Story](site/vikunja/story.json) · [Recipe](https://gnawbit.github.io/tabretake/vikunja/) | [Story](site/memos/story.json) · [Recipe](https://gnawbit.github.io/tabretake/memos/) | [Story](site/todomvc/story.json) · [Recipe](https://gnawbit.github.io/tabretake/todomvc/) |
+| <a href="https://gnawbit.github.io/tabretake/vikunja/"><img src="docs/poster.png" alt="Vikunja Kanban" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/memos/"><img src="docs/examples/memos.png" alt="Memos Note-Taking" width="100%"></a> | <a href="https://gnawbit.github.io/tabretake/daybreak/"><img src="docs/examples/daybreak.png" alt="Daybreak portrait video showing a sunrise icon on an orange gradient" width="100%"></a> |
+| Move a task to Doing | Write, save and find a memo | Style a sunrise icon in Ray.so |
+| [Story](site/vikunja/story.json) · [Recipe](https://gnawbit.github.io/tabretake/vikunja/) | [Story](site/memos/story.json) · [Recipe](https://gnawbit.github.io/tabretake/memos/) | [9:16 MP4](https://gnawbit.github.io/tabretake/daybreak/daybreak.mp4) · [Story](site/daybreak/story.json) · [Recipe](https://gnawbit.github.io/tabretake/daybreak/) |
+
+More examples · TodoMVC ([Story](site/todomvc/story.json) · [Recipe](https://gnawbit.github.io/tabretake/todomvc/))
 
 ## Features and guides
 
