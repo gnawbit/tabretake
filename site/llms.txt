@@ -53,6 +53,7 @@ tabretake render --config demo/record.json --vertical --json
 - [GitHub Repository](https://github.com/gnawbit/tabretake)
 - [Agent Skill Definition (SKILL.md)](https://github.com/gnawbit/tabretake/blob/main/SKILL.md)
 - [JSON Schema](https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json)
+- [Regenerate a README GIF after a UI change with 2048](https://gnawbit.github.io/tabretake/retake-readme-gif/)
 - [Vikunja Kanban Recipe](https://gnawbit.github.io/tabretake/vikunja/)
 - [Memos Notes Recipe](https://gnawbit.github.io/tabretake/memos/)
 - [Daybreak portrait video and Ray.so Icon Maker recipe](https://gnawbit.github.io/tabretake/daybreak/)

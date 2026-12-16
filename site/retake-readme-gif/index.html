@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How to regenerate a README GIF after a UI change | TabRetake</title>
+  <meta name="description" content="Replay one JSON story against two versions of 2048. Find a moved button, verify the reset and export a fresh GIF for a GitHub README.">
+  <link rel="canonical" href="https://gnawbit.github.io/tabretake/retake-readme-gif/">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="How to regenerate a README GIF after a UI change">
+  <meta property="og:url" content="https://gnawbit.github.io/tabretake/retake-readme-gif/">
+  <meta property="og:image" content="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/examples/2048/comparison.gif">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: auto; padding: 28px 20px 64px; max-width: 840px; background: #070a12; color: #c2cbdb; font: 17px/1.65 system-ui, sans-serif; }
+    nav { display: flex; justify-content: space-between; }
+    a { color: #c9c2ff; text-underline-offset: 3px; }
+    nav a { text-decoration: none; font-weight: 600; }
+    h1, h2 { color: #f3f5ff; line-height: 1.15; letter-spacing: -.035em; margin: 1.5em 0 .5em; }
+    h1 { font-size: clamp(34px, 6vw, 52px); margin-top: 1em; text-wrap: balance; }
+    img { display: block; width: 100%; height: auto; margin: 28px 0 8px; border-radius: 14px; }
+    small, footer { color: #abb4c7; font-size: 14px; }
+    code { color: #dedaff; overflow-wrap: anywhere; }
+    pre { padding: 16px; background: #101623; border: 1px solid #242d40; border-radius: 12px; white-space: pre-wrap; font-size: 14px; }
+    footer { border-top: 1px solid #242d40; margin-top: 40px; padding-top: 20px; }
+  </style>
+</head>
+<body>
+<nav><a href="../">← TabRetake</a><a href="https://github.com/gnawbit/tabretake">GitHub ↗</a></nav>
+<main>
+  <h1>How to regenerate a README GIF after a UI change</h1>
+  <p>When a button moves, replay the steps against the new build with <code>tabretake run --config story.json --readme</code>. The browser finds the button by its selector and records the new layout.</p>
+  <img src="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/examples/2048/comparison.gif" width="1004" height="548" alt="New Game moves from below the introduction to its right. Both recordings end with two tiles and a score of zero.">
+  <small>Two cropped recordings of 2048 · <a href="https://github.com/gnawbit/tabretake/tree/main/docs/examples/2048">Full videos, story and license</a></small>
+
+  <h2>1. Start the original layout</h2>
+  <p>Use Git, Node.js 22 or 24 and Chrome or Edge. Follow the <a href="../#install">browser setup instructions</a> if needed. In an empty folder, install the CLI and start a local server. Leave this terminal running.</p>
+  <pre><code>npm install --global --include=optional @gnawbit/tabretake@0.7.1
+git clone https://github.com/gabrielecirulli/2048.git game
+git -C game checkout --detach 4ad15d4cbd224fd36d4f1139ebb28c6b4af1ad6d
+tabretake serve --dir game --port 4173</code></pre>
+
+  <h2>2. Record the first GIF</h2>
+  <p>Save the <a href="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/examples/2048/story.json">2048 story</a> as <code>story.json</code> beside the <code>game</code> folder. Open a second terminal in that same parent folder.</p>
+  <pre><code>tabretake run --config story.json --out before --readme</code></pre>
+  <p>Open <code>before/demo.gif</code>. The story moves the tiles, waits for the board or score to change, then clicks New Game. This step identifies the button by its CSS class.</p>
+  <pre><code>{ "action": "click", "selector": ".restart-button", "pause": 500, "zoom": false }</code></pre>
+
+  <h2>3. Switch layouts and replay</h2>
+  <p>In the second terminal, switch the game to the <a href="https://github.com/gabrielecirulli/2048/commit/560859fcd9af9b4280e32d48806d91057702e0b0">redesign commit</a>. Keep the server running and the story unchanged.</p>
+  <pre><code>git -C game checkout --detach 560859fcd9af9b4280e32d48806d91057702e0b0
+tabretake run --config story.json --out after --readme</code></pre>
+  <p>Compare <code>after/demo.gif</code> with the first take. The button now sits to the right. Tile values and positions vary, so the story waits for exactly two tiles and a score of zero. Stop the server with Ctrl+C when finished.</p>
+
+  <h2>4. Update the README</h2>
+  <p>Review the new GIF, copy it to <code>docs/restart.gif</code> in your repository and add this line to the root README. Future takes can replace the file at the same path.</p>
+  <pre><code>![Restarting 2048 with two tiles and a score of zero](docs/restart.gif)</code></pre>
+
+  <h2>What if the selector changes?</h2>
+  <p>If the redesign also renames the class, update the selector in both the focus and click steps. Reset your demo data and preview the flow before recording again. Use <code>render</code> for caption or framing edits to existing footage.</p>
+  <p><a href="https://github.com/gnawbit/tabretake#quickstart">Capture your own app walkthrough →</a></p>
+</main>
+<footer>2048 by Gabriele Cirulli · <a href="https://github.com/gnawbit/tabretake/blob/main/docs/examples/2048/LICENSE-2048.txt">Game license</a> · <a href="../daybreak/">Try a vertical video</a></footer>
+</body>
+</html>

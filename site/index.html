@@ -14,12 +14,12 @@
     <meta property="og:url" content="https://gnawbit.github.io/tabretake/" />
     <meta property="og:title" content="TabRetake — repeatable web app demos and README GIFs" />
     <meta property="og:description" content="Record JSON steps or render an existing screen recording with timestamp marks. Export local MP4, GIF and posters in 16:9 and 9:16." />
-    <meta property="og:image" content="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/poster.png" />
-    <meta property="og:image:alt" content="A web app walkthrough rendered with TabRetake" />
+    <meta property="og:image" content="https://gnawbit.github.io/tabretake/orbit.png" />
+    <meta property="og:image:alt" content="Orbit, a Rybbit globe walkthrough rendered with TabRetake" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="TabRetake — repeatable web app demos and README GIFs" />
     <meta name="twitter:description" content="Record JSON steps or render an existing screen recording with timestamp marks. Export local MP4, GIF and posters in 16:9 and 9:16." />
-    <meta name="twitter:image" content="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/poster.png" />
+    <meta name="twitter:image" content="https://gnawbit.github.io/tabretake/orbit.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -40,7 +40,7 @@
         --panel: #0d121b;
         --line: #1d2534;
         --text: #e9edf5;
-        --muted: #8a93a6;
+        --muted: #abb4c7;
         --accent: #6c5ce7;
       }
       * { box-sizing: border-box; }
@@ -68,16 +68,21 @@
       nav { display: flex; gap: 18px; font-size: 13px; color: var(--muted); }
       nav a { text-decoration: none; }
       nav a:hover { color: var(--text); }
-      .hero { padding: 56px 0 24px; text-align: center; }
-      .eyebrow {
-        display: inline-block; padding: 5px 11px; border-radius: 999px;
-        border: 1px solid rgba(108, 92, 231, 0.35);
-        background: rgba(108, 92, 231, 0.1);
-        color: #c9c2ff; font-size: 12px; margin-bottom: 18px;
-      }
+      .hero { padding: 26px 0 24px; text-align: center; }
+      .links { display: flex; justify-content: center; align-items: center; gap: 20px; font-size: 15px; }
+      .primary { padding: 10px 16px; border-radius: 9px; background: var(--accent); text-decoration: none; color: white; font-weight: 600; }
+      .example { display: grid; grid-template-columns: 2fr 3fr; gap: 5%; align-items: center; }
+      .example, #install { border-top: 1px solid var(--line); padding: 48px 0; margin-top: 24px; }
+      .example img, .example video { display: block; width: 100%; height: auto; border-radius: 14px; }
+      .example h2, #install > h2 { margin: 0; font-size: clamp(26px, 3vw, 36px); line-height: 1.15; letter-spacing: -1px; }
+      .example p { color: var(--muted); }
+      .example a, .links a + a { color: #c9c2ff; }
+      .portrait { grid-template-columns: 1fr 1fr; }
+      .portrait video { width: min(230px, 100%); justify-self: center; }
+      #install { text-align: center; padding-bottom: 0; }
       h1 {
-        margin: 0; font-size: clamp(38px, 6vw, 64px); line-height: 1.05;
-        letter-spacing: -2px;
+        margin: 0; font-size: clamp(36px, 5.4vw, 60px); line-height: 1.05;
+        letter-spacing: -2px; text-wrap: balance;
       }
       h1 span {
         background: linear-gradient(90deg, #a78bfa, #6c5ce7);
@@ -111,7 +116,8 @@
       .workflows p + p { margin-top: 12px; }
       .workflows code { overflow-wrap: anywhere; }
       .shot {
-        margin: 44px auto 0; border-radius: 20px; overflow: hidden;
+        max-width: 860px;
+        margin: 28px auto 0; border-radius: 20px; overflow: hidden;
         border: 1px solid var(--line);
         box-shadow: 0 40px 100px rgba(0,0,0,.5);
         background: #0b0f17;
@@ -134,7 +140,10 @@
       }
       @media (max-width: 760px) {
         .features, .workflows { grid-template-columns: 1fr; }
-        nav { display: none; }
+        nav { gap: 12px; }
+        .example { grid-template-columns: 1fr; gap: 24px; padding: 28px 0; }
+        .links { flex-wrap: wrap; gap: 12px; }
+        header { flex-wrap: wrap; gap: 12px; padding: 20px 0; }
         footer { flex-direction: column; }
       }
     </style>
@@ -145,19 +154,45 @@
         <div class="brand"><div class="mark">T</div> TabRetake</div>
         <nav>
           <a href="https://github.com/gnawbit/tabretake">GitHub</a>
-          <a href="https://github.com/gnawbit/tabretake#install">Install</a>
-          <a href="https://github.com/gnawbit/tabretake/blob/main/SKILL.md">Skill</a>
+          <a href="#install">Install</a>
+          <a href="retake-readme-gif/">Tutorial</a>
         </nav>
       </header>
 
       <section class="hero">
-        <div class="eyebrow">Agent skill for Claude Code · Codex · Cursor</div>
-        <h1>Web app in.<br /><span>Repeatable demo out.</span></h1>
-        <p class="sub">
-          TabRetake by gnawbit turns web app flows or existing screen recordings
-          into README GIFs, MP4s and PNG posters in 16:9 and 9:16. Add click zooms
-          and captions locally, then re-run editable JSON steps after UI changes.
-        </p>
+        <h1>Record a demo. <span>Replay after edits.</span></h1>
+        <p class="sub">Turn a web walkthrough into a README GIF and a 9:16 video. Save the steps as JSON and run them again when your UI changes.</p>
+        <p class="links"><a class="primary" href="#install">Install TabRetake</a> <a href="retake-readme-gif/">Try the tutorial →</a></p>
+        <div class="shot">
+          <img src="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/examples/orbit/orbit.gif"
+            width="860" height="484" fetchpriority="high"
+            alt="Orbit in Rybbit. Drag the globe, switch to 30 minutes and play the visitor timeline." />
+        </div>
+        <p class="note">Orbit · Rybbit analytics &nbsp; <a href="https://github.com/gnawbit/tabretake/tree/main/docs/examples/orbit">Stories and MP4s</a></p>
+      </section>
+
+      <section class="example">
+        <div>
+          <h2>The button moved. The story still works.</h2>
+          <p>2048 moved New Game to the right. The same story finds the button in both layouts and checks for two tiles and a score of zero.</p>
+          <a href="retake-readme-gif/">Regenerate a README GIF after a UI change →</a>
+        </div>
+        <a href="retake-readme-gif/"><img loading="lazy" width="1004" height="548"
+          src="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/examples/2048/comparison.gif"
+          alt="Side-by-side recordings of the old and new 2048 layouts resetting the board" /></a>
+      </section>
+
+      <section class="example portrait">
+        <div>
+          <h2>Make a vertical launch video</h2>
+          <p>Daybreak turns a 360 × 640 walkthrough of Ray.so Icon Maker into a 1080 × 1920 video with captions. See how the story sets the viewport and positions the text.</p>
+          <a href="daybreak/">Get the Daybreak story →</a>
+        </div>
+        <video controls playsinline preload="none" poster="daybreak/poster.webp" width="1080" height="1920" aria-label="Daybreak in Ray.so Icon Maker" src="daybreak/daybreak.mp4"></video>
+      </section>
+
+      <section id="install">
+        <h2>Install TabRetake and run a local demo</h2>
         <p class="note">Use Node.js 22 or 24. On Linux without a working browser,
           run <code>tabretake setup --with-deps</code> after installing the CLI and before the demo.</p>
         <div class="install">
@@ -168,24 +203,18 @@ tabretake demo --preset daylight</code>
         <p class="note">TabRetake can use local Chrome or Edge. On Windows and macOS,
           <code>tabretake setup</code> installs pinned Chromium.
           npm installs FFmpeg and ffprobe on supported architectures. Output videos have no audio.
-          <a href="https://github.com/gnawbit/tabretake#install">Installation details</a>.
+          <a href="https://github.com/gnawbit/tabretake/blob/main/docs/guide.md#install">Installation details</a>.
         </p>
         <div class="skill-install">
-          <h2>Add the Agent Skill</h2>
+          <h2>Add the Agent Skill for Claude Code, Codex or Cursor</h2>
           <div class="install">
             <code id="skill-command">npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake</code>
             <button type="button" data-copy="skill-command" aria-label="Copy Skill command">Copy</button>
           </div>
           <p class="note">Run in your target project after installing the CLI. Use Node 22.20 or later in the 22 series, or Node 24.
-            <a href="https://github.com/gnawbit/tabretake#install">Client selection and Claude Code plugin</a> ·
+            <a href="https://github.com/gnawbit/tabretake/blob/main/docs/guide.md#agent-setup">Client selection and Claude Code plugin</a> ·
             <a href="llms.txt">llms.txt</a>
           </p>
-        </div>
-        <div class="shot">
-          <img
-            src="https://raw.githubusercontent.com/gnawbit/tabretake/main/docs/hero.gif"
-            alt="TabRetake turning a SaaS dashboard into a captioned demo video"
-          />
         </div>
       </section>
 
@@ -205,7 +234,7 @@ tabretake demo --preset daylight</code>
             file. Use <code>tabretake render</code> to export from the existing video or a saved timeline.</p>
           <p>Rendering uses no Chromium. If the browser is the only failed
             <code>doctor</code> check, you can continue; fix other required errors first.
-            <a href="https://github.com/gnawbit/tabretake#use-an-existing-screen-recording">Render an existing recording</a>.</p>
+            <a href="https://github.com/gnawbit/tabretake/blob/main/docs/guide.md#use-an-existing-screen-recording">Render an existing recording</a>.</p>
         </div>
       </section>
 
@@ -244,13 +273,13 @@ tabretake demo --preset daylight</code>
           <b>Fullscreen portrait video</b>
           <p>Record a 360 × 640 viewport at <code>--scale 3</code> for 1080 × 1920 video.
             <a href="daybreak/">Watch Daybreak in Ray.so Icon Maker</a>.
-            <a href="https://github.com/gnawbit/tabretake#fullscreen-portrait-video">Set up fullscreen captions and an end card</a>.</p>
+            <a href="https://github.com/gnawbit/tabretake/blob/main/docs/guide.md#fullscreen-portrait-video">Set up fullscreen captions and an end card</a>.</p>
         </div>
       </section>
 
       <footer>
         <span>MIT · built by gnawbit</span>
-        <span>If this saved you an afternoon, a star helps.</span>
+        <span><a href="https://github.com/gnawbit/tabretake">Star TabRetake on GitHub</a></span>
       </footer>
     </div>
     <script>
