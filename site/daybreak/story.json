@@ -23,7 +23,7 @@
     {
       "action": "focus",
       "selector": "svg[viewBox=\"0 0 512 512\"]",
-      "pause": 690,
+      "pause": 1180,
       "caption": "From moonlight to sunrise",
       "zoom": false,
       "timeout": 4000
@@ -33,14 +33,14 @@
       "selector": "button[class*=\"panelHandleLeft\"]",
       "zoom": false,
       "pause": 340,
-      "timeout": 4000
+      "timeout": 4000,
+      "caption": "Pick the sunrise symbol"
     },
     {
       "action": "type",
       "selector": "input[placeholder^=\"Search icons\"]",
       "value": "sun",
       "pause": 320,
-      "caption": "Pick the sunrise symbol",
       "timeout": 4000,
       "zoom": false
     },
@@ -67,8 +67,8 @@
       "zoom": false,
       "pause": 830,
       "position": {
-        "x": 347,
-        "y": 166
+        "x": 350,
+        "y": 9
       },
       "timeout": 4000
     },
@@ -96,10 +96,10 @@
       "action": "click",
       "selector": "div[class*=\"preview\"]:has(svg[viewBox=\"0 0 512 512\"])",
       "zoom": false,
-      "pause": 340,
+      "pause": 280,
       "position": {
-        "x": 14,
-        "y": 166
+        "x": 10,
+        "y": 9
       },
       "timeout": 4000
     },
@@ -107,7 +107,7 @@
       "action": "press",
       "key": "Control+.",
       "zoom": false,
-      "pause": 420
+      "pause": 620
     },
     {
       "action": "focus",
