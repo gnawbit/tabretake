@@ -34,6 +34,25 @@ test("clicks approach from the drag endpoint before reaching the target", async 
   assert.ok(points.at(-1)[1] - points[0][1] >= 200);
 });
 
+test("an unstable hover fallback measures the final position before navigation", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<button style="position:absolute;left:40px;width:200px"
+    onclick="window.hit=event.clientX;this.remove()">Go</button>`);
+  const button = page.locator("button");
+  await hover(page, button, 0);
+  const click = button.click.bind(button);
+  // Reproduce a layout shift at the end of the trial without a timer race.
+  button.click = async options => {
+    if (!options.trial) return click(options);
+    await button.evaluate(el => { el.style.left = "300px"; });
+    throw Object.assign(new Error("element is not stable"), { name: "TimeoutError" });
+  };
+  const point = await moveAndClick(page, button, 0);
+  assert.equal(point.x, 400);
+  assert.equal(point.x, await page.evaluate(() => window.hit));
+});
+
 test("the cursor fades when idle, wakes on click and stays visible during a drag", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

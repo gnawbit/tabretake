@@ -485,13 +485,21 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
   const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
   const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, position, ...opts }) : locator.click({ delay: 70, position, ...opts }));
 
-  await locator.waitFor({ state: "visible", timeout: remaining() });
-  let point = await approachTarget(page, locator, position, remaining);
+  // With no previous pointer position there is no path to animate. Let
+  // Playwright wait for the initial target before moving the pointer.
+  const hasOrigin = pointerPositions.has(page);
+  if (hasOrigin) {
+    await locator.waitFor({ state: "visible", timeout: remaining() });
+    await approachTarget(page, locator, position, remaining);
+  } else {
+    await locator.click({ trial: true, position, timeout: remaining() });
+  }
+  let point;
   // Recheck actionability at the actual click; never click an overlay by position.
   try {
     // A disabled or covered control can move while we wait. Measure again
     // before the actual click, which may navigate away or remove the node.
-    await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
+    if (hasOrigin) await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
     point = await measureTarget(locator, position, remaining);
     await page.waitForTimeout(Math.min(40, remaining() / 4));
     await performClick({ timeout: Math.min(remaining(), 1500) });
@@ -520,6 +528,7 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
         return Boolean(top && (el === top || el.contains(top) || top.contains(el)));
       }, position).catch(() => false);
       if (!safe) throw error;
+      point = await measureTarget(locator, position, remaining);
       await performClick({ force: true, timeout: remaining() });
     }
   }
