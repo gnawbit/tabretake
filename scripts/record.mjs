@@ -1,5 +1,5 @@
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { prepareUploads } from "./lib/uploads.mjs";
 import path from "node:path";
 import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
 import {
@@ -83,6 +83,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     });
   }
   if (steps.length === 0) throw new Error("Config has no steps");
+  const uploads = await prepareUploads(steps, configPath, values["allow-upload"]);
 
   const theme = resolveTheme(config.brand, values.preset);
 
@@ -301,12 +302,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             // file input). Clicking it opens the native file chooser, which is answered with
             // the story's file, so the recording shows the real interaction.
             resolvedLocator = await resolveLocator(page, step);
-            const file = path.resolve(configPath ? path.dirname(configPath) : process.cwd(), String(step.file));
-            if (!existsSync(file)) {
-              throw commandError("UPLOAD_FILE_MISSING", `Upload file not found: ${file}`, {
-                hint: "Paths in upload steps are relative to the story file. Use demo data, since the file is read into the page.",
-              });
-            }
+            const file = uploads.get(step.file);
             const timeout = Number(step.timeout ?? 20000);
             const chooser = page.waitForEvent("filechooser", { timeout });
             chooser.catch(() => {});
@@ -339,19 +335,20 @@ export async function executeRecord(values, { command = "record", reporter = cre
             throw new Error(`Unknown step action: ${step.action}`);
         }
       } catch (error) {
-        const navigationError = ["PAGE_UNREACHABLE", "PAGE_HTTP_ERROR", "UPLOAD_FILE_MISSING", "UPLOAD_NO_CHOOSER"].includes(error.code);
+        const navigationError = ["PAGE_UNREACHABLE", "PAGE_HTTP_ERROR"].includes(error.code);
+        const preserveError = navigationError || error.code === "UPLOAD_NO_CHOOSER";
         const targetError = error.code === "TARGET_AMBIGUOUS";
-        const code = navigationError || targetError
+        const code = preserveError || targetError
           ? error.code
           : error.code === "TARGET_NOT_FOUND"
             ? "TARGET_NOT_FOUND"
             : error.name === "TimeoutError"
               ? "STEP_TIMEOUT"
               : "STEP_FAILED";
-        const baseMessage = navigationError || targetError
+        const baseMessage = preserveError || targetError
           ? error.message
           : `Could not complete step ${index + 1} (${step.action}).`;
-        const baseHint = navigationError
+        const baseHint = preserveError
           ? error.hint
           : "Re-run plan with the same login state, check this step's target or wait condition, then retry record.";
         const diag = await collectStepFailureDiagnostics({

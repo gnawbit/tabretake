@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { expandStorySteps } from "./story-variables.mjs";
+import { isUploadPath } from "./uploads.mjs";
 
 const configSchema = JSON.parse(readFileSync(new URL("../../schemas/story.schema.json", import.meta.url), "utf8"));
 const ajv = new Ajv({ allErrors: true, strictRequired: false });
@@ -31,6 +32,12 @@ export function inspectConfig(config, { kind } = {}) {
     };
   });
   if (ok) {
+    if (kind === "story") config.steps.forEach((step, index) => {
+      if (step.action === "upload" && !isUploadPath(step.file)) {
+        errors.push({ code: "INVALID_CONFIG", path: "/steps/" + index + "/file",
+          message: "Use a relative upload path inside the story directory without dot segments." });
+      }
+    });
     if (kind === "story" && config.variables) {
       errors.push(...expandStorySteps(config).errors.map((error) => ({
         code: "INVALID_CONFIG", ...error, hint: "Declare the variable with a string default or correct the step text.",

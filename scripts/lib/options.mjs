@@ -36,6 +36,7 @@ const recordOptions = {
   headed: { type: "boolean", default: false },
   scale: { type: "string" },
   var: { type: "string", multiple: true },
+  "allow-upload": { type: "string", multiple: true },
 };
 
 export const commandOptions = {
