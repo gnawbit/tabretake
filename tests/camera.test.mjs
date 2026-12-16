@@ -20,6 +20,23 @@ test("README stabilizes rapid nearby actions but preserves focus, marks, cuts an
   assert.equal(moves[5].to.z, 1);
 });
 
+test("README holds a nearby menu through selection without delaying other cuts", () => {
+  const first = { action: "click", t: 0, tEnd: 420, x: 760, y: 360 };
+  const option = { action: "click", t: 850, tEnd: 1350, x: 750, y: 220, zoom: false };
+  const next = { action: "focus", t: 2100, x: 20, y: 30 };
+  const start = (step = {}, config = {}) => buildCameraFilter({
+    videoW: 1600, videoH: 800, scale: 2, contentW: 800, contentH: 400, durationSec: 3,
+    readme: true, events: [first, { ...option, ...step }, next], ...config,
+  }).moves[1].start;
+  assert.equal(start(), 1.35);
+  assert.equal(start({ action: "select" }), 1.35);
+  assert.equal(start({ x: 10 }), 0.85);
+  assert.equal(start({ tEnd: 2000 }), 0.85);
+  assert.equal(start({ action: "focus" }), 0.85);
+  assert.equal(start({}, { transition: 0 }), 0.85);
+  assert.equal(start({}, { readme: false }), 0.85);
+});
+
 test("README fits a wide HiDPI result unless the requested zoom would crop it", () => {
   const options = {
     videoW: 1600, videoH: 800, scale: 2, contentW: 800, contentH: 400, durationSec: 2, readme: true,
@@ -130,6 +147,14 @@ test("camera preserves shapes when the source aspect ratio differs", { timeout: 
     const box = marker(frames, index);
     assert.ok(Math.abs(box.w - box.h) <= 2, "a square must stay square while zooming");
   }
+});
+
+test("fixed shots skip zoompan without requiring a CLI zoom override", () => {
+  const camera = buildCameraFilter({
+    videoW: 1440, videoH: 760, contentW: 1728, contentH: 912, durationSec: 4,
+    events: [{ t: 0, action: "drag", zoom: false }, { t: 2000, action: "focus", zoom: false }],
+  });
+  assert.doesNotMatch(camera.filter, /zoompan=/);
 });
 
 test("camera uses static scale fast path when no zoom/pan occurs", async (t) => {

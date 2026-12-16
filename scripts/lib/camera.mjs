@@ -26,18 +26,29 @@ export function planCamera({
   const moves = [];
   const cropped = [];
   let lastOrdinary;
-  for (const event of events.filter((event) => (
+  const actions = events.filter((event) => (
     Number.isFinite(event.t) && event.t >= 0 && event.t < durationSec * 1000 &&
     (event.zoom === false || (Number.isFinite(event.x) && Number.isFinite(event.y)))
-  )).sort((a, b) => a.t - b.t)) {
-    const start = event.t / 1000;
+  )).sort((a, b) => a.t - b.t);
+  for (const [index, event] of actions.entries()) {
+    let start = event.t / 1000;
     const previous = moves.at(-1);
     const ordinary = event.zoom !== false && !["focus", "mark"].includes(event.action);
     const rapid = ordinary && event.t - lastOrdinary < 600;
     lastOrdinary = ordinary ? event.t : undefined;
-    if (readme && rapid &&
-        Math.abs(left + event.x * cssToX - previous.to.x) <= width * 0.4 / previous.to.z &&
-        Math.abs(top + event.y * cssToY - previous.to.y) <= height * 0.4 / previous.to.z) continue;
+    const inShot = fraction => previous &&
+      Math.abs(left + event.x * cssToX - previous.to.x) <= width * fraction / previous.to.z &&
+      Math.abs(top + event.y * cssToY - previous.to.y) <= height * fraction / previous.to.z;
+    if (readme && rapid && inShot(0.4)) continue;
+    // Keep an open menu still until the option is selected. Only defer an
+    // overview move if the target is already in shot and the return has time.
+    const prior = actions[index - 1];
+    if (readme && transition > 0 && event.zoom === false && event.tEnd > event.t &&
+        ["click", "select"].includes(event.action) && prior?.action === "click" && prior.zoom !== false &&
+        event.t - (prior.tEnd ?? prior.t) <= 1000 && previous.to.z > baseZoom && inShot(0.48) &&
+        event.tEnd + transition * 1000 <= (actions[index + 1]?.t ?? durationSec * 1000)) {
+      start = event.tEnd / 1000;
+    }
     const from = previous ? Object.fromEntries(["z", "x", "y"].map((key) => [
       key, previous.from[key] + (previous.to[key] - previous.from[key]) *
         (transition === 0 ? 1 : ease((start - previous.start) / transition)),
@@ -68,13 +79,13 @@ export function planCamera({
 }
 
 export function buildCameraFilter(options) {
-  const { videoOffset = 0, durationSec, contentW, contentH, zoom = 1.28 } = options;
+  const { videoOffset = 0, durationSec, contentW, contentH } = options;
   const { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped } = planCamera(options);
 
   // Fast path: when source matches content aspect and no zoom/pan occurs, skip 2x zoompan.
   const isStaticOverview =
     Math.abs(baseZoom - 1) < 0.01 &&
-    (moves.length === 0 || (zoom === 1 && moves.every((move) => Math.abs(move.to.z - 1) < 1e-6)));
+    moves.every(move => Math.abs(move.to.z - 1) < 1e-6);
 
   if (isStaticOverview) {
     return {
