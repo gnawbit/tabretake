@@ -25,6 +25,17 @@ test("parseHttpUrl and parseScale validate shared CLI option values", () => {
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 const story = { url: "https://example.com", steps: [{ action: "click", text: "Create" }] };
+test("captionDuration must be a positive number in stories, marks and saved events", () => {
+  for (const value of [0, -1, "3", null, 3.45]) {
+    const caption = { caption: "Ready", captionDuration: value };
+    for (const config of [
+      { ...story, steps: [{ ...story.steps[0], ...caption }] },
+      { video: "clip.mp4", marks: [{ t: 0, ...caption }] },
+      { video: "clip.mp4", events: [{ t: 0, ...caption }] },
+    ]) assert.equal(inspectConfig(config).ok, value === 3.45);
+  }
+});
+
 const run = (args, cwd) => exec(process.execPath, [path.join(root, "bin/tabretake.mjs"), ...args], {
   cwd, windowsHide: true, timeout: 10000,
 });

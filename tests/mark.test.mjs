@@ -24,10 +24,11 @@ test("buildMarksConfig preserves existing branding, zoomDuration, posterAt and v
     outPath: path.resolve("story-video.json"),
     displayUrl: "app.example.com",
     preset: "slate",
-    marks: [{ t: 0.2, x: 0.3, y: 0.4, caption: "Updated" }],
+    marks: [{ t: 0.2, x: 0.3, y: 0.4, caption: "Updated", captionDuration: 1.2 }],
     existing,
   });
   assert.equal(updated.posterAt, 0.25);
+  assert.equal(updated.marks[0].captionDuration, 1.2);
   assert.equal(updated.zoomDuration, 0.4);
   assert.equal(updated.brand.frame, "phone");
   assert.equal(updated.brand.background, "#101827");
@@ -164,12 +165,23 @@ test("mark studio maps off-center clicks to the visible portrait frame", { timeo
       const frame = await page.locator("#video").boundingBox();
       assert.ok(Math.abs(frame.width / frame.height - 180 / 320) < 0.005);
       await page.mouse.click(frame.x + frame.width * 0.25, frame.y + frame.height * 0.7);
+      await page.getByLabel("Caption (s)").last().fill("3.45");
       const saved = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/save");
       await page.getByRole("button", { name: "Save JSON" }).click();
       assert.equal((await saved).status(), 200);
       const { marks } = JSON.parse(await readFile(outPath, "utf8"));
+      assert.equal(marks.at(-1).captionDuration, 3.45);
       assert.ok(Math.abs(marks.at(-1).x - 0.25) < 0.01 && Math.abs(marks.at(-1).y - 0.7) < 0.01);
     }
+    const hold = page.getByLabel("Caption (s)").last();
+    await hold.fill("0");
+    await page.locator("#done").click();
+    await page.locator("#status").filter({ hasText: "captionDuration" }).waitFor();
+    assert.equal(JSON.parse(await readFile(outPath, "utf8")).marks.at(-1).captionDuration, 3.45);
+    await hold.fill("1.5");
+    await page.locator("#done").click();
+    await session.waitForDone();
+    assert.equal(JSON.parse(await readFile(outPath, "utf8")).marks.at(-1).captionDuration, 1.5);
   } finally {
     await browser?.close();
     await session.close();

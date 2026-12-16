@@ -147,6 +147,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
           x: point.x,
           y: point.y,
           caption: step.caption || "",
+          captionDuration: step.captionDuration,
           ...extra,
         });
       };

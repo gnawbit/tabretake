@@ -14,6 +14,11 @@
     }
   ],
   "definitions": {
+    "captionDuration": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Seconds to display the caption (default 2.8), capped by the next caption or clip end."
+    },
     "dragPoint": {
       "type": "object",
       "properties": {
@@ -280,6 +285,7 @@
         "caption": {
           "type": "string"
         },
+        "captionDuration": { "$ref": "#/definitions/captionDuration" },
         "zoom": {
           "type": "boolean"
         }
@@ -467,6 +473,7 @@
         "caption": {
           "type": "string"
         },
+        "captionDuration": { "$ref": "#/definitions/captionDuration" },
         "zoom": {
           "type": "boolean"
         },
@@ -502,6 +509,7 @@
         "caption": {
           "type": "string"
         },
+        "captionDuration": { "$ref": "#/definitions/captionDuration" },
         "zoom": {
           "type": "boolean"
         },

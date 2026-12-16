@@ -152,7 +152,7 @@ test("preview executes the story and preserves existing recordings, including on
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const story = { url: `http://127.0.0.1:${server.address().port}`, viewport:{width:640,height:480}, initialWait:0, tail:0,
-    steps:[{action:"click",text:"Create",pause:50},{action:"focus",selector:"#result",pause:0}] };
+    steps:[{action:"click",text:"Create",pause:50},{action:"focus",selector:"#result",pause:0,caption:"Result",captionDuration:3.45}] };
   const config = path.join(dir, "story.json");
   const out = path.join(dir, "output");
   await mkdir(path.join(out, "raw"), {recursive:true});
@@ -185,6 +185,7 @@ test("preview executes the story and preserves existing recordings, including on
   const timeline = JSON.parse(await readFile(path.join(out,"record.json"),"utf8"));
   const focus = timeline.events[1];
   assert.equal(focus.action,"focus");
+  assert.equal(focus.captionDuration, 3.45);
   assert.ok(focus.y > 0 && focus.y < 480, "measure after scrolling into view");
   assert.ok(focus.focusBounds.width > 0 && focus.focusBounds.height > 0);
   assert.equal(focus.x, focus.focusBounds.x + focus.focusBounds.width / 2);

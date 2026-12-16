@@ -18,9 +18,9 @@ const LAYOUTS = {
     key: "landscape",
     width: 1920,
     height: 1080,
-    content: { x: 160, y: 122, w: 1600, h: 900 },
-    frame: { type: "browser", x: 144, y: 70, w: 1632, h: 952 },
-    caption: { y: 910, size: 36, box: 16, width: 1520, height: 130 },
+    maxContentWidth: 1728,
+    frame: { type: "browser" },
+    caption: { y: 976, size: 41, box: 16, width: 1520, height: 130 },
     title: null,
     watermark: null,
     video: "demo-16x9.mp4",
@@ -46,16 +46,23 @@ const LAYOUTS = {
   },
 };
 
-function landscapeLayout(videoW, videoH) {
+function landscapeLayout(videoW, videoH, frameMode, captions) {
   const layout = LAYOUTS.landscape;
-  // Reserve a separate caption band and retain the full source at overview.
-  const fit = Math.min(layout.content.w / videoW, 760 / videoH);
-  const w = Math.max(2, Math.floor(videoW * fit / 2) * 2);
-  const h = Math.max(2, Math.floor(videoH * fit / 2) * 2);
+  // Size the entire take once. A wrapped caption must never move the video mid-shot.
+  const tallest = captions.reduce((max, layer) => Math.max(max, layer.height), 0);
+  const captionY = Math.min(layout.caption.y, layout.height - 24 - tallest);
+  for (const layer of captions) layer.y = captionY;
+  const top = frameMode === "none" ? 40 : frameMode === "phone" ? 64 : 88;
+  const gap = frameMode === "phone" && videoW <= videoH ? 48 : 24;
+  const available = captionY - gap - top;
+  const fit = Math.min(layout.maxContentWidth / videoW, available / videoH);
+  const w = Math.max(2, Math.round(videoW * fit / 2) * 2);
+  const h = Math.max(2, Math.round(videoH * fit / 2) * 2);
   const x = (layout.width - w) / 2;
-  const y = 122 + (760 - h) / 2;
+  const y = Math.floor(top + (available - h) / 2);
   return {
     ...layout,
+    caption: { ...layout.caption, y: captionY },
     content: { x, y, w, h },
     frame: { ...layout.frame, x: x - 16, y: y - 52, w: w + 32, h: h + 52 },
   };
@@ -86,7 +93,7 @@ function verticalLayout(videoW, videoH, frameMode = "auto", vertical = {}) {
       fullscreen: true,
       content: { x: 0, y: 0, w: layout.width, h: layout.height },
       frame: { ...layout.frame, type: "none", x: 0, y: 0, w: layout.width, h: layout.height },
-      caption: { ...layout.caption, y: Number(vertical.captionY ?? 1480), size: 58, height: 260 },
+      caption: { ...layout.caption, y: Number(vertical.captionY ?? 1480), size: 52, height: 260 },
       title: null,
       watermark: null,
     };
@@ -188,6 +195,22 @@ async function makeBackground(file, theme, layout) {
 </svg>`;
 
   await writeSvgLayer(svg, file);
+}
+
+// A frameless landscape still needs the background at the four rounded corners.
+async function makeWindowEdge(file, bgPath, layout, theme) {
+  const sharp = await loadSharp();
+  const { x, y, w, h } = layout.content;
+  const rect = attrs => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${layout.width}" height="${layout.height}">
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="28" ${attrs}/>
+  </svg>`);
+  const shadow = await sharp(rect(`fill="black" fill-opacity="${theme.light ? 0.16 : 0.48}" transform="translate(0 14)"`))
+    .blur(24).png().toBuffer();
+  await sharp(bgPath).ensureAlpha().composite([
+    { input: shadow },
+    { input: rect('fill="white"'), blend: "dest-out" },
+    { input: rect(`fill="none" stroke="${theme.light ? "black" : "white"}" stroke-opacity="${theme.light ? 0.12 : 0.21}" stroke-width="2"`) },
+  ]).png().toFile(file);
 }
 
 async function makeBrowserFrame(file, hostname, layout, theme) {
@@ -368,16 +391,13 @@ async function renderLayout({
   const bgPath = path.join(assetsDir, `background-${layout.key}.png`);
   const framePath = path.join(assetsDir, `frame-${layout.key}.png`);
   const frameMode = record.config?.brand?.frame || "auto";
-  const hasFrame = frameMode !== "none" && !layout.fullscreen;
-
-  const framePromise = !hasFrame
-    ? Promise.resolve()
-    : frameMode === "phone" && (layout.key === "vertical" || videoW <= videoH)
-      ? makePhoneFrame(framePath, layout, theme, record.config?.vertical || {})
-      : frameMode === "browser" || (frameMode === "auto" && layout.frame.type === "browser")
-        ? makeBrowserFrame(framePath, hostname, layout, theme)
-        : makeCardFrame(framePath, layout, theme);
-
+  const captions = await createCaptionLayers({
+    events: record.events || [], durationSec, font, cjkFont, layout, assetsDir,
+    theme: layout.fullscreen && !theme.light
+      ? { ...theme, caption: { ...theme.caption, bg: { ...theme.caption.bg, alpha: 0.76 } } }
+      : theme,
+  });
+  if (layout.key === "landscape") layout = landscapeLayout(videoW, videoH, frameMode, captions);
   const camera = buildCameraFilter({
     readme, explicitZoom,
     events: record.events || [],
@@ -393,16 +413,25 @@ async function renderLayout({
     contentH: layout.content.h,
   });
 
-  const [, , captions, chrome, outro] = await Promise.all([
-    makeBackground(bgPath, theme, layout),
-    framePromise,
-    createCaptionLayers({
-      events: record.events || [], durationSec, font, cjkFont, layout, assetsDir,
-      // Over a full-bleed page the caption needs a near-solid box to stay readable.
-      theme: layout.fullscreen
-        ? { ...theme, caption: { ...theme.caption, bg: { ...(theme.caption?.bg || { r: 11, g: 15, b: 25 }), alpha: 0.92 } } }
-        : theme,
-    }),
+  const hasFrame = layout.key === "landscape" || (frameMode !== "none" && !layout.fullscreen);
+  const background = makeBackground(bgPath, theme, layout);
+  async function drawFrame() {
+    if (!hasFrame) return;
+    if (frameMode === "none") {
+      await background;
+      return makeWindowEdge(framePath, bgPath, layout, theme);
+    }
+    if (frameMode === "phone" && (layout.key === "vertical" || videoW <= videoH)) {
+      return makePhoneFrame(framePath, layout, theme, record.config?.vertical || {});
+    }
+    if (frameMode === "browser" || (frameMode === "auto" && layout.frame.type === "browser")) {
+      return makeBrowserFrame(framePath, hostname, layout, theme);
+    }
+    return makeCardFrame(framePath, layout, theme);
+  }
+  const [, , chrome, outro] = await Promise.all([
+    background,
+    drawFrame(),
     buildVerticalChrome({
       font, cjkFont, hostname, layout, vertical: record.config?.vertical || {}, theme, assetsDir, durationSec,
     }),
@@ -496,6 +525,7 @@ function marksToEvents(marks, videoW, videoH) {
         x: x <= 1 ? x * videoW : x,
         y: y <= 1 ? y * videoH : y,
         caption: mark.caption || "",
+        captionDuration: mark.captionDuration,
         zoom: mark.zoom !== false,
         label: mark.label || "",
       };
@@ -610,7 +640,7 @@ export async function executeRender(values, {
   const theme = resolveTheme(record.config?.brand, values.preset);
   const frameMode = record.config?.brand?.frame || "auto";
 
-  const layouts = [landscapeLayout(videoW, videoH)];
+  const layouts = [LAYOUTS.landscape];
   if (values.vertical) layouts.push(verticalLayout(videoW, videoH, frameMode, record.config?.vertical || {}));
 
   const stage = takeDir || await beginTake(outDir);

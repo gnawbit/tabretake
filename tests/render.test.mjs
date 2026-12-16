@@ -163,7 +163,7 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     await exec(process.execPath, [cli, "render", "--config", config, "--out", out, "--no-gif", "--vertical"], {
       windowsHide: true, timeout: 60000,
     });
-    for (const [file, top, height] of [["poster.png", 910, 130], ["poster-9x16.png", 1420, 220]]) {
+    for (const [file, top, height] of [["poster.png", 976, 104], ["poster-9x16.png", 1420, 220]]) {
       const { data, info } = await sharp(path.join(out, file)).extract({
         left: 0, top, width: file === "poster.png" ? 1920 : 1080, height,
       }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -234,11 +234,35 @@ test("landscape retains source edges outside captions while portrait focuses ind
     boxes.push(right - left + 1);
     if (file === "poster.png") {
       assert.ok(red > 50000 && blue > 50000, "landscape overview must retain both full edge bands");
-      assert.ok(bottomBlue < 910, "the source must end before the caption band");
+      assert.ok(bottomBlue > 920 && bottomBlue < 976, "the larger source must end before the caption band");
     }
   }
-  assert.ok(boxes[0] > 30 && boxes[1] > boxes[0] * 1.5,
-    "portrait CLI zoom must override config without enlarging landscape");
+  // The 20px marker fits a 400px-high source in landscape, a 640px-wide source in portrait.
+  assert.ok(Math.abs(boxes[0] - 20 * 864 / 400) <= 3, `unexpected landscape zoom: ${boxes[0]}px`);
+  assert.ok(Math.abs(boxes[1] - 20 * 1000 / 640 * 2) <= 3, `unexpected portrait zoom: ${boxes[1]}px`);
+});
+
+test("frameless landscape rounds the window and reserves space for a two-line caption", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-window-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await ffmpeg(["-f", "lavfi", "-i", "color=c=white:s=720x380:r=30:d=0.6",
+    "-c:v", "libx264", path.join(dir, "wide.mp4")]);
+  const config = path.join(dir, "story.json");
+  const render = async caption => {
+    await writeFile(config, JSON.stringify({ video: "wide.mp4", brand: { frame: "none" },
+      marks: [{ t: 0, duration: 0, zoom: false, caption }] }));
+    await exec(process.execPath, [cli, "render", "--config", config, "--out", dir, "--no-gif"], { windowsHide: true });
+    return sharp(path.join(dir, "poster.png")).greyscale().raw().toBuffer();
+  };
+  const single = await render("Orbit");
+  const pixel = (x, y) => single[y * 1920 + x];
+  assert.ok(pixel(98, 42) < 140 && pixel(125, 44) > 220, "the corner is rounded");
+  assert.ok(pixel(96, 500) > 220 && pixel(1822, 500) > 220, "90% of the output width");
+  const multi = await render("Check the timeline\nThen play the animation");
+  const { height } = await sharp(path.join(dir, "assets", "caption-landscape-0.png")).metadata();
+  const top = Math.min(976, 1080 - 24 - height);
+  assert.ok(height > 80 && multi[(top - 12) * 1920 + 960] < 140);
+  assert.ok(multi[(top - 35) * 1920 + 960] > 220);
 });
 
 test("portrait output retains narrow and wide source edges at overview zoom", { timeout: 120000 }, async (t) => {

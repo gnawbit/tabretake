@@ -7,11 +7,20 @@ import { hexToRgb } from "./themes.mjs";
 const escapeMarkup = (text) => String(text).replace(/&/g, "&amp;")
   .replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-async function writeTextLayer(sharp, rendered, { box, background, file, width, y, start, end }) {
-  const info = await sharp({ create: {
-    width: rendered.info.width + box * 2, height: rendered.info.height + box * 2, channels: 4, background,
-  } }).composite([{ input: rendered.data, top: box, left: box }]).png().toFile(file);
-  return { file, start, end, x: Math.floor((width - info.width) / 2), y };
+async function writeTextLayer(sharp, rendered, { box, background, light, file, width, y, start, end }) {
+  const left = box * 2;
+  const w = rendered.info.width + left * 2;
+  const h = rendered.info.height + box * 2;
+  // Limit the radius on wrapped captions so the first and last lines keep their padding.
+  const radius = Math.min((h - 2) / 2, left * 1.25);
+  const { r, g, b, alpha } = background;
+  const plate = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+    <rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="${radius}"
+      fill="rgb(${r},${g},${b})" fill-opacity="${alpha}"
+      stroke="${light ? "black" : "white"}" stroke-opacity="${light ? 0.12 : 0.18}" stroke-width="1.6"/>
+  </svg>`);
+  await sharp(plate).composite([{ input: rendered.data, top: box, left }]).png().toFile(file);
+  return { file, start, end, x: Math.floor((width - w) / 2), y, height: h };
 }
 
 async function fitLabel(sharp, label, available) {
@@ -95,14 +104,16 @@ export async function createCaptionLayers({
   const sharp = await loadSharp();
   const fg = theme?.caption?.fg || "white";
   const bg = theme?.caption?.bg || { r: 11, g: 15, b: 25, alpha: 0.74 };
-  const captions = events.map((event) => ({ text: String(event.caption || ""), start: (event.tEnd ?? event.t) / 1000 }))
+  const captions = events.map((event) => ({
+    text: String(event.caption || ""), start: (event.tEnd ?? event.t) / 1000, duration: event.captionDuration ?? 2.8,
+  }))
     .filter(({ text, start }) => text.trim() && Number.isFinite(start) && start >= 0 && start < durationSec)
     .sort((a, b) => a.start - b.start);
   const { y, size, box, width, height } = layout.caption;
   const specs = [];
   for (let i = 0; i < captions.length; i++) {
-    const { text, start } = captions[i];
-    const end = Math.min(captions[i + 1]?.start ?? durationSec, start + 2.8, durationSec);
+    const { text, start, duration } = captions[i];
+    const end = Math.min(captions[i + 1]?.start ?? durationSec, start + duration, durationSec);
     if (end <= start) continue;
     specs.push({ index: i, text, start, end });
   }
@@ -110,7 +121,7 @@ export async function createCaptionLayers({
     const options = {
       text: `<span foreground="${fg}">${escapeMarkup(text.normalize("NFC"))}</span>`,
       font: `sans-serif ${size}`, fontfile: hasCjk(text) ? cjkFont || font : font,
-      width: width - box * 2, align: "centre", rgba: true, wrap: "word-char",
+      width: width - box * 4, align: "centre", rgba: true, wrap: "word-char",
     };
     let rendered = await sharp({ text: { ...options, dpi: 72 } }).png().toBuffer({ resolveWithObject: true });
     if (rendered.info.height > height - box * 2) {
@@ -120,7 +131,7 @@ export async function createCaptionLayers({
       }
     }
     const file = path.join(assetsDir, `caption-${layout.key}-${index}.png`);
-    return writeTextLayer(sharp, rendered, { box, background: bg, file, width: layout.width, y, start, end });
+    return writeTextLayer(sharp, rendered, { box, background: bg, light: theme.light, file, width: layout.width, y, start, end });
   }));
 }
 

@@ -93,7 +93,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
     .mark-head button { padding:3px 7px; border-radius:6px; }
     input, select { width:100%; padding:7px 9px; border-radius:7px; border:1px solid var(--line); background:#fff; color:var(--text); font:inherit; font-size:13px; }
     input[type="range"], input[type="checkbox"] { width:auto; accent-color:var(--accent); }
-    .row-opts { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
+    .row-opts { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12px; color:var(--muted); }
     .row-opts label { display:flex; align-items:center; gap:4px; cursor:pointer; }
     .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:auto; }
     .status { font-size:12px; color:var(--muted); min-height:18px; word-break:break-word; }
@@ -165,6 +165,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
       y: Number(m.y ?? 0.5),
       duration: Number(m.duration ?? 0.2),
       caption: m.caption || "",
+      captionDuration: m.captionDuration,
       zoom: m.zoom !== false,
     })) : [];
     const round3 = (n) => Math.round(n * 1000) / 1000;
@@ -200,8 +201,13 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
           <div class="row-opts">
             <label><input type="checkbox" \${mark.zoom === false ? "" : "checked"}> Zoom in</label>
             <label>Delay (s) <input type="number" step="0.1" min="0" value="\${mark.duration}" style="width:70px"></label>
+            <label>Caption (s) <input type="number" step="any" min="0" placeholder="2.8" style="width:70px"></label>
           </div>\`;
-        const [capInput, zoomCheck, durInput] = row.querySelectorAll("input");
+        const [capInput, zoomCheck, durInput, holdInput] = row.querySelectorAll("input");
+        holdInput.value = mark.captionDuration ?? "";
+        holdInput.addEventListener("input", () => {
+          mark.captionDuration = holdInput.value === "" ? undefined : Number(holdInput.value);
+        });
         capInput.value = mark.caption || "";
         capInput.addEventListener("input", () => { mark.caption = capInput.value; });
         zoomCheck.addEventListener("change", () => { mark.zoom = zoomCheck.checked; });
@@ -251,6 +257,7 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
       preset: presetEl.value,
       marks: marks.map((m) => ({
         t: m.t, x: m.x, y: m.y, duration: m.duration,
+        captionDuration: m.captionDuration,
         ...(m.caption ? { caption: m.caption } : {}),
         ...(m.zoom === false ? { zoom: false } : {}),
       })),
@@ -272,9 +279,11 @@ function renderMarkHtml({ token, duration, width, height, preset, videoName, ini
     });
     if (marks.length > 0) renderMarks();
     document.getElementById("done").addEventListener("click", async () => {
-      await postJson("/api/save", payload()).catch(() => {});
-      await postJson("/api/done", {}).catch(() => {});
-      statusEl.textContent = "Done! You can close this tab.";
+      try {
+        await postJson("/api/save", payload());
+        await postJson("/api/done", {});
+        statusEl.textContent = "Done! You can close this tab.";
+      } catch (err) { statusEl.textContent = "Error: " + err.message; }
     });
   </script>
 </body>
@@ -308,6 +317,7 @@ export function buildMarksConfig({ videoPath, outPath, displayUrl, preset, marks
     marks: marks.map((m) => ({
       t: Number(m.t ?? 0),
       ...(m.duration !== undefined ? { duration: Number(m.duration) } : {}),
+      ...(m.captionDuration !== undefined ? { captionDuration: m.captionDuration } : {}),
       ...(m.x !== undefined ? { x: Number(m.x) } : {}),
       ...(m.y !== undefined ? { y: Number(m.y) } : {}),
       ...(m.caption ? { caption: String(m.caption) } : {}),

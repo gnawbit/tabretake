@@ -27,13 +27,16 @@ test("captions wrap within the portrait safe area and never overlap", async (t) 
     assert.ok(info.width <= 960 && info.height <= 220, "caption must stay inside its reserved area");
     assert.ok(layer.x >= 60 && layer.y + info.height <= 1640, "caption must clear the frame edge and CTA");
     assert.equal(info.channels, 4);
-    assert.ok(data[3] > 180 && data[3] < 200, "caption background must retain transparency");
+    assert.equal(data[3], 0, "the rounded corner must be transparent");
+    const alpha = data[(6 * info.width + Math.floor(info.width / 2)) * 4 + 3];
+    assert.ok(alpha > 180 && alpha < 200, "caption background must retain transparency");
     const rows = [];
     for (let y = 0; y < info.height; y++) {
       let hasInk = false;
       for (let x = 0; x < info.width; x++) {
         const i = (y * info.width + x) * 4;
-        if (data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) { hasInk = true; break; }
+        // The pale translucent rim is not text.
+        if (data[i + 3] > 220 && data[i] > 200 && data[i + 1] > 200 && data[i + 2] > 200) { hasInk = true; break; }
       }
       rows.push(hasInk);
     }
@@ -42,4 +45,20 @@ test("captions wrap within the portrait safe area and never overlap", async (t) 
   await assert.rejects(createCaptionLayers({ ...options,
     events: [{ t: 0, caption: "Too much text for a readable caption. ".repeat(100) }],
   }), /too long.*shorten/);
+});
+
+test("captionDuration controls the hold independently of the end of an action", async t => {
+  const assetsDir = await mkdtemp(path.join(os.tmpdir(), "tabretake-hold-"));
+  t.after(() => rm(assetsDir, { recursive: true, force: true }));
+  const layers = await createCaptionLayers({
+    assetsDir, font: findFont(), durationSec: 8,
+    layout: { key: "landscape", width: 1920, caption: { y: 976, size: 41, box: 16, width: 1520, height: 130 } },
+    events: [
+      { t: 0, tEnd: 500, caption: "Pick an interval", captionDuration: 3.45 },
+      { t: 4000, caption: "Play" },
+      { t: 7000, caption: "Wait", captionDuration: 5 },
+      { t: 7500, caption: "End", captionDuration: 2 },
+    ],
+  });
+  assert.deepEqual(layers.map(l => [l.start, l.end]), [[0.5, 3.95], [4, 6.8], [7, 7.5], [7.5, 8]]);
 });
