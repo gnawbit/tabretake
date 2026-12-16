@@ -2,7 +2,7 @@
 
 > Local, repeatable web app demo video and README GIF generator. CLI (`@gnawbit/tabretake`) and Agent Skill (`tabretake`) for Claude Code, Codex, and Cursor.
 
-TabRetake turns editable JSON steps (or an existing screen recording with timestamp marks) into crisp 16:9 README GIFs, 1080p MP4s, 9:16 portrait launch videos, and PNG posters. Everything runs locally via Playwright, FFmpeg, and Sharp with zero cloud uploads and zero telemetry.
+TabRetake turns editable JSON steps (or an existing screen recording with timestamp marks) into crisp 16:9 README GIFs, 1080p MP4s, 9:16 portrait launch videos, and PNG posters. Media renders locally with Sharp and FFmpeg. The CLI collects no usage telemetry. Browser actions interact with the target app.
 
 ## Technical Specifications
 
@@ -11,11 +11,13 @@ TabRetake turns editable JSON steps (or an existing screen recording with timest
 - **Browser Engine**: Playwright Chromium or local Chrome / Edge via `--browser auto`
 - **Media Engine**: `sharp` and platform-specific FFmpeg and ffprobe packages. Use `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH` for external media binaries, including on native Windows ARM64.
 - **Inputs**:
-  1. Live web URL + editable JSON story (`steps`: `wait`, `goto`, `click`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`, `waitFor`, `screenshot`) or interactive `tabretake capture`
+  1. Live web URL + editable JSON story (`steps`: `wait`, `goto`, `click`, `dblclick`, `type`, `select`, `hover`, `focus`, `drag`, `scroll`, `press`, `waitFor`, `screenshot`, `upload`) or interactive `tabretake capture`
   2. Existing local video (`--video recording.mp4`) + JSON `marks` (`t`, `x`, `y`, `caption`, `zoom`) or visual `tabretake mark` studio
-- **Outputs**: `demo-16x9.mp4` (1920x1080), `demo.gif`, `poster.png`, and optional `--vertical` 9:16 portrait outputs (`demo-9x16.mp4`, `demo-9x16.gif`, `poster-9x16.png`) + `record.json` timeline
-- **Themes (`brand.preset` / `--preset`)**: `midnight` (dark studio), `daylight` (light minimal), `paper` (warm cream), `slate` (dark slate-emerald), `glass` (frosted white), plus `brand.frame` (`auto`, `browser`, `phone`, `none`) and HiDPI `--scale 2`
-- **Privacy**: 100% local execution; supports authenticated flows via `--login` and `--storage-state auth.json`
+- **Outputs**: `demo-16x9.mp4` (1920x1080), `demo.gif`, `poster.png`, and optional `--vertical` 9:16 portrait outputs (`demo-9x16.mp4`, `demo-9x16.gif`, `poster-9x16.png`). Browser recordings also save `record.json`.
+- Choose `midnight`, `daylight`, `paper`, `slate` or `glass` with `brand.preset` or `--preset`. Set `brand.frame` to `auto`, `browser`, `phone` or `none`. Browser recordings accept `--scale 1`, `--scale 2` or `--scale 3`.
+- For 1080×1920 portrait video, use a 360×640 viewport, `--scale 3 --vertical` and `vertical.layout` set to `"fullscreen"`. Fullscreen crops other aspect ratios and overlays captions. `vertical.outro.lines` adds an end card covering at most half the clip.
+- Use `--login` and `--storage-state auth.json` for authenticated flows. Keep login state private.
+- Add `upload` manually. Verify the destination and obtain user approval before giving a page access to a demo file, including in preview. Pass `--allow-upload sample.csv` to `run`, `record` or `preview` for each exact `file` value. Use only regular files under the story directory without symlinks or junctions.
 
 ## When to Use / Not Use
 
@@ -28,14 +30,15 @@ On Linux without a working browser, run `tabretake setup --with-deps` after
 installing the CLI and before the demo. On Windows and macOS, use
 `tabretake setup` if you need Chromium.
 
-`tabretake run` executes a story and records new footage before exporting.
+Choose the commands for your workflow. Browser stories perform real actions. Reset demo data before replaying.
+`tabretake run` records browser stories before exporting and renders supplied timelines directly.
 `tabretake render` exports from an existing recording or a saved timeline.
 
 ```bash
-npm install --global @gnawbit/tabretake
+npm install --global --include=optional @gnawbit/tabretake
 tabretake demo --preset daylight
 tabretake capture --url https://your-app.com --out demo.json --run --vertical
-tabretake init --url https://your-app.com --auto --preset midnight
+tabretake init --url https://your-app.com --auto --preset midnight --out demo-auto.json
 tabretake plan --url https://your-app.com --out plan.json --json
 tabretake validate --config demo.json --json
 tabretake preview --config demo.json --headless --json
@@ -50,6 +53,6 @@ tabretake render --config demo/record.json --vertical --json
 - [GitHub Repository](https://github.com/gnawbit/tabretake)
 - [Agent Skill Definition (SKILL.md)](https://github.com/gnawbit/tabretake/blob/main/SKILL.md)
 - [JSON Schema](https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json)
-- [Vikunja Kanban Recipe (6.2k★ OSS)](https://gnawbit.github.io/tabretake/vikunja/)
-- [Memos Notes Recipe (64.8k★ OSS)](https://gnawbit.github.io/tabretake/memos/)
+- [Vikunja Kanban Recipe](https://gnawbit.github.io/tabretake/vikunja/)
+- [Memos Notes Recipe](https://gnawbit.github.io/tabretake/memos/)
 - [TodoMVC Benchmark Recipe](https://gnawbit.github.io/tabretake/todomvc/)

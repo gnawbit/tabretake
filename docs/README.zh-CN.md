@@ -77,7 +77,7 @@ Windows 实测中，SVG Path Editor 的 28.46 秒演示从 5.67 MB 降至 1.88 M
 
 ## 输出格式
 
-故事可以包含点击缩放、光标波纹和字幕。TabRetake 使用 Playwright、Sharp 和 FFmpeg 在本机出片。每次录制还会保存 `record.json` 时间线，方便调整主题或构图后，用同一份录像[重新渲染](#命令)。
+故事可以包含点击缩放、光标波纹和字幕。TabRetake 使用 Playwright、Sharp 和 FFmpeg 在本机出片。每次网页录制还会保存 `record.json` 时间线，方便调整主题或构图后，用同一份录像[重新渲染](#命令)。
 
 | 16:9 — README / 官网 | 9:16 — 竖屏发布短片 |
 |---|---|
@@ -90,8 +90,8 @@ CLI 可在 Windows、macOS 和 Linux 上直接运行，也可交给 Claude Code�
 | 录制与导出选项 | 可选设置 |
 |---|---|
 | 浏览器 | Playwright Chromium，或通过 `--browser auto` 使用本机 Chrome 或 Edge |
-| 分辨率 | 横屏 MP4 为 1920 × 1080，竖屏 MP4 为 1080 × 1920。GIF 默认宽高各减半，`--readme` 可进一步减小横屏动图宽度。需要放大细节时，可加 `--scale 2` 提高录制分辨率。 |
-| 画面样式 | 五套[主题预设](#主题预设与竖屏品牌配置)、浏览器或手机边框，以及独立的字幕区域 |
+| 分辨率 | 横屏 MP4 为 1920 × 1080，竖屏 MP4 为 1080 × 1920。GIF 默认宽高各减半，`--readme` 可进一步减小横屏动图宽度。网页录制可用 `--scale 2` 或 `--scale 3` 提高源视频分辨率。 |
+| 画面样式 | 五套[主题预设](#主题预设与竖屏品牌配置)、浏览器或手机边框，以及带叠加字幕的[全屏竖屏视频](#全屏竖屏视频) |
 
 ### 改动后要重跑哪一步
 
@@ -106,6 +106,7 @@ CLI 可在 Windows、macOS 和 Linux 上直接运行，也可交给 Claude Code�
 收录于[阮一峰《科技爱好者周刊》第 421 期](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html)。
 
 [![Listed in Awesome Agent Skills](https://sagargupta.online/awesome-skills/badge.svg)](https://github.com/Sagargupta16/awesome-skills)
+[![Listed on Claude Code Marketplace](https://www.claudemarketplace.net/badge/listed.svg)](https://www.claudemarketplace.net/skills/tabretake)
 
 ## 安装
 
@@ -147,7 +148,7 @@ $env:PLAYWRIGHT_DOWNLOAD_HOST="https://cdn.npmmirror.com/binaries/playwright"; t
 ```
 
 包名为 [`@gnawbit/tabretake`](https://www.npmjs.com/package/@gnawbit/tabretake)。
-旧版本（`v0.4.0` 及更早 / `demo-reel`）兼容性说明见 [版本兼容性指南](compatibility.md)。
+旧版兼容性见[版本兼容性指南](compatibility.md)。v0.3.3 及更早版本使用旧名称 `demo-reel`。
 
 参与开发时，从源码安装：
 
@@ -201,8 +202,8 @@ tabretake run --config demo-auto.json --vertical --scale 2
 默认字幕使用控件原有的语言和标签，无标签的操作留空。想说明操作结果时，可以直接编辑故事里的 `caption`。
 
 单击或双击 canvas 画布、直接点在 SVG 绘图面上时，会保留 `position`，单位为 CSS 像素，原点是目标内边距框的左上角。画布笔划和同一文档内的原生 HTML 拖放会记录为 `drag` 步骤。移动看板卡片或保存表单后，加上 `waitFor` 验证重放结果。
-`init --auto` 会自动扫描目标网页，跳过空导航链接与危险按钮，优先主区域表单和主操作按钮生成多步骤故事。
-`run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看完整 DOM 控件清单（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
+`init --auto` 会自动扫描目标网页，过滤被识别为空链接或危险操作的控件，优先根据主区域的表单和按钮生成候选步骤。
+`run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看最多 300 个可见控件（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
 `name` 仍是 HTML 属性，`selector` 是建议使用的 CSS 定位器。这是 DOM 清单，不是完整的无障碍树。
 
 ```bash
@@ -240,7 +241,7 @@ demo/
 
 录制前运行 `tabretake preview --config demo.json`，可在可见浏览器中执行故事并查看步骤进度。
 预览会实际点击和修改应用数据，请使用演示数据并在录制前重置。
-已有录制会保留。`screenshot` 步骤会保存截图，步骤失败时也会自动保存诊断截图和文本快照。
+已有录制会保留。`screenshot` 步骤会保存截图，浏览器操作失败时可能保存诊断文件。[上传文件](#上传文件)即使在预览时也需要明确授权。
 自动化可加 `--headless --json`，登录后流程可加 `--storage-state auth.json`。
 
 操作后先等待结果出现，再把镜头聚焦到结果元素。
@@ -302,7 +303,7 @@ demo/
 
 - 3–5 步，12–25 秒。
 - 每个动作后加一小段 `wait`，让结果和字幕落地。
-- 如果结果在屏幕别处，用 `"zoom": false` 拉回全景。
+- 如果结果在屏幕别处，用 `"zoom": false` 取消额外放大。
 - 字幕讲收益，不讲“点击按钮”。
 
 字幕会自动换行，并在需要时适度缩小字号。无法保持可读字号时，
@@ -312,12 +313,12 @@ demo/
 
 点击缩放默认用 0.35 秒平滑过渡。在故事或录屏标记配置顶层设置
 `"zoomDuration": 0.5`，或用 `render --config demo/record.json --zoom-duration 0.5`
-覆盖。设为 `0` 可直接切换；步骤中的 `"zoom": false` 会拉回全景。
+覆盖。设为 `0` 可直接切换；步骤中的 `"zoom": false` 会恢复当前布局的初始构图。
 连续点击会从当前镜头位置接续。
 
 ### 封面
 
-封面默认取接近片尾的一帧，展示操作结果。在故事或录屏标记配置的顶层设置
+封面默认取接近片尾的一帧。要展示操作结果，可以选取片尾卡出现之前的画面。在故事或录屏标记配置的顶层设置
 `"posterAt": 4.5` 可以指定画面；已有时间线可用
 `render --config demo/record.json --poster-at 4.5` 覆盖，无需重新录制。
 时间从裁剪后成片的第 0 秒开始，必须小于视频时长。
@@ -326,16 +327,18 @@ demo/
 
 支持在配置中选择内置主题 `brand.preset`（`midnight`、`daylight`、`paper`、`slate`、`glass`），或在渲染时通过 `--preset <name>` 一键切换皮肤。点击波纹颜色会自动跟随主题 `accent`；`brand.frame` 支持 `"auto"`（默认）、`"browser"`、`"phone"`（轻量竖屏手机边框）或 `"none"`。显式指定的 `brand.background` / `brand.accent` 会覆盖预设颜色（除非传入命令行 `--preset`）。传入 `"scale": 2` 或 `--scale 2` 可开启 2x HiDPI 录制，放大局部时更清晰。
 
+将以下设置合并到故事或打点文件的顶层。复用已保存的 `record.json` 时，修改其中的 `config`。
+
 ```json
-"brand": {
-  "preset": "daylight"
-},
-"vertical": {
-  "badge": "你的产品",
-  "titleLines": ["一句话钩子", "第二行补充"],
-  "subtitle": "Windows 原生 · 本地处理",
-  "cta": "your-app.com",
-  "watermark": false
+{
+  "brand": { "preset": "daylight" },
+  "vertical": {
+    "badge": "你的产品",
+    "titleLines": ["演示录一次", "改版后再重拍"],
+    "subtitle": "本地录制与渲染",
+    "cta": "your-app.com",
+    "watermark": false
+  }
 }
 ```
 
@@ -343,41 +346,52 @@ demo/
 竖屏文字左右各留 40 像素，超宽时逐行缩小。标题最低缩至 28 像素，副标题和行动按钮 20 像素，标签 18 像素。
 手动设置更小的字号时保留原值。仍放不下时，工具会保留上次成片。按报错指出的字段缩短文案或拆分标题后重新渲染即可。
 
-手机尺寸的录制如果要铺满整个竖屏，可设置 `"layout": "fullscreen"`：页面直接占满
-1080 × 1920，不加卡片、标题和水印，字幕以接近不透明的底框叠在画面下部（用 `captionY`
-调整顶边位置，取 0 到 1660 的整数，默认 1480）。非 9:16 的源画面会裁切。
-360 × 640 视口配合 `"scale": 3` 正好录出 1080 × 1920。用 `--vertical` 导出竖屏。
-`outro` 在最后 `seconds` 秒（0.5 到 10，默认 2.5）显示最多四行居中文字。
-片尾卡最多占全片一半，缩短时会提示 `OUTRO_SHORTENED`。
+### 全屏竖屏视频
+
+将以下设置合并到网页故事中，用 `--vertical` 导出。360 × 640 视口配合 `"scale": 3` 可录出 1080 × 1920 的源视频。
+全屏模式隐藏边框、标题和水印。非 9:16 画面会裁切，`"zoom": false` 也会保留这层裁切。
+字幕叠在网页上，`vertical.captionY` 设置字幕框顶边的像素位置，取 0 到 1660 的整数，默认 1480。
 
 ```json
-"viewport": { "width": 360, "height": 640 },
-"scale": 3,
-"vertical": {
-  "layout": "fullscreen",
-  "outro": { "lines": ["免费试用", "your-app.com"], "seconds": 2.5 }
+{
+  "viewport": { "width": 360, "height": 640 },
+  "scale": 3,
+  "vertical": {
+    "layout": "fullscreen",
+    "outro": { "lines": ["免费试用", "your-app.com"], "seconds": 2.5 }
+  }
 }
 ```
 
-要演示文件上传，把 `upload` 步骤指向会打开文件选择框的按钮或拖放区。TabRetake 会像用户一样点击它，
-并用 `file`（相对于 story 文件的路径）回应文件选择框：
+默认卡片布局 `card` 和全屏布局 `fullscreen` 均支持 `vertical.outro`。
+片尾卡以一至四行文字覆盖结尾，不延长视频。时长可设为 0.5 到 10 秒，默认 2.5 秒。
+片尾最多占全片一半，缩短时会提示 `OUTRO_SHORTENED`。
+
+### 上传文件
+
+手动添加 `upload` 步骤，定位能打开文件选择框的按钮或拖放区。`file` 填写相对于故事目录的文件路径。
 
 ```json
 { "action": "upload", "selector": "label.drop .btn", "file": "sample.csv", "caption": "上传导出文件" }
 ```
 
-请手动添加上传步骤，核对目标网页并使用虚构数据。`preview` 也会把文件交给网页。
+请核对目标网页并使用虚构数据。`preview` 也会把文件交给网页。
 运行 `run`、`record` 或 `preview` 时，每个文件都要按 `file` 原值单独授权，例如
 `tabretake run --config demo.json --allow-upload sample.csv --vertical`。
 只允许故事目录及子目录中的普通文件，禁止绝对路径、`.` 或 `..` 路径段、符号链接和目录联接。
 
+`validate` 检查路径格式。运行时遇到 `UPLOAD_NOT_ALLOWED`，请检查授权和路径，遇到 `UPLOAD_FILE_MISSING` 时检查文件是否可从故事目录访问。
+若返回 `UPLOAD_NO_CHOOSER`，请确认点击该控件会打开文件选择框。
+
+### 检查构图和字体
+
 在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。
 `tabretake doctor` 会分别检查常用中日文字体和韩文字体。
 
-横屏（16:9）与竖屏（9:16）均会按源视频比例自适应留白，并在画面下方留出专用字幕区。
-移动端流程可先用 `plan --viewport 390x844` 检查布局，再用相同视口预览。控件收进响应式菜单时，需要在故事里补上打开菜单的步骤。
+横屏和默认竖屏卡片在未放大时按源视频比例适配，在画面下方留出字幕区。
+移动端流程可先用 `tabretake plan --url http://localhost:3000 --viewport 390x844` 检查布局，再用相同视口预览。控件收进响应式菜单时，需要在故事里补上打开菜单的步骤。
 横向源画面的 `focus` 步骤默认在竖屏最多放大到 1.8 倍。新录制会根据目标的可见边界降低过宽或过高目标的倍率。
-其他操作使用常规倍率，`zoom: false` 保持全景。
+其他操作使用常规倍率。
 可按 `--vertical-zoom`、故事中的 `vertical.zoom`、显式 `--zoom` 的优先顺序覆盖竖屏倍率。
 请检查放大后的画面边缘是否保留了所需信息。
 
@@ -423,8 +437,8 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 （`record` 与 `render` 在改写输出前也会自动校验）。编辑器补全可在配置中加入
 `"$schema": "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json"`。
 
-`init`、`capture`、`plan`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr）。
-导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。步骤失败会输出 `locator`、`resolved`、`coveredBy`、脱敏页面信息与视口，结果也会出现在 `--json` 的 `error.diagnostics` 中。`<out>/diagnostics/` 会保存可访问性/文本快照与失败截图。
+`init`、`capture`、`plan`、`preview`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr）。
+导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。浏览器操作失败时，可在 `--json` 的 `error.diagnostics` 中查看定位信息、页面和视口，以及已保存的快照和截图路径 `snapshotPath`、`screenshotPath`。上传授权与文件检查在访问网页前完成，失败时没有浏览器快照。
 文本快照省略可访问性树的链接地址，并剔除页面文本中 HTTP(S) 地址的凭据、查询参数和片段。两个文件仍可能包含页面内容，公开分享前都应检查。字幕在动作完成后显示，并在 `pause` 期间保持。
 手动 `--login` 需在交互终端运行且不带 `--json`，自动调用使用 `--storage-state`。
 
@@ -440,7 +454,8 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 --vertical              # 同时输出 9:16 和竖屏 GIF
 --video recording.mp4   # 渲染已有录屏 + marks
 --no-gif
---no-captions
+--no-captions           # 隐藏字幕、竖屏品牌文字和片尾卡
+--allow-upload sample.csv  # 每个文件单独授权
 --zoom 1.28
 ```
 
@@ -457,8 +472,7 @@ tabretake record --config demo.json --login
 tabretake record --config demo.json --storage-state auth.json
 ```
 
-切换工作目录时请使用登录态文件的绝对路径。TabRetake 不会向你要密码，也不会
-上传 cookie。不要将登录态提交到 Git。
+切换工作目录时请使用登录态文件的绝对路径。请在目标网站直接登录，浏览器会为匹配的网站复用已保存的 Cookie。不要将登录态提交到 Git 或用于上传演示。
 
 ## 工作原理
 
@@ -467,7 +481,7 @@ tabretake record --config demo.json --storage-state auth.json
 1. `plan` 打开页面，列出按钮、链接和输入框。
 2. `record` 驱动 Chromium，移动光标、点击、输入、录屏。
 3. 点击时间戳变成缩放关键帧。
-4. `render` 裁出点击区域，把同一条时间线分别合成到 16:9 浏览器画布和 9:16 竖屏卡片，再用 ffmpeg 编码。
+4. `render` 裁出点击区域，把同一条时间线合成为 16:9 横屏，亦可导出 9:16 竖屏卡片或全屏视频，再用 ffmpeg 编码。
 
 因为驱动的是真实浏览器，React、Vue、Svelte、纯 HTML、SPA 和登录后的页面都能录。
 
@@ -527,7 +541,7 @@ tabretake mark --video recording.mp4 --out story-video.json
 ```
 
 - `t`：录屏里的秒数
-- `x` / `y`：归一化 `0..1`；`zoom: false` 表示这一步保持全景
+- `x` / `y`：归一化 `0..1`；`zoom: false` 表示这一步取消额外放大
 - `duration`：字幕相对 `t` 的出现延迟，单位为秒，默认 `0.6`；设为 `0` 即在标记处出现，不是字幕停留时间。
 - 字幕最多显示 2.8 秒；下一条字幕出现或视频结束时会提前结束。
 
@@ -565,13 +579,7 @@ Linux 用 Noto Sans CJK。`doctor` 会检查。
 
 ## 路线图
 
-- [x] 9:16 竖屏导出
-- [x] 已有录屏输入（`--video` + `marks`）
-- [x] 多套品牌预设（`midnight`、`daylight`、`paper`、`slate`、`glass`）
-- [x] 交互式捕获（`capture`）、可视化打点（`mark`）与轻量边框（`browser`、`phone`）
-- [ ] 完整设备外框（iPhone、Android、macOS）
-- [ ] 配音（TTS）
-- [ ] 云端渲染
+目前优先验证镜头稳定性、手机画面中的字幕位置和编码速度。重拍方面，计划探索如何让后续定位跟随输入值变化，以及如何在多个故事间复用步骤。这些方向尚未确定发布日期。
 
 ## 参与贡献
 

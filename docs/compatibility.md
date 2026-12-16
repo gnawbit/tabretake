@@ -9,6 +9,10 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 
 ## Behavioral Changes by Release
 
+* **v0.7.0** adds `upload`, `scale: 3`, fullscreen portrait video and end cards. Existing stories default to the card layout. Approve each upload separately with `--allow-upload` for `preview`, `record` and `run`. These checks run before navigation.
+* **v0.6.1** improves CJK and Korean font selection and reports resized portrait text and font fallback.
+* **v0.6.0** adds `--readme` for review sheets and landscape GIF sizing. Only an explicit `--max-size` enforces a hard size limit.
+* **v0.5.7** raises the minimum Node.js version to 20.10.0.
 * **v0.5.6**:
   * New captures prefer unique text-field attributes and button or link names. Editors that consume `beforeinput` can capture plain text even if they skip the native `input` event.
   * Failure snapshots omit accessibility link destinations and redact URL credentials, queries and fragments from HTTP(S) page text. Obstruction diagnostics inspect nested open shadow roots.

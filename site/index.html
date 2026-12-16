@@ -31,7 +31,7 @@
         "url": "https://gnawbit.github.io/tabretake/",
         "codeRepository": "https://github.com/gnawbit/tabretake",
         "softwareVersion": "0.7.0",
-        "description": "Local CLI and Agent Skill that turns editable JSON steps or existing screen recordings into repeatable 16:9 README GIFs, 1080p MP4s, and 9:16 portrait launch videos with click zooms and unoccluded bottom captions."
+        "description": "Local CLI and Agent Skill that turns editable JSON steps or existing screen recordings into repeatable 16:9 README GIFs, 1080p MP4s, and 9:16 portrait launch videos with click zooms, captions and optional end cards."
       }
     </script>
     <style>
@@ -229,20 +229,21 @@ tabretake demo --preset daylight</code>
         </div>
         <div class="card">
           <b>Automatic zoom</b>
-          <p>Use <code>--readme</code> to steady nearby actions and review key frames before publishing.</p>
+          <p>Use <code>--readme</code> to steady nearby actions and review key frames. Add <code>--max-size 2MB</code> to limit the landscape GIF.</p>
         </div>
         <div class="card">
           <b>Repeatable</b>
-          <p>A story file you can commit. Re-run it when the UI changes.</p>
+          <p>Save the steps as JSON. Update changed controls and rerun the story locally. Switch among five themes with <code>--preset</code>.</p>
         </div>
         <div class="card">
-          <b>Local-first &amp; zero cloud</b>
-          <p>Playwright and FFmpeg on your machine. No upload, no telemetry.
-            Add <code>--readme --max-size 2MB</code> to enforce a landscape GIF limit.</p>
+          <b>Local rendering</b>
+          <p>The CLI renders on your machine and collects no usage telemetry.
+            An <code>upload</code> step gives the target page access to a file you approve with <code>--allow-upload</code>, even in preview.</p>
         </div>
         <div class="card">
-          <b>5 built-in theme presets</b>
-          <p>Switch between <code>midnight</code>, <code>daylight</code>, <code>paper</code>, <code>slate</code>, and <code>glass</code> with <code>--preset</code>.</p>
+          <b>Fullscreen portrait video</b>
+          <p>Record a 360 × 640 viewport at <code>--scale 3</code> for 1080 × 1920 video.
+            <a href="https://github.com/gnawbit/tabretake#fullscreen-portrait-video">Set up fullscreen captions and an end card</a>.</p>
         </div>
       </section>
 

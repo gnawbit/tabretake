@@ -1,6 +1,6 @@
 ---
 name: tabretake
-description: Create repeatable product demo videos, screen recording walkthroughs, and README GIFs (16:9 and 9:16 portrait) from a web app URL or an existing screen recording. Use when asked for a launch video, browser walkthrough, signup or onboarding demo, vertical short video, or to regenerate a demo after UI changes, including 产品演示、网页录屏、README 动图、竖屏宣传视频. Runs locally with Playwright + FFmpeg, zero cloud upload, and supports dark/light theme presets. Not for browser test assertions, text-to-video generation, or general audio/video editing.
+description: Create repeatable product demo videos, screen recording walkthroughs, and README GIFs (16:9 and 9:16 portrait) from a web app URL or an existing screen recording. Use when asked for a launch video, browser walkthrough, signup or onboarding demo, vertical short video, or to regenerate a demo after UI changes, including 产品演示、网页录屏、README 动图、竖屏宣传视频. Renders locally with FFmpeg and Sharp. Supports fullscreen portrait video, end cards and explicitly approved demo file uploads. Not for browser test assertions, text-to-video generation, or general audio/video editing.
 license: MIT
 metadata:
   author: gnawbit
@@ -13,8 +13,8 @@ metadata:
 
 Use `tabretake preview --config story.json --headless --json` to check steps
 before recording. It executes real app changes; reset demo data before a retake.
-It preserves recordings. A `screenshot` step saves an image, and a failed step
-saves a diagnostic screenshot and text snapshot.
+It preserves recordings. A `screenshot` step saves an image. Browser step failures
+may save a screenshot and text snapshot. Check for `upload` steps before previewing.
 
 For `capture --run`, replay performs the captured actions again. On failure,
 use `error.recovery.command` and `error.recovery.args` or follow the CLI hint.
@@ -38,7 +38,7 @@ Create a repeatable product walkthrough from a web URL, or render an existing
 screen recording with supplied timestamps. Canonical project:
 https://github.com/gnawbit/tabretake.
 Outputs are local MP4, GIF and PNG posters in landscape (16:9) and optional portrait (9:16).
-For legacy release notes (v0.4.0 and earlier / `demo-reel`), see
+For older releases, including `demo-reel` through v0.3.3, see
 [compatibility](https://github.com/gnawbit/tabretake/blob/main/docs/compatibility.md).
 
 ## Locate and check the CLI
@@ -76,8 +76,8 @@ required errors first. Chinese captions need a CJK system font.
   saves the user's browser interactions as a reusable story. Clicks and double-clicks
   on a canvas or directly on an SVG drawing surface retain their `position`. Capture also records canvas strokes and
   same-document native HTML drops. Use `waitFor` after a move or save.
-- **Example requested:** `tabretake demo --story readme|onboarding|release --port 0`
-  runs a fictional bundled app (not evidence of external adoption).
+- **Example requested:** `tabretake demo --story readme --port 0` runs a fictional
+  bundled app. Other story names are `onboarding` and `release`.
 
 Ask only for missing details that affect the result, such as the target flow,
 theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orientation.
@@ -114,7 +114,8 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    pass `--scale 2` for HiDPI Retina recording when zooming in.
    For a 360×640 phone viewport, use `--scale 3 --vertical` and
    `vertical.layout: "fullscreen"`. Set `vertical.captionY` to 0–1660.
-   Optional `vertical.outro.lines` cover up to half the clip. Check `OUTRO_SHORTENED`.
+   An optional end card (`vertical.outro.lines`) covers at most half the clip.
+   Check `OUTRO_SHORTENED` and choose an earlier poster to show the app.
 
    For an `upload` step, verify the user-approved file and destination before
    previewing or recording. Use only disposable regular files under the story
@@ -124,7 +125,8 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    For horizontal sources, explicit `focus` steps use up to 1.8× by default in
    portrait. New recordings reduce zoom to fit wide or tall targets. Override
    with `--vertical-zoom`, `vertical.zoom`, or an explicit
-   `--zoom`, in that order. The step's `zoom: false` keeps the full view.
+   `--zoom`, in that order. A step with `zoom: false` resets zoom. Fullscreen still crops
+   non-9:16 recordings. Check the result and overlay position on the actual video.
    Preview mobile stories at the intended viewport (e.g. `390x844`)
    and add steps for any controls that move into responsive menus.
 
@@ -169,12 +171,14 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
   [JSON Schema](schemas/story.schema.json). The standalone `validate` command
   returns an `errors` array for schema failures and an `error` object for file
   or JSON syntax failures. It does not verify selectors, login or media access.
+- `UPLOAD_NOT_ALLOWED` or `UPLOAD_FILE_MISSING` stops the run before navigation.
+  Check the approved relative path, file and destination. Never grant approval
+  automatically. For `UPLOAD_NO_CHOOSER`, verify the control opens a file chooser.
 - `TARGET_NOT_FOUND`, `STEP_TIMEOUT`, `STEP_FAILED`: inspect `error.step.path`,
   its zero-based index, and `error.diagnostics` (`locator`, `resolved`, `coveredBy`,
-  sanitized `page`, `viewport`, `snapshotPath`, `screenshotPath`). Step failures
-  write a text/accessibility snapshot and PNG screenshot under `<out>/diagnostics/`
-  (never on success); read the snapshot or screenshot to fix the locator or
-  blocking overlay before retrying. Review both diagnostic files before sharing
+  sanitized `page`, `viewport`, `snapshotPath`, `screenshotPath`). Use the returned paths
+  to find saved diagnostics. A failed `run` may use a separate take directory.
+  Check the locator or blocking overlay before retrying. Review both diagnostic files before sharing
   publicly, since they can include app content. Do not repeat an unchanged failing command.
   `click` waits for an enabled, unobstructed target using step `timeout`
   (milliseconds; default 20,000).

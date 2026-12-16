@@ -8,7 +8,7 @@ a story file, a browser, a renderer.
 ```bash
 git clone https://github.com/gnawbit/tabretake
 cd tabretake
-npm install
+npm ci
 node bin/tabretake.mjs setup
 node bin/tabretake.mjs doctor
 ```
@@ -19,8 +19,8 @@ node bin/tabretake.mjs doctor
 node bin/tabretake.mjs demo
 ```
 
-This starts the bundled app, records `examples/story.json`, and renders
-`demo/demo-16x9.mp4`, `demo.gif` and `poster.png`.
+This starts the bundled app, records `examples/story.json` and writes landscape
+and portrait MP4s, GIFs, posters and a timeline to `demo/`.
 
 ## Code style
 
@@ -73,10 +73,12 @@ from logs and configs.
 
 ## Publishing a release
 
-When pinned install commands change, publish the release tag at the verified
-commit on the release branch. Check that the public npm registry serves the new
-`latest` archive and that a clean install works before advancing `main`. This
-keeps the GitHub README's install commands usable during registry propagation.
+Verify the release branch on all three platforms, then merge it into `main`.
+After CI passes on `main`, check the final commit title, `package.json` and
+`CHANGELOG.md` for the same version. Tag that commit as `vX.Y.Z` and publish
+the GitHub Release to trigger npm publishing. Confirm the public `latest`
+version and `gitHead` match the tag, then test a clean install. Registry
+propagation can delay downloads after the workflow succeeds.
 
 Pages deploys the version pinned on `main` after checking its Git tag, npm
 `latest`, and archive integrity. It checks again after a successful Release run.

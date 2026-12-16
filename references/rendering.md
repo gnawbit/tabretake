@@ -42,13 +42,14 @@ story will not update a saved timeline. Re-record for changed browser actions.
 
 - `--zoom 1.28` sets focus magnification.
 - `vertical.zoom` or `--vertical-zoom 1.8` sets portrait focus magnification
-  independently (1–10). The flag overrides config; when neither is set it
-  follows `--zoom`. Check capabilities before using the flag.
+  independently (1–10). The flag overrides config, followed by an explicit
+  `--zoom`. With no overrides, portrait `focus` on a landscape source uses
+  up to 1.8×. Other actions default to 1.28×.
 - `zoomDuration` or `--zoom-duration 0.5` sets transition seconds; `0` uses cuts.
 - `posterAt` or `--poster-at 4.5` selects an output time strictly before the end.
-  Without it, the poster is chosen near the end.
+  Without it, the poster is chosen near the end and may show the end card.
 - `--vertical` adds portrait outputs; `--no-gif` skips GIFs; `--no-captions`
-  suppresses captions and font-based portrait text.
+  suppresses captions, portrait branding text and the end card.
 
 For edge-to-edge portrait output use `vertical.layout: "fullscreen"`. Other
 aspect ratios are cropped to 9:16. A 360×640 viewport with `--scale 3` records
@@ -61,8 +62,9 @@ Portrait cards fit the source video's aspect ratio between the title and caption
 Landscape recordings also fit their source aspect ratio, with captions below the
 content. Zooming still intentionally crops the source.
 For a responsive mobile UI, record with a narrow viewport such as `390x844`;
-inspect the page with `plan --viewport 390x844` before recording at that size.
-Use `--zoom 1` to retain the full viewport. Larger zoom values intentionally crop
+inspect the page with `plan --url http://localhost:3000 --viewport 390x844` before recording at that size.
+Use `--vertical-zoom 1` to disable additional portrait zoom. Fullscreen still
+crops non-9:16 sources. Larger zoom values intentionally crop
 around each focus point. A wide desktop recording still has small text in a
 portrait card; re-record a focused flow at a suitable viewport when needed.
 

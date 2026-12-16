@@ -47,9 +47,8 @@
 git -C demo-todomvc fetch --depth 1 origin ff43b02e59dfa604386bb382034b2cd07c2bcd8a
 git -C demo-todomvc checkout --detach ff43b02e59dfa604386bb382034b2cd07c2bcd8a
 git -C demo-todomvc sparse-checkout set examples/javascript-es6</code></pre>
-  <p>Start the server in one terminal. Replace the placeholder with your checkout's <strong>absolute path</strong>;
-    <code>serve --dir</code> resolves relative paths from the CLI installation.</p>
-  <pre><code>tabretake serve --dir "&lt;absolute path to demo-todomvc/examples/javascript-es6/dist&gt;" --port 4187</code></pre>
+  <p>Run this from the directory where you cloned the app. <code>serve --dir</code> resolves relative paths from the current working directory. Leave the server running.</p>
+  <pre><code>tabretake serve --dir demo-todomvc/examples/javascript-es6/dist --port 4187</code></pre>
   <p class="note">The story uses <code>http://127.0.0.1:4187/</code>. If that port is occupied,
     change both the server port and the story's <code>url</code>.</p>
 

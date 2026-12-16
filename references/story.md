@@ -1,12 +1,10 @@
 # Story authoring
 
-Use `plan` output to select controls for the requested flow. `label` resolves
+Use `plan` output to select from up to 300 visible controls. `label` resolves
 ARIA references and HTML labels; native select `options` provide labels, values
 and disabled states. The plan's `name` remains the HTML attribute, not a
 computed accessible name. This DOM inventory is not a complete accessibility
 tree. Use the supplied `selector` when the intended locator is uncertain.
-
-An editable story:
 
 For repeated list controls, scope the action to a single item, for example
 `{ "action": "click", "within": "[data-id='alpha']", "role": "button", "name": "Open" }`.
@@ -85,10 +83,10 @@ Use rendered output to check camera framing. Give captions time to be read; they
 begin after the interaction and replace the previous caption. An action's `pause`
 provides reading time after its caption starts; saved timelines keep their
 original timestamps.
-Set `zoom: false` when the result is elsewhere on screen. Avoid
+Set `zoom: false` to reset the camera. Fullscreen portrait still crops other aspect ratios. Avoid
 recording a blank initial load or ending on an unfinished dialog.
 
-To improve blurry output when zooming, record with `"scale": 2` (or `--scale 2`) for HiDPI 2x capture, or use a larger viewport such as `1920x1080`. To capture an editable story by clicking through the app interactively, run `tabretake capture --url <url> --out story.json`.
+To improve blurry output when zooming, record with `"scale": 2` (or `--scale 2`) for HiDPI 2x capture or use `--scale 3` for a 360×640 phone viewport. To capture an editable story by clicking through the app interactively, run `tabretake capture --url <url> --out story.json`.
 If text does not fit, shorten the caption or split it across meaningful steps.
 If a selector fails, inspect the reported step and refresh the page plan rather
 than guessing at selectors or increasing every timeout.

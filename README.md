@@ -77,7 +77,7 @@ These are maintainer recordings of unmodified open-source apps. Each recipe incl
 
 ## Output formats
 
-A story can include click zooms, cursor ripples and captions. TabRetake renders locally with Playwright, Sharp and FFmpeg. Each run also saves a `record.json` timeline so you can adjust the theme or framing and [render again](#commands) from the same recording.
+A story can include click zooms, cursor ripples and captions. TabRetake renders locally with Playwright, Sharp and FFmpeg. Each browser recording also saves a `record.json` timeline so you can adjust the theme or framing and [render again](#commands) from the same recording.
 
 | 16:9 — README / landing page | 9:16 — portrait launch video |
 |---|---|
@@ -90,8 +90,8 @@ Use the CLI on Windows, macOS or Linux, directly or through Claude Code, Codex o
 | Recording and export options | Available settings |
 |---|---|
 | Browser | Playwright Chromium, or local Chrome or Edge with `--browser auto` |
-| Resolution | Landscape MP4 is 1920 × 1080 and portrait MP4 is 1080 × 1920. GIFs default to half those dimensions. `--readme` can reduce the landscape GIF width. Add `--scale 2` for a higher-resolution source when zooming in. |
-| Appearance | Five [theme presets](#theme-presets--vertical-branding), browser or phone frames, and a separate caption area |
+| Resolution | Landscape MP4 is 1920 × 1080 and portrait MP4 is 1080 × 1920. GIFs default to half those dimensions. `--readme` can reduce the landscape GIF width. Use `--scale 2` or `--scale 3` for higher-resolution browser recordings. |
+| Appearance | Five [theme presets](#theme-presets--vertical-branding), browser or phone frames, and [fullscreen portrait video](#fullscreen-portrait-video) with overlaid captions |
 
 ### What to rerun after a change
 
@@ -148,7 +148,7 @@ PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright tabretake
 (In Windows PowerShell: `$env:PLAYWRIGHT_DOWNLOAD_HOST="https://cdn.npmmirror.com/binaries/playwright"; tabretake setup`)
 
 The npm package is [`@gnawbit/tabretake`](https://www.npmjs.com/package/@gnawbit/tabretake).
-For legacy release notes (`v0.4.0` and earlier / `demo-reel`), see [compatibility](docs/compatibility.md).
+See [compatibility](docs/compatibility.md) for older releases, including `demo-reel` through v0.3.3.
 
 For development, install from a checkout:
 
@@ -205,8 +205,8 @@ During interactive capture you can click, type, select an option or pin the clos
 Default captions use the control label in its original language. Unlabeled actions have no automatic caption. Edit `caption` in the story to describe what changed.
 
 Clicks and double-clicks on a canvas or directly on an SVG drawing surface preserve their `position` in CSS pixels from the target's padding box. Canvas strokes and native HTML drops within the same document become `drag` steps. Follow a board move or save with `waitFor` to verify the result on replay.
-`init --auto` scans your target page, skips navigation dead links and destructive actions, prioritizes main form/CTA controls, and generates a runnable multi-step story with captions.
-`run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect all DOM controls (including ARIA/HTML `label` and native select `options`).
+`init --auto` scans your target page, filters out controls it flags as destructive or unusable, and suggests steps based on prominent forms and buttons.
+`run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect up to 300 visible controls (including ARIA/HTML `label` and native select `options`).
 `name` remains the HTML attribute and `selector` is the suggested CSS locator; this is a DOM inventory rather than a full accessibility tree.
 
 ```bash
@@ -248,7 +248,7 @@ Run `tabretake preview --config demo.json` to execute the story in a visible
 browser before recording. Preview performs the actual clicks and edits against
 your app. Use disposable demo data and reset it before recording. It reports
 each step and preserves existing recordings. A `screenshot` step saves an image,
-and a failed step saves a diagnostic screenshot and text snapshot.
+and browser step failures can save diagnostics. [File uploads](#file-uploads) require explicit approval, including in preview.
 Add `--headless --json` for automation and `--storage-state auth.json`
 for authenticated flows.
 
@@ -327,12 +327,12 @@ or split it across steps. A new caption replaces the previous one immediately.
 Click zooms ease between targets over 0.35 seconds. Set top-level
 `"zoomDuration": 0.5` in a story or marks config, or override it with
 `render --config demo/record.json --zoom-duration 0.5`. Use `0` for immediate
-cuts and `"zoom": false` on a step to return to the full view. Rapid clicks
+cuts and `"zoom": false` to reset to the layout’s starting view. Rapid clicks
 continue from the current camera position.
 
 ### Posters
 
-Posters use a frame near the end to show the result. Set `"posterAt": 4.5`
+Posters use a frame near the end. To show the app instead of an end card, choose a time before the card starts. Set `"posterAt": 4.5`
 at the top level of a story or recording-marks config to choose another frame.
 For an existing timeline, `render --config demo/record.json --poster-at 4.5`
 overrides that setting without recording again. Times are seconds into the
@@ -342,16 +342,18 @@ trimmed output, starting at zero, and must be shorter than the video.
 
 Choose a built-in `brand.preset` (`midnight`, `daylight`, `paper`, `slate`, or `glass`) in your config or override it at render time with `--preset <name>`. Cursor click ripples automatically follow the theme's `accent` color, and `brand.frame` supports `"auto"` (default), `"browser"`, `"phone"` (lightweight portrait bezel), or `"none"`. Explicit `brand.background` and `brand.accent` override preset colors unless `--preset` is passed on the CLI. Use `"scale": 2` (or `--scale 2`) for HiDPI 2x recording so zoomed shots stay crisp.
 
+Merge these settings into your story or marks file, or into `config` in a saved `record.json`.
+
 ```json
-"brand": {
-  "preset": "daylight"
-},
-"vertical": {
-  "badge": "Your product",
-  "titleLines": ["Ship faster", "without the busywork"],
-  "subtitle": "Native · Local · Private",
-  "cta": "your-app.com",
-  "watermark": false
+{
+  "brand": { "preset": "daylight" },
+  "vertical": {
+    "badge": "Your product",
+    "titleLines": ["Ship faster", "without the busywork"],
+    "subtitle": "Native · Local · Private",
+    "cta": "your-app.com",
+    "watermark": false
+  }
 }
 ```
 
@@ -362,28 +364,34 @@ subtitles and calls to action, or 18 px for badges. Smaller explicit sizes stay
 unchanged. If a line still cannot fit, shorten the named field or split the title
 and render again. The previous export stays intact.
 
-For a phone-sized recording that should fill the whole portrait video, set
-`"layout": "fullscreen"`. The page covers the 1080 × 1920 frame without a card,
-title or watermark, and captions sit over its lower part on a near-solid box
-(`captionY` sets the top edge in whole pixels from 0 to 1660, default 1480).
-Non-9:16 sources are cropped to fill the frame. A 360 × 640 viewport with `"scale": 3`
-records at exactly 1080 × 1920. `outro` adds an end card in the brand
-background for the last `seconds` (0.5 to 10, default 2.5), with up to four
-centred lines. The card covers at most half the clip. Check `OUTRO_SHORTENED`
-if the requested duration was reduced. Use `--vertical` to export the portrait video.
+### Fullscreen portrait video
+
+Use `--vertical` and merge the following settings into a browser story. At
+360 × 640, `"scale": 3` records a 1080 × 1920 source. Fullscreen hides the frame,
+title and watermark. It crops other aspect ratios to fill 9:16, even with
+`"zoom": false`. Captions overlay the page. Set `vertical.captionY` to the top
+edge of the caption box in pixels (integer 0–1660, default 1480).
 
 ```json
-"viewport": { "width": 360, "height": 640 },
-"scale": 3,
-"vertical": {
-  "layout": "fullscreen",
-  "outro": { "lines": ["Try it free", "your-app.com"], "seconds": 2.5 }
+{
+  "viewport": { "width": 360, "height": 640 },
+  "scale": 3,
+  "vertical": {
+    "layout": "fullscreen",
+    "outro": { "lines": ["Try it free", "your-app.com"], "seconds": 2.5 }
+  }
 }
 ```
 
-To show a file upload, point an `upload` step at the button or drop zone that
-opens the file chooser. TabRetake clicks it like a user and answers the chooser
-with `file`, resolved relative to the story file:
+Both `card` (default) and `fullscreen` support `vertical.outro`. It covers the
+end of the video with one to four lines for 0.5–10 seconds (default 2.5).
+The video length stays the same. The card covers at most half the clip.
+Check `OUTRO_SHORTENED` if the renderer reduced its duration.
+
+### File uploads
+
+Add an `upload` step by hand. Target the control that opens the file chooser
+and set `file` to a path relative to the story directory.
 
 ```json
 { "action": "upload", "selector": "label.drop .btn", "file": "sample.csv", "caption": "Upload the export" }
@@ -392,18 +400,25 @@ with `file`, resolved relative to the story file:
 Check the destination and use disposable data. Even `preview` gives the page access
 to the file. For `run`, `record` and `preview`, repeat `--allow-upload` with each exact
 `file` value, e.g. `tabretake run --config demo.json --allow-upload sample.csv --vertical`.
-Only regular files inside the story directory are allowed. Absolute paths, dot
-segments, symlinks and junctions are rejected. Add upload steps by hand.
+Use regular files in the story directory or its subdirectories. Absolute paths,
+`.` and `..` segments, symlinks and junctions are rejected.
+
+`validate` checks path syntax. At runtime, `UPLOAD_NOT_ALLOWED` means approval
+is missing or the file is disallowed.
+For `UPLOAD_FILE_MISSING`, check the file relative to the story. For `UPLOAD_NO_CHOOSER`,
+check that clicking the selected control opens a file chooser.
+
+### Check framing and fonts
 
 Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
 and `FONT_FALLBACK`. Run `tabretake doctor` to check CJK and Korean fonts.
 
-Both 16:9 landscape and 9:16 portrait outputs fit the source video's aspect ratio
-and reserve dedicated space below the content for captions. For a mobile flow,
-inspect with `plan --viewport 390x844`, then preview at the same viewport. Add steps for controls that move into responsive menus.
+Landscape and the default portrait card fit the source at overview zoom and
+reserve space below it for captions. For a mobile flow,
+inspect with `tabretake plan --url http://localhost:3000 --viewport 390x844`, then preview at the same viewport. Add steps for controls that move into responsive menus.
 For a horizontal source, explicit `focus` steps default to up to 1.8× in portrait.
 New recordings use the visible target bounds to reduce zoom for wide or tall targets.
-Other actions use the regular zoom, and `zoom: false` keeps the full view.
+Other actions use the regular zoom.
 To set portrait magnification, use `--vertical-zoom`, `vertical.zoom` in the
 story, or an explicit `--zoom`, in that order of precedence. Review enlarged
 shots for context near the edges.
@@ -452,9 +467,9 @@ Before recording, run `validate --config demo.json --json` against the packaged
 For editor completion, add `"$schema": "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json"`
 to your config.
 
-`init`, `capture`, `plan`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr).
-Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs;
-Step failures include `error.diagnostics` (`locator`, `resolved`, `coveredBy`, sanitized `page`, `viewport`) and save an accessibility/text snapshot plus failure PNG under `<out>/diagnostics/`.
+`init`, `capture`, `plan`, `preview`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr).
+Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs.
+For browser step failures, check `error.diagnostics` for the locator, page, viewport and any saved `snapshotPath` or `screenshotPath`. Upload approval and file checks run before navigation and produce no browser snapshots.
 The snapshot omits accessibility link destinations and strips credentials, queries and fragments from HTTP(S) URLs in page text. Review both files before sharing since they can still include app content.
 Captions start when an action completes and hold during its `pause`.
 Run manual `--login` in an interactive terminal without `--json`, then reuse `--storage-state` in automation.
@@ -471,7 +486,8 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 --vertical              # also render 9:16 + vertical GIF
 --video recording.mp4   # render an existing recording + marks
 --no-gif
---no-captions
+--no-captions           # hide captions, portrait branding text and the end card
+--allow-upload sample.csv  # repeat for each approved file
 --zoom 1.28
 ```
 
@@ -489,8 +505,9 @@ after logging in with `plan --login`, pass it explicitly:
 tabretake record --config demo.json --storage-state auth.json
 ```
 
-Use an absolute state path when changing working directories. TabRetake never
-asks for your password and never uploads cookies. Keep login state out of Git.
+Use an absolute state path when changing working directories. Sign in directly
+on the target site. The browser reuses the saved cookies for matching sites.
+Keep login state out of Git and never select it for upload.
 
 ## How it works
 
@@ -499,8 +516,8 @@ asks for your password and never uploads cookies. Keep login state out of Git.
 1. `plan` opens the page and inventories buttons, links and inputs.
 2. `record` drives Chromium, moves the cursor, clicks, types and records.
 3. Click timestamps become zoom keyframes.
-4. `render` crops around each click, then composes the same timeline into a
-   16:9 browser canvas and a 9:16 vertical card, and encodes MP4 + GIF.
+4. `render` crops around each click, then composes the same timeline into 16:9 output and optional
+   9:16 card or fullscreen output, then encodes MP4 and GIF.
 
 Because it drives a real browser, it works with React, Vue, Svelte, plain HTML,
 SPAs and authenticated pages.
@@ -564,7 +581,7 @@ Or author `marks` JSON directly to describe where to zoom:
 ```
 
 - `t` is seconds into the recording.
-- `x` and `y` are normalized `0..1`; use `zoom: false` to keep the full frame.
+- `x` and `y` are normalized `0..1`; use `zoom: false` to reset the zoom.
 - `duration` delays the caption after `t`, in seconds (default `0.6`);
   use `0` to show it at the mark. It does not set how long the caption stays.
   Captions last up to 2.8 seconds, ending earlier at the next caption or video end.
@@ -607,13 +624,9 @@ are yours or licensed.
 
 ## Roadmap
 
-- [x] 9:16 vertical export
-- [x] Screen-recording input (`--video` + `marks`)
-- [x] Brand presets (`midnight`, `daylight`, `paper`, `slate`, `glass`)
-- [x] Interactive capture (`capture`), visual marker studio (`mark`), and lightweight frames (`browser`, `phone`)
-- [ ] Full device bezels (iPhone, Android, macOS)
-- [ ] Voiceover (TTS)
-- [ ] Cloud rendering
+We plan to evaluate camera stability, caption placement on phones and encoding
+speed. For retakes, we’re exploring how to reuse a changed value in later
+locators and share steps across stories. No release dates are set.
 
 ## Contributing
 
