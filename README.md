@@ -6,7 +6,7 @@
 
 <img src="docs/examples/orbit/orbit.gif" alt="In Rybbit, the globe turns from Africa toward the Americas. The interval changes from one hour to 30 minutes, then visitor locations and session counts update as the timeline plays." width="100%">
 
-**Orbit** · [Rybbit](https://demo.rybbit.com/81/globe) · [16:9 MP4](docs/examples/orbit/orbit-16x9.mp4) · [9:16 MP4](docs/examples/orbit/orbit-9x16.mp4) · [Preview build](docs/guide.md#orbit)
+**Orbit** · [Rybbit](https://demo.rybbit.com/81/globe) · [16:9 MP4](docs/examples/orbit/orbit-16x9.mp4) · [9:16 MP4](docs/examples/orbit/orbit-9x16.mp4) · [Story files](docs/guide.md#orbit)
 
 ## Quickstart
 
@@ -15,7 +15,7 @@
 With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#install)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.0
+npm install --global --include=optional @gnawbit/tabretake@0.7.1
 tabretake demo --preset daylight
 ```
 
@@ -28,7 +28,7 @@ Open `demo/demo.gif` and `demo/demo-9x16.mp4`. To record your own app, use an ag
 After installing the CLI, run this in your project for **Claude Code, Codex or Cursor**. The installer needs Node.js 22.20 or later in the 22.x series, or Node.js 24.
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
 ```
 
 [Claude Code plugin and client selection](docs/guide.md#agent-setup) · [SKILL.md](SKILL.md)
@@ -77,7 +77,7 @@ TabRetake records and renders locally on Windows, macOS and Linux. Export silent
 |---|---|
 | Fit a GIF into your README | [Size limits, review frames and embed code](docs/guide.md#publish-a-readme-gif) |
 | Show a mobile flow | <a name="fullscreen-portrait-video"></a>[Fullscreen portrait video, captions and end cards](docs/guide.md#fullscreen-portrait-video) |
-| Direct attention to a result | [Focus and zoom](docs/guide.md#preview-and-focus) · [Themes and frames](docs/guide.md#theme-presets--vertical-branding) |
+| Direct attention to a result | [Focus, zoom and `captionDuration`](docs/guide.md#preview-and-focus) · [Themes and frames](docs/guide.md#theme-presets--vertical-branding) |
 | Reuse a workflow | [Variables](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
 | Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#use-an-existing-screen-recording) |
 

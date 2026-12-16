@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.7.0"
+  version: "0.7.1"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -22,12 +22,16 @@ After a render failure, retry from the saved timeline to reuse the recording.
 Use the timeline path in `error.recovery` for that attempt. The original output
 directory and its `last-success.json` still refer to the previous completed export.
 Captured captions reuse the control label in its original language. Set `caption`
-to describe the outcome. Exported MP4s are silent, including for sources with audio.
+to describe the outcome. Set `captionDuration` on a step, mark or timeline event
+to specify a positive hold in seconds (default 2.8). A new caption or the clip
+end cuts it short. This does not delay the next action. Exported MP4s are silent.
 For repeated controls, keep the captured `within` item selector. If replay reports
 `TARGET_AMBIGUOUS`, identify a unique item and control before repeating the action.
 
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
+For a stable overview, set `zoom: false` on both the menu trigger and the option.
+An idle cursor fades in new browser recordings. Re-record to change a baked-in cursor.
 
 For repeated takes with persistent app data, declare fictional defaults in the
 story's `variables`, use `{{name}}` in a `type` value and a scoped visible-text `matchText`
@@ -45,7 +49,7 @@ For older releases, including `demo-reel` through v0.3.3, see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.0`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.1`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup`. On Linux, use `tabretake setup --with-deps` to install Chromium

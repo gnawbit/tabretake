@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+
+- Enlarge landscape recordings while reserving room for wrapped captions. Frameless windows gain rounded corners, a thin outline and a shadow.
+- Fade the pointer after 860 ms of inactivity in new browser recordings. Keep it visible during drags and restore it on movement or click.
+- Hold the camera through nearby menu selections in `--readme` exports when the target is in view and there is time to return to the overview.
+- Use rounded translucent captions. Set `captionDuration` in seconds on a story step, mark or timeline event, or use **Caption (s)** in Mark Studio. The default remains 2.8 seconds.
+- Add the Orbit desktop and mobile stories and move the full English and Chinese instructions into user guides.
+
 ## 0.7.0
 
 Thanks to @justarob0x for contributing file uploads, fullscreen portrait video, end cards and triple scale in [#4](https://github.com/gnawbit/tabretake/pull/4).

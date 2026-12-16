@@ -31,8 +31,10 @@ Use `tabretake mark` to click directly on the video frame in a local browser UI 
 the current working directory. Marks use **seconds**. Prefer normalized `x`, `y`
 coordinates from 0 to 1; larger values are source pixels. `duration` delays the
 caption onset after the mark (default 0.6 seconds); `0` shows it immediately.
-It does not set the caption's display duration. Captions last up to 2.8 seconds,
-ending earlier at the next caption or video end.
+Set `captionDuration` on a step, mark or saved event to control the display time
+in seconds (positive, default 2.8). The next caption or video end cuts it short.
+Re-rendering keeps the recorded pointer and click ripples. In new browser takes,
+the pointer fades after 860 ms of inactivity and stays visible during a drag.
 
 Rendering a recorded browser flow takes its `record.json` timeline instead.
 For style edits, update that file's nested `config`; changing only the original

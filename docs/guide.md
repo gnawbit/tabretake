@@ -6,10 +6,10 @@
 
 ## Install
 
-Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.0.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.1.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.0
+npm install --global --include=optional @gnawbit/tabretake@0.7.1
 ```
 
 ### Browser setup
@@ -62,7 +62,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -73,7 +73,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.0"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.1"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -96,7 +96,7 @@ the video and the moments to highlight instead.
 Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.0
+npm install --global --include=optional @gnawbit/tabretake@0.7.1
 tabretake demo --preset daylight
 ```
 
@@ -186,7 +186,14 @@ If you used the default bundled demo, you may see `MISSING_RESULT_FOCUS`. The st
 
 We recorded the [Rybbit public demo](https://demo.rybbit.com/81/globe) twice for the README. The [desktop story](examples/orbit/desktop.json) uses a 1440 × 760 viewport. The [mobile story](examples/orbit/mobile.json) uses 360 × 640 at 3× scale. Both recordings use dark mode and start playing after the switch to satellite view.
 
-Both stories pass validation in 0.7.0. The clips use a local preview build with a larger desktop frame, rounded corners, a thin border, custom caption styling and timing, and a cursor that fades when idle. The default 0.7.0 output looks different. The live data and controls can change over time.
+Both stories use `"zoom": false` to keep the map and timeline in view. On desktop, `"frame": "none"` removes the browser bar while retaining rounded corners, a thin outline and a shadow. The phone uses `"layout": "fullscreen"`. The interval caption stays up for 3.45 seconds while the menu is open.
+
+Run these from the checkout to record the current site. The README clips omit the setup steps at the start of the recording. The stories include them. The site's theme, data and controls can change.
+
+```bash
+tabretake run --config docs/examples/orbit/desktop.json --readme --out orbit-desktop
+tabretake run --config docs/examples/orbit/mobile.json --vertical --no-gif --out orbit-mobile
+```
 
 ## Other ways to build a story
 
@@ -315,11 +322,15 @@ Tips:
 - Use `"zoom": false` when the interesting result is elsewhere on screen.
 - Captions state the benefit, not the UI label.
 
-Captions start when an action finishes and last up to 2.8 seconds. The next caption or the end of the clip can cut them short. A longer `pause` does not extend a caption.
+Captions appear in a rounded translucent box when an action finishes. To override the default 2.8 seconds, set `"captionDuration": 3.45` on a captioned step, mark or saved event. Use a positive number of seconds. The next caption or clip end cuts it short. This setting does not delay the next action. Use `pause` in milliseconds to wait.
 
 Captions wrap and shrink to fit the frame. If a caption still cannot fit at a readable size, the renderer asks you to shorten it or split it across steps.
 
 ### Camera movement
+
+In new browser recordings the pointer fades out over 220 ms after 860 ms of inactivity. It stays visible while dragging and returns on movement or a click. Rendering a saved recording preserves its original pointer.
+
+With `--readme`, a click followed by a nearby click or selection with `"zoom": false` can hold the zoom until the second action finishes. This requires a visible target and time to zoom out before the next move. Use `"zoom": false` on both steps for a fixed overview.
 
 Click zooms ease between targets over 0.35 seconds. Set top-level
 `"zoomDuration": 0.5` in a story or marks config, or override it with
@@ -572,7 +583,7 @@ Or author `marks` JSON directly to describe where to zoom:
 - `x` and `y` are normalized `0..1`; use `zoom: false` to reset the zoom.
 - `duration` delays the caption after `t`, in seconds (default `0.6`);
   use `0` to show it at the mark. It does not set how long the caption stays.
-  Captions last up to 2.8 seconds, ending earlier at the next caption or video end.
+- `captionDuration` sets the display time in seconds (default 2.8). In Mark Studio use **Delay (s)** for the start delay and **Caption (s)** for the display time.
 
 ```bash
 tabretake render --config story-video.json --video recording.mp4 --vertical

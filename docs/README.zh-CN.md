@@ -6,7 +6,7 @@
 
 <img src="examples/orbit/orbit.gif" alt="在 Rybbit 中将地球从非洲转向美洲，把统计间隔从一小时切换到 30 分钟。播放时间轴时，访客位置和会话数随之更新。" width="100%">
 
-**Orbit** · [Rybbit](https://demo.rybbit.com/81/globe) · [横屏 MP4](examples/orbit/orbit-16x9.mp4) · [竖屏 MP4](examples/orbit/orbit-9x16.mp4) · [预览版说明](guide.zh-CN.md#orbit)
+**Orbit** · [Rybbit](https://demo.rybbit.com/81/globe) · [横屏 MP4](examples/orbit/orbit-16x9.mp4) · [竖屏 MP4](examples/orbit/orbit-9x16.mp4) · [故事文件](guide.zh-CN.md#orbit)
 
 ## 快速开始
 
@@ -15,7 +15,7 @@
 推荐使用 Node.js 22 或 24，搭配 Chrome 或 Edge。在空目录里试录内置应用。[安装选项](guide.zh-CN.md#安装)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.0
+npm install --global --include=optional @gnawbit/tabretake@0.7.1
 tabretake demo --preset daylight
 ```
 
@@ -28,7 +28,7 @@ tabretake demo --preset daylight
 装好 CLI 后，在项目目录为 **Claude Code、Codex 或 Cursor** 安装 Skill。使用 Node.js 22.x 时需要 22.20 或更高版本，也可以直接用 Node.js 24。
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
 ```
 
 [Claude Code 插件与客户端选择](guide.zh-CN.md#配置编程助手) · [SKILL.md](../SKILL.md)
@@ -77,7 +77,7 @@ TabRetake 在 Windows、macOS 和 Linux 上本地录制与渲染，可导出 16:
 |---|---|
 | 把动图放进 README | [限制文件大小、检查关键帧、复制嵌入代码](guide.zh-CN.md#发布-readme-动图) |
 | 演示手机端流程 | <a name="全屏竖屏视频"></a>[全屏竖屏、字幕与片尾卡](guide.zh-CN.md#全屏竖屏视频) |
-| 突出操作结果 | [聚焦与缩放](guide.zh-CN.md#预览与聚焦) · [主题与边框](guide.zh-CN.md#主题预设与竖屏品牌配置) |
+| 突出操作结果 | [聚焦、缩放与字幕时长 `captionDuration`](guide.zh-CN.md#预览与聚焦) · [主题与边框](guide.zh-CN.md#主题预设与竖屏品牌配置) |
 | 复用操作流程 | [变量](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
 | 剪辑已有 MP4 或 WebM | <a name="用已有录屏"></a>[在录屏上标出放大位置和字幕](guide.zh-CN.md#用已有录屏) |
 

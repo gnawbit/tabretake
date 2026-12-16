@@ -64,7 +64,8 @@
       "pause": 590,
       "zoom": false,
       "timeout": 6000,
-      "caption": "Switch to 30-minute intervals"
+      "caption": "Switch to 30-minute intervals",
+      "captionDuration": 3.45
     },
     {
       "action": "click",

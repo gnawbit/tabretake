@@ -6,10 +6,10 @@
 
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.0。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.1。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.0
+npm install --global --include=optional @gnawbit/tabretake@0.7.1
 ```
 
 ### 浏览器设置
@@ -62,7 +62,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -72,7 +72,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.0"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.1"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -93,7 +93,7 @@ claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.0"
 推荐使用 Node.js 22 或 24，在一个空目录打开终端。已有 Chrome 或 Edge 时，运行下面两条命令即可。如需安装浏览器，先执行第一条命令，再按[浏览器安装说明](#浏览器设置)配置好环境，然后执行第二条。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.0
+npm install --global --include=optional @gnawbit/tabretake@0.7.1
 tabretake demo --preset daylight
 ```
 
@@ -183,7 +183,14 @@ tabretake render --config demo/record.json --preset glass --readme --vertical --
 
 首页演示由维护者在 [Rybbit 公开演示站](https://demo.rybbit.com/81/globe)录制。横屏和竖屏分别使用[桌面故事](examples/orbit/desktop.json)和[手机故事](examples/orbit/mobile.json)。手机视口为 360 × 640，录制倍率为 3。两次录制都使用深色主题，成片从切换到卫星图之后开始。
 
-这两个故事能在 0.7.0 中通过配置校验。样片使用本地预览版，调整了画面占比、字幕样式和时长，增加了窗口圆角、细描边和光标静止淡出。0.7.0 的默认效果与样片有差异。站点数据和控件可能随时间变化。
+两个故事都用 `"zoom": false` 让地图和时间轴始终同框。桌面版用 `"frame": "none"` 隐藏浏览器栏，保留圆角、细描边和阴影。手机版用 `"layout": "fullscreen"` 铺满竖屏。切换时间间隔的字幕显示 3.45 秒，覆盖菜单操作过程。
+
+在源码目录运行以下命令可录制当前站点。故事保留了切换地图的准备步骤，README 样片剪去了这段开头。站点主题、数据和控件可能变化。
+
+```bash
+tabretake run --config docs/examples/orbit/desktop.json --readme --out orbit-desktop
+tabretake run --config docs/examples/orbit/mobile.json --vertical --no-gif --out orbit-mobile
+```
 
 ## 其他故事编写方式
 
@@ -305,11 +312,15 @@ demo/
 - 如果结果在屏幕别处，用 `"zoom": false` 取消额外放大。
 - 字幕讲收益，不讲“点击按钮”。
 
-字幕在动作完成后显示，最多持续 2.8 秒。下一条字幕出现或视频结束时，当前字幕会提前消失。延长 `pause` 不会延长字幕时长。
+字幕在动作完成后显示，使用半透明圆角底板，默认持续 2.8 秒。可在带字幕的步骤、录屏标记或已保存的时间线事件中设置 `"captionDuration": 3.45`，单位为秒，取正数。下一条字幕出现或视频结束时，当前字幕会提前消失。此设置不会推迟下一步操作，需要等待时请用 `pause`，单位为毫秒。
 
 字幕会自动换行，并在需要时适度缩小字号。无法保持可读字号时，渲染会提示缩短文字或拆到多个步骤中。
 
 ### 镜头移动
+
+新录制的网页演示中，光标静止 860 毫秒后会在 220 毫秒内淡出。拖动期间光标保持可见，移动或点击时重新出现。重新渲染已有录像会保留原来的光标。
+
+使用 `--readme` 时，如果点击后紧接着在附近点击或选择选项，且第二步设了 `"zoom": false`，镜头会在目标仍在画面内、回退时间充足时等到第二步完成再拉回。两步都设为 `"zoom": false` 可保持全景。
 
 点击缩放默认用 0.35 秒平滑过渡。在故事或录屏标记配置顶层设置
 `"zoomDuration": 0.5`，或用 `render --config demo/record.json --zoom-duration 0.5`
@@ -537,7 +548,7 @@ tabretake mark --video recording.mp4 --out story-video.json
 - `t`：录屏里的秒数
 - `x` / `y`：归一化 `0..1`；`zoom: false` 表示这一步取消额外放大
 - `duration`：字幕相对 `t` 的出现延迟，单位为秒，默认 `0.6`；设为 `0` 即在标记处出现，不是字幕停留时间。
-- 字幕最多显示 2.8 秒；下一条字幕出现或视频结束时会提前结束。
+- `captionDuration` 指定字幕显示时长，单位为秒，默认 2.8 秒。打点器中用 **Delay (s)** 调整出现延迟，用 **Caption (s)** 调整显示时长。
 
 ```bash
 tabretake render --config story-video.json --video recording.mp4 --vertical
