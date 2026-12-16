@@ -50,6 +50,11 @@ For older captures that identify a list row only by its position, recapture that
 | `screenshot` | `file`, relative to the output directory |
 | `upload` | locator of the control that opens the file chooser, `file` (relative to the story file), `pause`, `caption`, `zoom` |
 
+Add `upload` manually. Confirm the destination and each demo file before running
+`preview`, `record` or `run`. Pass `--allow-upload fixtures/orders.csv` for
+`"file": "fixtures/orders.csv"`. Repeat per file. Use regular files within
+the story directory without dot segments, symlinks or junctions.
+
 Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`, plus optional `frame` (iframe selector or nested selector array).
 An explicit selector is tried first. A supplied `role` restricts name matching
 to that role, exact before partial. Without a role, try exact button/link

@@ -36,7 +36,8 @@ Options:
   --storage-state     Reuse a saved Playwright storage state (cookies/localStorage).
   --proxy             Proxy server, e.g. http://127.0.0.1:8080
   --viewport          Viewport, e.g. 1440x810 (default from config)
-  --scale             Device pixel scale for crisp zoom: 1 (default) or 2 (HiDPI Retina)
+  --scale             Device pixel scale: 1 (default), 2 (HiDPI), or 3 (360x640 to 1080x1920).
+  --allow-upload FILE Approve one story-relative demo file for run, record, or preview. Repeat per file.
   --var NAME=VALUE    Override a story variable for run, preview, or record. Repeat for multiple values.
   --headed            Watch the recording happen (default false)
   --vertical          Also render a 9:16 vertical video + GIF.

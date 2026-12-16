@@ -365,10 +365,12 @@ and render again. The previous export stays intact.
 For a phone-sized recording that should fill the whole portrait video, set
 `"layout": "fullscreen"`. The page covers the 1080 × 1920 frame without a card,
 title or watermark, and captions sit over its lower part on a near-solid box
-(`captionY`, default 1480, moves them). A 360 × 640 viewport with `"scale": 3`
+(`captionY` sets the top edge in whole pixels from 0 to 1660, default 1480).
+Non-9:16 sources are cropped to fill the frame. A 360 × 640 viewport with `"scale": 3`
 records at exactly 1080 × 1920. `outro` adds an end card in the brand
 background for the last `seconds` (0.5 to 10, default 2.5), with up to four
-centred lines:
+centred lines. The card covers at most half the clip. Check `OUTRO_SHORTENED`
+if the requested duration was reduced. Use `--vertical` to export the portrait video.
 
 ```json
 "viewport": { "width": 360, "height": 640 },
@@ -386,6 +388,12 @@ with `file`, resolved relative to the story file:
 ```json
 { "action": "upload", "selector": "label.drop .btn", "file": "sample.csv", "caption": "Upload the export" }
 ```
+
+Check the destination and use disposable data. Even `preview` gives the page access
+to the file. For `run`, `record` and `preview`, repeat `--allow-upload` with each exact
+`file` value, e.g. `tabretake run --config demo.json --allow-upload sample.csv --vertical`.
+Only regular files inside the story directory are allowed. Absolute paths, dot
+segments, symlinks and junctions are rejected. Add upload steps by hand.
 
 Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
 and `FONT_FALLBACK`. Run `tabretake doctor` to check CJK and Korean fonts.

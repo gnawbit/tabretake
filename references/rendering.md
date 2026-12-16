@@ -50,6 +50,13 @@ story will not update a saved timeline. Re-record for changed browser actions.
 - `--vertical` adds portrait outputs; `--no-gif` skips GIFs; `--no-captions`
   suppresses captions and font-based portrait text.
 
+For edge-to-edge portrait output use `vertical.layout: "fullscreen"`. Other
+aspect ratios are cropped to 9:16. A 360×640 viewport with `--scale 3` records
+at 1080×1920. Set `vertical.captionY` to an integer from 0 to 1660 (default 1480).
+Both layouts accept `vertical.outro.lines` (1–4 lines) and `vertical.outro.seconds`
+(0.5–10, default 2.5). The end card covers at most half the existing clip.
+Check `OUTRO_SHORTENED` when reviewing short videos.
+
 Portrait cards fit the source video's aspect ratio between the title and captions.
 Landscape recordings also fit their source aspect ratio, with captions below the
 content. Zooming still intentionally crops the source.

@@ -345,8 +345,10 @@ demo/
 
 手机尺寸的录制如果要铺满整个竖屏，可设置 `"layout": "fullscreen"`：页面直接占满
 1080 × 1920，不加卡片、标题和水印，字幕以接近不透明的底框叠在画面下部（用 `captionY`
-调整位置，默认 1480）。360 × 640 视口配合 `"scale": 3` 正好录出 1080 × 1920。
-`outro` 会在最后 `seconds` 秒（0.5 到 10，默认 2.5）显示品牌底色的结尾卡，最多四行居中文字：
+调整顶边位置，取 0 到 1660 的整数，默认 1480）。非 9:16 的源画面会裁切。
+360 × 640 视口配合 `"scale": 3` 正好录出 1080 × 1920。用 `--vertical` 导出竖屏。
+`outro` 在最后 `seconds` 秒（0.5 到 10，默认 2.5）显示最多四行居中文字。
+片尾卡最多占全片一半，缩短时会提示 `OUTRO_SHORTENED`。
 
 ```json
 "viewport": { "width": 360, "height": 640 },
@@ -363,6 +365,11 @@ demo/
 ```json
 { "action": "upload", "selector": "label.drop .btn", "file": "sample.csv", "caption": "上传导出文件" }
 ```
+
+请手动添加上传步骤，核对目标网页并使用虚构数据。`preview` 也会把文件交给网页。
+运行 `run`、`record` 或 `preview` 时，每个文件都要按 `file` 原值单独授权，例如
+`tabretake run --config demo.json --allow-upload sample.csv --vertical`。
+只允许故事目录及子目录中的普通文件，禁止绝对路径、`.` 或 `..` 路径段、符号链接和目录联接。
 
 在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。
 `tabretake doctor` 会分别检查常用中日文字体和韩文字体。
