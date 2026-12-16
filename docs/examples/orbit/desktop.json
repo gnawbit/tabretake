@@ -45,7 +45,7 @@
       "zoom": false,
       "pause": 640,
       "caption": "Where are visitors from?",
-      "captionDuration": 3.56
+      "captionDuration": 3.87
     },
     {
       "action": "drag",
@@ -97,7 +97,8 @@
       "pause": 1700,
       "zoom": false,
       "timeout": 6000,
-      "caption": "Replay today's traffic"
+      "caption": "Replay today's traffic",
+      "captionDuration": 4
     },
     {
       "action": "waitFor",
