@@ -12,6 +12,27 @@ let browser;
 before(async () => { browser = await launchBrowser({}); });
 after(async () => { await browser?.close(); });
 
+test("the cursor fades when idle, wakes on click and stays visible during a drag", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await installCursor(page);
+  await page.goto("data:text/html,<button>Play</button>");
+  const cursor = page.locator("#__tabretake_cursor");
+  const opacity = () => cursor.evaluate(el => getComputedStyle(el).opacity);
+  await page.mouse.move(24, 20);
+  await cursor.waitFor({ state: "attached" });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#__tabretake_cursor")).opacity === "0");
+  await page.mouse.down();
+  assert.equal(await opacity(), "1");
+  await page.mouse.move(100, 90);
+  await page.waitForTimeout(1150);
+  assert.equal(await opacity(), "1");
+  await page.mouse.up();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector("#__tabretake_cursor")).opacity === "0");
+  await page.mouse.move(220, 180);
+  assert.equal(await opacity(), "1");
+});
+
 for (const field of ["text", "name"]) {
   test(`${field} selects an exact link before a partial button`, async (t) => {
     const page = await browser.newPage();

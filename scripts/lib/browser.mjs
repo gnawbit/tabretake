@@ -260,20 +260,30 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       cursor.style.transform = `translate(${x - 2}px, ${y - 2}px)`;
     };
 
-    // The top-level cursor starts centred so a page with no interaction still
-    // shows a pointer; frame cursors stay hidden until the pointer arrives.
-    let visible = isTopFrame;
-    const setVisible = (next) => {
-      if (visible === next) return;
-      visible = next;
-      cursor.style.opacity = next ? "1" : "0";
+    // Leaving a frame must hide the old pointer immediately, even mid-fade.
+    let idleTimer;
+    const hide = () => {
+      clearTimeout(idleTimer);
+      cursor.style.transition = "none";
+      cursor.style.opacity = "0";
     };
-    cursor.style.opacity = visible ? "1" : "0";
+    const show = (buttons) => {
+      clearTimeout(idleTimer);
+      cursor.style.transition = "none";
+      cursor.style.opacity = "1";
+      if (buttons) return; // A paused drag is still active.
+      idleTimer = setTimeout(() => {
+        cursor.style.transition = "opacity 220ms ease-out";
+        cursor.style.opacity = "0";
+      }, 860);
+    };
 
     const mount = () => {
       if (!document.documentElement || document.getElementById("__tabretake_cursor")) return;
       document.documentElement.appendChild(style);
       document.documentElement.appendChild(cursor);
+      if (isTopFrame) show(0);
+      else hide();
       move(
         isTopFrame ? window.innerWidth / 2 : 0,
         isTopFrame ? window.innerHeight / 2 : 0,
@@ -293,7 +303,7 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
 
     window.addEventListener("message", (event) => {
       if (!event.data || event.data.__tabretakeCursorInsideFrame !== true) return;
-      setVisible(false);
+      hide();
       hideAncestors();
     }, true);
 
@@ -315,16 +325,21 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       setTimeout(() => r.remove(), 560);
     };
 
-    window.addEventListener("mousemove", (e) => {
-      if (!visible) hideAncestors();
-      setVisible(true);
+    const activity = (e) => {
+      if (cursor.style.opacity !== "1") hideAncestors();
+      show(e.buttons);
       move(e.clientX, e.clientY);
+    };
+    window.addEventListener("mousemove", activity, true);
+    window.addEventListener("mouseup", activity, true);
+    window.addEventListener("mousedown", (e) => {
+      activity(e);
+      ripple(e.clientX, e.clientY);
     }, true);
-    window.addEventListener("mousedown", (e) => ripple(e.clientX, e.clientY), true);
     // relatedTarget is null when the pointer leaves this document entirely,
     // i.e. it moved into an ancestor or sibling frame.
     window.addEventListener("mouseout", (e) => {
-      if (!e.relatedTarget) setVisible(false);
+      if (!e.relatedTarget) hide();
     }, true);
   }, { rippleBg, rippleBorder });
 }
