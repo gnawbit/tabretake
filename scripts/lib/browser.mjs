@@ -444,27 +444,63 @@ async function pointerPoint(locator, box, position, timeout) {
   return { x: box.x + border.x + position.x, y: box.y + border.y + position.y };
 }
 
+const pointerPositions = new WeakMap();
+
+// Trial clicks and hovers move the real pointer too. Approach the target
+// before those checks, pacing by elapsed time even on slow WebGL pages.
+async function approach(page, x, y, remaining) {
+  const from = pointerPositions.get(page);
+  const distance = from ? Math.hypot(x - from.x, y - from.y) : 0;
+  const duration = Math.min(440, 180 + distance * 0.24, remaining() / 2);
+  if (distance > 4 && duration >= 60) {
+    const start = performance.now();
+    for (let step = 1; ; step++) {
+      const wait = start + step * (1000 / 60) - performance.now();
+      if (wait > 0) await page.waitForTimeout(wait);
+      const t = (performance.now() - start) / duration;
+      if (t >= 1) break;
+      const ease = t * t * (3 - 2 * t);
+      await page.mouse.move(from.x + (x - from.x) * ease, from.y + (y - from.y) * ease);
+    }
+  }
+  await page.mouse.move(x, y);
+  pointerPositions.set(page, { x, y });
+}
+
+async function measureTarget(locator, position, remaining) {
+  const box = await locator.boundingBox({ timeout: remaining() });
+  if (!box) throw new Error("Element has no bounding box");
+  return pointerPoint(locator, box, position, remaining());
+}
+
+async function approachTarget(page, locator, position, remaining) {
+  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
+  const point = await measureTarget(locator, position, remaining);
+  await approach(page, point.x, point.y, remaining);
+  return point;
+}
+
 export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1, position } = {}) {
   const isDouble = clickCount === 2;
   const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
   const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, position, ...opts }) : locator.click({ delay: 70, position, ...opts }));
 
-  // Wait before measuring: loading overlays or disabled controls may also move.
-  await locator.click({ trial: true, position, timeout: remaining() });
-  const box = await locator.boundingBox({ timeout: remaining() });
-  if (!box) throw new Error("Element has no bounding box");
-
-  const { x, y } = await pointerPoint(locator, box, position, remaining());
-
-  await page.mouse.move(x, y, { steps: 18 });
-  await page.waitForTimeout(120);
+  await locator.waitFor({ state: "visible", timeout: remaining() });
+  let point = await approachTarget(page, locator, position, remaining);
   // Recheck actionability at the actual click; never click an overlay by position.
   try {
+    // A disabled or covered control can move while we wait. Measure again
+    // before the actual click, which may navigate away or remove the node.
+    await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
+    point = await measureTarget(locator, position, remaining);
+    await page.waitForTimeout(Math.min(40, remaining() / 4));
     await performClick({ timeout: Math.min(remaining(), 1500) });
   } catch (error) {
     const unstableOnly = error?.name === "TimeoutError" && /element is not stable/i.test(String(error.message || ""));
     if (!unstableOnly) {
       if (error?.name === "TimeoutError" && remaining() > 0) {
+        await locator.click({ trial: true, position, timeout: remaining() });
+        point = await measureTarget(locator, position, remaining);
         await performClick({ timeout: remaining() });
       } else {
         throw error;
@@ -489,7 +525,8 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
   }
   await page.waitForTimeout(pause);
 
-  return { x, y };
+  pointerPositions.set(page, point);
+  return point;
 }
 
 export function moveAndDblClick(page, locator, pause = 700, timeout = 20000, position) {
@@ -512,14 +549,10 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
       if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
     }
   });
+  await approachTarget(page, locator, position, remaining);
   await locator.click({ position, trial: true, timeout: remaining() });
-  const box = await locator.boundingBox({ timeout: remaining() });
-  if (!box) throw new Error("Element has no bounding box");
-
-  const { x, y } = await pointerPoint(locator, box, position, remaining());
-
-  await page.mouse.move(x, y, { steps: 16 });
-  await page.waitForTimeout(120);
+  const { x, y } = await measureTarget(locator, position, remaining);
+  pointerPositions.set(page, { x, y });
   await locator.click({ position, timeout: remaining() });
   await page.waitForTimeout(80);
 
@@ -534,16 +567,13 @@ export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600,
   const remaining = createDeadline(timeout, "drag");
 
   await locator.waitFor({ state: "visible", timeout: remaining() });
-  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
+  await approachTarget(page, locator, from, remaining);
   await locator.hover({ trial: true, position: from, timeout: remaining() });
-  const box = await locator.boundingBox({ timeout: remaining() });
-  if (!box) throw new Error("Element has no bounding box");
-
-  const { x, y } = await pointerPoint(locator, box, from, remaining());
+  const { x, y } = await measureTarget(locator, from, remaining);
   const endX = x + Number(dx || 0);
   const endY = y + Number(dy || 0);
 
-  await page.mouse.move(x, y, { steps: 12 });
+  await page.mouse.move(x, y);
   await page.waitForTimeout(100);
   await page.mouse.down();
   try {
@@ -552,6 +582,7 @@ export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600,
       await page.mouse.move(x + point.x, y + point.y);
     }
     await page.mouse.move(endX, endY, { steps: waypoints?.length ? 1 : Number(steps || 24) });
+    pointerPositions.set(page, { x: endX, y: endY });
     await page.waitForTimeout(120);
   } finally {
     await page.mouse.up();
@@ -564,13 +595,7 @@ export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600,
 export async function selectOption(page, locator, value, pause = 500, timeout = 20000) {
   const remaining = createDeadline(timeout, "select");
   await locator.waitFor({ state: "visible", timeout: remaining() });
-  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
-  const box = await locator.boundingBox({ timeout: remaining() });
-  if (!box) throw new Error("Element has no bounding box");
-
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y, { steps: 16 });
+  const { x, y } = await approachTarget(page, locator, undefined, remaining);
   await page.waitForTimeout(100);
 
   const target = String(value ?? "");
@@ -596,13 +621,8 @@ export async function hover(page, locator, pause = 500, timeout = 20000) {
   const remaining = createDeadline(timeout, "hover");
 
   await locator.waitFor({ state: "visible", timeout: remaining() });
-  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
-  await locator.hover({ trial: true, timeout: remaining() });
-  const box = await locator.boundingBox({ timeout: remaining() });
-  if (!box) throw new Error("Element has no bounding box");
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y, { steps: 16 });
+  const { x, y } = await approachTarget(page, locator, undefined, remaining);
+  await locator.hover({ timeout: remaining() });
   await page.waitForTimeout(pause);
   return { x, y };
 }

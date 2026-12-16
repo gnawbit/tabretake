@@ -12,6 +12,28 @@ let browser;
 before(async () => { browser = await launchBrowser({}); });
 after(async () => { await browser?.close(); });
 
+test("clicks approach from the drag endpoint before reaching the target", async t => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 400 } });
+  t.after(() => page.close());
+  await page.setContent(`<div style="width:200px;height:200px"></div>
+    <button style="position:absolute;left:1000px;top:100px;width:100px">Go</button>
+    <script>
+      window.path = [];
+      onmousemove = e => path.push([e.clientX, performance.now()]);
+      onmousedown = () => window.down = path.length;
+    </script>`);
+  const end = await dragBy(page, page.locator("div"), 60, 0, 4, 0);
+  await page.evaluate(() => { window.path = []; });
+  await moveAndClick(page, page.locator("button"), 0);
+  const points = await page.evaluate(() => window.path.slice(0, window.down));
+  const xs = points.map(([x]) => x);
+  assert.ok(new Set(xs).size >= 4, "expected intermediate positions before pressing");
+  assert.ok(xs[0] >= end.x && xs[0] < 500);
+  assert.deepEqual(xs, xs.toSorted((a, b) => a - b));
+  assert.equal(xs.at(-1), 1050);
+  assert.ok(points.at(-1)[1] - points[0][1] >= 200);
+});
+
 test("the cursor fades when idle, wakes on click and stays visible during a drag", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
