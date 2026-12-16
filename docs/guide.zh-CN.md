@@ -183,12 +183,12 @@ tabretake render --config demo/record.json --preset glass --readme --vertical --
 
 首页演示由维护者在 [Rybbit 公开演示站](https://demo.rybbit.com/81/globe)录制。横屏和竖屏分别使用[桌面故事](examples/orbit/desktop.json)和[手机故事](examples/orbit/mobile.json)。手机视口为 360 × 640，录制倍率为 3。两次录制都使用深色主题，成片从切换到卫星图之后开始。
 
-两个故事都用 `"zoom": false` 让地图和时间轴始终同框。桌面版用 `"frame": "none"` 隐藏浏览器栏，保留圆角、细描边和阴影。手机版用 `"layout": "fullscreen"` 铺满竖屏。切换时间间隔的字幕显示 3.45 秒，覆盖菜单操作过程。
+桌面版用 Chrome 以 2 倍倍率录制。拖动地球时保持全景，切换时间间隔时放大到 1.44 倍。我们在时间线里合并了两次菜单操作的镜头，菜单收起约 0.3 秒后拉回全景。首页 GIF 另用可变帧率压缩，拖动和推镜时为 15 fps。手机版保持全屏全景，切换时间间隔的字幕显示 3.45 秒。
 
-在源码目录运行以下命令可录制当前站点。故事保留了切换地图的准备步骤，README 样片剪去了这段开头。站点主题、数据和控件可能变化。
+在源码目录运行以下命令可录制当前站点。故事保留了切换地图的准备步骤，README 样片剪去了这段开头。选择器按英文界面编写，站点主题、数据和控件可能变化。
 
 ```bash
-tabretake run --config docs/examples/orbit/desktop.json --readme --out orbit-desktop
+tabretake run --config docs/examples/orbit/desktop.json --browser chrome --zoom 1.44 --readme --out orbit-desktop
 tabretake run --config docs/examples/orbit/mobile.json --vertical --no-gif --out orbit-mobile
 ```
 

@@ -44,7 +44,8 @@
       "selector": "canvas.mapboxgl-canvas",
       "zoom": false,
       "pause": 640,
-      "caption": "Where are visitors from?"
+      "caption": "Where are visitors from?",
+      "captionDuration": 3.56
     },
     {
       "action": "drag",
@@ -55,48 +56,48 @@
       },
       "dx": 276,
       "dy": 60,
-      "steps": 14,
+      "steps": 108,
       "pause": 590,
       "zoom": false,
-      "timeout": 6000,
-      "caption": "Switch to 30-minute intervals",
-      "captionDuration": 3.45
+      "timeout": 6000
     },
     {
       "action": "click",
       "selector": "button[role=\"combobox\"]:has-text(\"1h\")",
       "pause": 560,
-      "zoom": false,
-      "timeout": 5500
+      "zoom": true,
+      "timeout": 5500,
+      "caption": "Switch to 30-minute intervals",
+      "captionDuration": 2.6
     },
     {
       "action": "click",
       "role": "option",
       "name": "30m",
-      "zoom": false,
-      "pause": 260,
+      "zoom": true,
+      "pause": 340,
       "timeout": 5000
     },
     {
       "action": "waitFor",
       "selector": "button[role=\"combobox\"]:has-text(\"30m\")",
       "timeout": 4000,
-      "pause": 140
+      "pause": 40
     },
     {
       "action": "focus",
       "selector": "canvas.mapboxgl-canvas",
-      "pause": 540,
+      "pause": 850,
       "zoom": false,
-      "timeout": 4000,
-      "caption": "Replay today's traffic"
+      "timeout": 4000
     },
     {
       "action": "click",
       "selector": "button[aria-label=\"Play\"]",
       "pause": 1700,
       "zoom": false,
-      "timeout": 6000
+      "timeout": 6000,
+      "caption": "Replay today's traffic"
     },
     {
       "action": "waitFor",

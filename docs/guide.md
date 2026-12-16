@@ -186,12 +186,12 @@ If you used the default bundled demo, you may see `MISSING_RESULT_FOCUS`. The st
 
 We recorded the [Rybbit public demo](https://demo.rybbit.com/81/globe) twice for the README. The [desktop story](examples/orbit/desktop.json) uses a 1440 × 760 viewport. The [mobile story](examples/orbit/mobile.json) uses 360 × 640 at 3× scale. Both recordings use dark mode and start playing after the switch to satellite view.
 
-Both stories use `"zoom": false` to keep the map and timeline in view. On desktop, `"frame": "none"` removes the browser bar while retaining rounded corners, a thin outline and a shadow. The phone uses `"layout": "fullscreen"`. The interval caption stays up for 3.45 seconds while the menu is open.
+We recorded the desktop clip in Chrome at 2× scale. The camera stays wide during the drag and zooms to 1.44× for the interval menu. We edited the timeline to hold one shot across both clicks and pull back about 0.3 seconds after the menu closed. We separately compressed the README GIF at a variable frame rate, keeping 15 fps during the drag and zoom. The phone keeps the full-screen overview and shows the interval caption for 3.45 seconds.
 
-Run these from the checkout to record the current site. The README clips omit the setup steps at the start of the recording. The stories include them. The site's theme, data and controls can change.
+Run these from the checkout to record the current site. The README clips omit the setup steps at the start of the recording. The stories include them. The selectors expect an English UI. The site's theme, data and controls can change.
 
 ```bash
-tabretake run --config docs/examples/orbit/desktop.json --readme --out orbit-desktop
+tabretake run --config docs/examples/orbit/desktop.json --browser chrome --zoom 1.44 --readme --out orbit-desktop
 tabretake run --config docs/examples/orbit/mobile.json --vertical --no-gif --out orbit-mobile
 ```
 
