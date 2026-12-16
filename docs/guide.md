@@ -186,7 +186,7 @@ If you used the default bundled demo, you may see `MISSING_RESULT_FOCUS`. The st
 
 We recorded the [Rybbit public demo](https://demo.rybbit.com/81/globe) twice for the README. The [desktop story](examples/orbit/desktop.json) uses a 1440 × 760 viewport. The [mobile story](examples/orbit/mobile.json) uses 360 × 640 at 3× scale. Both recordings use dark mode and start playing after the switch to satellite view.
 
-We recorded the desktop clip in Chrome at 2× scale. The camera stays wide during the drag and zooms to 1.44× for the interval menu. For the README, we trimmed the opening pointer move, timed the interval caption to the zoom and held one shot across both clicks. The camera pulls back about 0.3 seconds after the menu closes. We separately compressed the README GIF at a variable frame rate, keeping 15 fps during the drag and zoom. The phone keeps the full-screen overview and shows the interval caption for 3.45 seconds.
+We recorded the desktop clip in Chrome at 2× scale. The camera stays wide during the drag and zooms to 1.44× for the interval menu. For the README, we trimmed the opening pointer move, timed the interval caption to the zoom and held one shot across both clicks. The camera pulls back about 0.3 seconds after the menu closes. We encoded the README GIF separately at 860 px with a variable frame rate of up to 20 fps during motion. At 2.39 MB, it exceeds the default 2 MB target. The phone keeps the full-screen overview and shows the interval caption for 3.45 seconds.
 
 Run these from the checkout to record the current site. The README clips omit the setup steps at the start of the recording. The stories include them. The selectors expect an English UI. The site's theme, data and controls can change.
 
