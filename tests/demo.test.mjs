@@ -23,7 +23,9 @@ test("installed package sets up and renders a demo outside its checkout", { time
     cwd, windowsHide: true, timeout: 120000,
   });
   const packed = await npm(["pack", "--json", "--pack-destination", temp], root);
-  const [pkg] = JSON.parse(packed.stdout);
+  // npm 12 keys pack results by package name. Earlier versions return an array.
+  const packages = JSON.parse(packed.stdout);
+  const pkg = Array.isArray(packages) ? packages[0] : packages["@gnawbit/tabretake"];
   assert.equal(pkg.name, "@gnawbit/tabretake");
   for (const required of [
     "bin/tabretake.mjs", "scripts/setup.mjs", "scripts/capture.mjs", "scripts/run.mjs", "scripts/mark.mjs",
