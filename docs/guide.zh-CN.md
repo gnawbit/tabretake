@@ -113,7 +113,7 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 把 `demo.json` 和项目一起保存。下次界面改版后，在同一地址启动应用，重置演示数据，再运行下面的命令。如果控件变了，先更新对应步骤。
 
-如果在故事里给任务改名，除了修改输入步骤里的名称，也要更新后续 `within` 选择器里引用的旧名称，否则重放会在查找原任务时停止。
+给任务改名时，除了修改输入步骤，也要更新后续 `within` 选择器中引用的旧名称。`within` 不会自动替换变量。保留旧名称可能导致重放停止，或误选同名的旧任务。
 
 ```bash
 tabretake run --config demo.json --readme --vertical
@@ -125,7 +125,13 @@ tabretake run --config demo.json --readme --vertical
 
 ### 发布 README 动图
 
-先用 `demo/review.png` 查看最终 GIF 的带时间戳抽帧，再按实际展示宽度核对动图中的操作结果和隐私信息。复制 `demo/embed.md` 中的示例，按 README 所在目录调整链接，并补充描述操作的替代文字。工具不会修改你的 README。
+用 `--readme` 导出后，打开 `demo/review.png` 查看带时间戳的关键帧，再按实际展示宽度核对动图中的操作结果和隐私信息。工具不会修改你的 README。
+
+`demo/embed.md` 中的路径以 `demo/` 为基准。如果 README 和 `demo/` 在同一目录，把 `./demo.gif` 改成 `./demo/demo.gif`，并用替代文字描述实际操作。发布 README 时记得一并提交动图。
+
+```markdown
+![创建任务并拖到 Doing 列](./demo/demo.gif)
+```
 
 要限制文件大小，可以复用已保存的时间线，无需重复操作网页。
 
@@ -162,7 +168,7 @@ CLI 可在 Windows、macOS 和 Linux 上直接运行，也可交给 Claude Code�
 | 改了什么 | 怎么更新成片 |
 |---|---|
 | 网页界面 | 用 `tabretake run` 重放 `demo.json`，录下新界面并导出。控件改名后，先更新引用它的步骤。 |
-| 只有主题或构图 | 用新设置重新渲染 `demo/record.json`，复用已录下的操作和视频。 |
+| 只有主题或构图 | 把 `demo/record.json` 和 `demo/recording.webm` 保留在同一目录，用新设置渲染时间线即可复用录像。 |
 | 手动录制的 MP4 或 WebM | 用 `tabretake mark` 打开新录屏，点出想放大的时刻再导出。桌面和手机应用的录屏也可以这样处理。 |
 
 例如，换一个主题重新导出横竖屏成片，保留原文件。
@@ -202,7 +208,7 @@ tabretake record --config demo-auto.json
 tabretake render --config demo/record.json --vertical
 ```
 
-输出：
+这两条命令生成的主要文件如下。
 
 ```
 demo/
@@ -213,6 +219,7 @@ demo/
   poster.png
   poster-9x16.png
   record.json
+  recording.webm
 ```
 
 ## 故事文件
@@ -223,7 +230,7 @@ demo/
 `"value": "{{task}}"`。用 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`
 等待本轮结果。`matchText` 在选择器范围内精确匹配可见文本，也适用于 `drag` 和 `focus`。
 
-捕获列表控件时，`within` 保存所属条目。列表重排后，重放仍在该条目内查找控件。如果无法唯一确认条目或控件，重放会以 `TARGET_AMBIGUOUS` 停止。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
+捕获列表控件时，`within` 保存所属条目的选择器。列表重排后，重放仍在该条目内查找控件。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
 `waitFor` 与 `focus` 的 `text` 字段同样支持变量。
 运行 `tabretake run --config demo.json --var "task=检查发布清单" --out take-2`，即可仅在本轮覆盖默认值。
 `preview` 和 `record` 也可以重复传入 `--var`。请用虚构数据，演示值可能出现在录像和诊断中。
@@ -287,8 +294,9 @@ demo/
 `click` 与 `dblclick` 会等待目标启用且不被遮挡（步骤 `timeout` 使用毫秒，默认 20,000；持续阻挡会返回 `STEP_TIMEOUT`）。
 
 定位字段为 `selector`、`role` + `name`（或 `text`）、`name` 或 `text`，并支持可选 `frame`（iframe 选择器或嵌套选择器数组）。
-显式 `selector` 优先。匹配顺序为：精确按钮/链接 $\to$ 部分匹配按钮/链接 $\to$ 普通文字（先精确后部分）。
-指定 `role` 时只在该角色中匹配，名称同样先精确后部分；每个候选取首个可见元素。标签重复或重叠时，建议使用限定范围的 CSS 选择器。
+以 `click` 为例，优先尝试显式 `selector`。按名称查找时，先精确匹配按钮和链接，再做部分匹配，最后匹配普通文字。指定 `role` 后，按名称查找只匹配该角色，先精确后部分。
+
+默认取首个可见匹配项，标签重复时请缩小查找范围。带 `within` 的步骤要求列表项和其中的控件各有且仅有一个可见匹配项，否则会返回 `TARGET_AMBIGUOUS`。
 
 技巧：
 
@@ -297,8 +305,9 @@ demo/
 - 如果结果在屏幕别处，用 `"zoom": false` 取消额外放大。
 - 字幕讲收益，不讲“点击按钮”。
 
-字幕会自动换行，并在需要时适度缩小字号。无法保持可读字号时，
-渲染会提示缩短文字或拆到多个步骤中；下一条字幕出现时，上一条会立即结束。
+字幕在动作完成后显示，最多持续 2.8 秒。下一条字幕出现或视频结束时，当前字幕会提前消失。延长 `pause` 不会延长字幕时长。
+
+字幕会自动换行，并在需要时适度缩小字号。无法保持可读字号时，渲染会提示缩短文字或拆到多个步骤中。
 
 ### 镜头移动
 
@@ -316,7 +325,9 @@ demo/
 
 ### 主题预设与竖屏品牌配置
 
-支持在配置中选择内置主题 `brand.preset`（`midnight`、`daylight`、`paper`、`slate`、`glass`），或在渲染时通过 `--preset <name>` 一键切换皮肤。点击波纹颜色会自动跟随主题 `accent`；`brand.frame` 支持 `"auto"`（默认）、`"browser"`、`"phone"`（轻量竖屏手机边框）或 `"none"`。显式指定的 `brand.background` / `brand.accent` 会覆盖预设颜色（除非传入命令行 `--preset`）。传入 `"scale": 2` 或 `--scale 2` 可开启 2x HiDPI 录制，放大局部时更清晰。
+用 `brand.preset` 选择主题（`midnight`、`daylight`、`paper`、`slate`、`glass`）。`brand.background` 和 `brand.accent` 可覆盖预设颜色。命令行的 `--preset <name>` 优先于这些配置。`brand.frame` 支持 `"auto"`（默认）、`"browser"`、`"phone"`（竖屏手机边框）或 `"none"`。
+
+点击波纹使用录制时的 `accent` 颜色。重新渲染可以换主题，但要改变已录下的波纹颜色，需要重录。录制时使用 `"scale": 2` 或 `--scale 2` 可提高源视频分辨率。
 
 将以下设置合并到故事或打点文件的顶层。复用已保存的 `record.json` 时，修改其中的 `config`。
 
@@ -424,7 +435,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 
 `init`、`capture`、`plan`、`preview`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr）。
 导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。浏览器操作失败时，可在 `--json` 的 `error.diagnostics` 中查看定位信息、页面和视口，以及已保存的快照和截图路径 `snapshotPath`、`screenshotPath`。上传授权与文件检查在访问网页前完成，失败时没有浏览器快照。
-文本快照省略可访问性树的链接地址，并剔除页面文本中 HTTP(S) 地址的凭据、查询参数和片段。两个文件仍可能包含页面内容，公开分享前都应检查。字幕在动作完成后显示，并在 `pause` 期间保持。
+文本快照省略可访问性树的链接地址，并剔除页面文本中 HTTP(S) 地址的凭据、查询参数和片段。两个文件仍可能包含页面内容，公开分享前都应检查。
 手动 `--login` 需在交互终端运行且不带 `--json`，自动调用使用 `--storage-state`。
 
 ```bash
@@ -529,10 +540,7 @@ tabretake mark --video recording.mp4 --out story-video.json
 - 字幕最多显示 2.8 秒；下一条字幕出现或视频结束时会提前结束。
 
 ```bash
-tabretake render \
-  --config story-video.json \
-  --video recording.mp4 \
-  --vertical
+tabretake render --config story-video.json --video recording.mp4 --vertical
 ```
 
 输出和网址录制完全一样：16:9 / 9:16 视频、GIF、封面。

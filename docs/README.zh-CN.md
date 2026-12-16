@@ -35,13 +35,13 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill t
 
 ### 录自己的网页
 
-启动应用，把下面的网址换成你的应用地址。请使用可重置的演示数据，`--run` 会在保存后再执行一遍操作。
+启动应用，把下面的网址换成你的应用地址，在新的空目录中运行命令。请使用可重复操作的演示数据，`--run` 会在保存后立即再执行一遍操作。
 
 ```bash
 tabretake capture --url http://localhost:3000 --out demo.json --run --readme --vertical
 ```
 
-在浏览器里完成操作，点击 **Save & Finish**。TabRetake 会把步骤保存到 `demo.json`，把成片写入 `demo/`。确认动图中没有隐私信息后，可从 `demo/embed.md` 复制嵌入代码。
+在浏览器里完成操作，点击 **Save & Finish**。TabRetake 会把步骤保存到 `demo.json`，把成片写入 `demo/`。确认动图中没有隐私信息后，按 README 所在目录[调整嵌入代码中的路径](guide.zh-CN.md#发布-readme-动图)。
 
 ## 界面改版后重拍
 

@@ -35,13 +35,13 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.0" --skill t
 
 ### Record your own app
 
-Start your app and replace the URL below. Use resettable demo data because `--run` repeats your actions after you save.
+Start your app and replace the URL below. Run this in a fresh directory with disposable demo data. `--run` repeats your actions as soon as you save.
 
 ```bash
 tabretake capture --url http://localhost:3000 --out demo.json --run --readme --vertical
 ```
 
-Walk through the task and click **Save & Finish**. TabRetake saves the steps in `demo.json` and exports to `demo/`. Check the GIF for private content before copying the snippet from `demo/embed.md`.
+Walk through the task and click **Save & Finish**. TabRetake saves the steps in `demo.json` and exports to `demo/`. Check the GIF for private content, then [adapt the embed code](docs/guide.md#publish-a-readme-gif) to your README’s location.
 
 ## Retake after a UI change
 

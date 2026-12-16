@@ -116,7 +116,7 @@ After an interactive `capture --run`, the terminal offers an optional GitHub fee
 
 Keep `demo.json` with your project. After a UI change, start the app at the same address, reset any demo data, and rerun the story. If a control changed, update its step first.
 
-If you rename a task in a captured story, update its name in the typing step and in any later `within` selector that uses the old name. Otherwise replay stops when it tries to find the original task.
+If you rename a task, update both the typing step and any later `within` selector that uses the old name. Variables do not expand in `within`. An outdated selector can stop the replay or target an older task.
 
 ```bash
 tabretake run --config demo.json --readme --vertical
@@ -128,7 +128,13 @@ This updates the files in `demo/`. To keep both takes, add `--out take-2`. [Shar
 
 ### Publish a README GIF
 
-Open `demo/review.png` for a timestamped sample of the final GIF. Check the actual GIF at README width, including the result and any private content. Copy an example from `demo/embed.md`, adjust the links relative to your README and replace the generic alt text. The CLI leaves your README untouched.
+After a `--readme` export, open `demo/review.png` for timestamped frames. Check the actual GIF at README width for a clear result and any private content. The CLI leaves your README untouched.
+
+The paths in `demo/embed.md` are relative to `demo/`. If your README sits next to that directory, change `./demo.gif` to `./demo/demo.gif` and describe your own flow. Include the GIF when you publish the README.
+
+```markdown
+![Create a task and drag it to Doing](./demo/demo.gif)
+```
 
 To enforce a size limit without replaying the browser, render the saved timeline again.
 
@@ -165,7 +171,7 @@ Use the CLI on Windows, macOS or Linux, directly or through Claude Code, Codex o
 | What changed? | What to use |
 |---|---|
 | The web app’s UI | Replay `demo.json` with `tabretake run` to record the current UI and export the media. Update steps that refer to renamed controls. |
-| Only the theme or framing | Render the saved `demo/record.json` with new settings. The original browser actions and video are reused. |
+| Only the theme or framing | Keep `demo/record.json` and `demo/recording.webm` together. Render the timeline with new settings to reuse the video. |
 | A manually recorded MP4 or WebM | Open the new clip with `tabretake mark`, mark the moments to highlight, then export. This also works for desktop or mobile apps. |
 
 For example, export both layouts with a new theme while keeping the original files.
@@ -205,7 +211,7 @@ tabretake record --config demo-auto.json
 tabretake render --config demo/record.json --vertical
 ```
 
-Output:
+The main output files are listed below.
 
 ```
 demo/
@@ -216,6 +222,7 @@ demo/
   poster.png
   poster-9x16.png
   record.json
+  recording.webm
 ```
 
 ## The story file
@@ -225,7 +232,7 @@ demo/
 Add `"variables": { "task": "Draft release notes" }` to the story and use
 `"value": "{{task}}"` in a `type` step. For example, wait for this run's result with
 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`.
-Captured list controls use `within` to identify the item across reordering. If the item or its control is ambiguous, replay stops with `TARGET_AMBIGUOUS`. Recapture older positional list steps or supply a stable item selector.
+Captured list controls use `within` to identify the item after reordering. Recapture older steps that rely on row numbers or supply a stable item selector.
 
 `matchText` matches exact visible text within the given selector and also works with
 `drag` and `focus`. `waitFor` and `focus` also support variables in `text`.
@@ -296,11 +303,10 @@ Actions: `wait`, `goto`, `click`, `dblclick`, `type`, `select`, `hover`, `focus`
 
 `click` and `dblclick` wait for an enabled, unobstructed target up to `timeout` (milliseconds, default 20,000; blocked clicks return `STEP_TIMEOUT`).
 
-Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`, plus optional `frame` (an iframe selector or nested selector array).
-An explicit `selector` is tried first. Label matching tries exact buttons/links,
-then partial buttons/links, then plain text (exact before partial). An explicit
-`role` restricts matching to that role, with exact names first. Each candidate
-keeps the first visible match; use a scoped selector when labels repeat or overlap.
+For actions such as `click`, use `selector`, `role` + `name` (or `text`), `name`, or `text`. For a target inside an iframe, set `frame` to the iframe selector or an array of selectors for nested frames.
+TabRetake tries an explicit `selector` first. Name matching tries exact button and link names, then partial names, then plain text. An explicit `role` limits name matching to that role, with exact names first.
+
+By default, TabRetake takes the first visible match. Narrow the scope when labels repeat. Steps with `within` require exactly one visible list item and one visible control inside it. Otherwise replay stops with `TARGET_AMBIGUOUS`.
 
 Tips:
 
@@ -309,9 +315,9 @@ Tips:
 - Use `"zoom": false` when the interesting result is elsewhere on screen.
 - Captions state the benefit, not the UI label.
 
-Captions wrap to fit the frame and shrink modestly when needed.
-If a caption cannot fit at a readable size, rendering asks you to shorten it
-or split it across steps. A new caption replaces the previous one immediately.
+Captions start when an action finishes and last up to 2.8 seconds. The next caption or the end of the clip can cut them short. A longer `pause` does not extend a caption.
+
+Captions wrap and shrink to fit the frame. If a caption still cannot fit at a readable size, the renderer asks you to shorten it or split it across steps.
 
 ### Camera movement
 
@@ -331,7 +337,9 @@ trimmed output, starting at zero, and must be shorter than the video.
 
 ### Theme presets & vertical branding
 
-Choose a built-in `brand.preset` (`midnight`, `daylight`, `paper`, `slate`, or `glass`) in your config or override it at render time with `--preset <name>`. Cursor click ripples automatically follow the theme's `accent` color, and `brand.frame` supports `"auto"` (default), `"browser"`, `"phone"` (lightweight portrait bezel), or `"none"`. Explicit `brand.background` and `brand.accent` override preset colors unless `--preset` is passed on the CLI. Use `"scale": 2` (or `--scale 2`) for HiDPI 2x recording so zoomed shots stay crisp.
+Choose a `brand.preset` (`midnight`, `daylight`, `paper`, `slate` or `glass`). Explicit `brand.background` and `brand.accent` override preset colors. The CLI option `--preset <name>` takes precedence over those settings. Set `brand.frame` to `"auto"` (default), `"browser"`, `"phone"` (portrait bezel) or `"none"`.
+
+Click ripples use the `accent` color at recording time. You can change the theme during rendering, but changing the recorded ripples requires a new take. Use `"scale": 2` or `--scale 2` to record at twice the resolution.
 
 Merge these settings into your story or marks file, or into `config` in a saved `record.json`.
 
@@ -456,7 +464,6 @@ to your config.
 Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs.
 For browser step failures, check `error.diagnostics` for the locator, page, viewport and any saved `snapshotPath` or `screenshotPath`. Upload approval and file checks run before navigation and produce no browser snapshots.
 The snapshot omits accessibility link destinations and strips credentials, queries and fragments from HTTP(S) URLs in page text. Review both files before sharing since they can still include app content.
-Captions start when an action completes and hold during its `pause`.
 Run manual `--login` in an interactive terminal without `--json`, then reuse `--storage-state` in automation.
 
 ```bash
@@ -568,10 +575,7 @@ Or author `marks` JSON directly to describe where to zoom:
   Captions last up to 2.8 seconds, ending earlier at the next caption or video end.
 
 ```bash
-tabretake render \
-  --config story-video.json \
-  --video recording.mp4 \
-  --vertical
+tabretake render --config story-video.json --video recording.mp4 --vertical
 ```
 
 It produces the same 16:9 and 9:16 videos, GIFs and posters as a URL recording.
