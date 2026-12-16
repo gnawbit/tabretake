@@ -1,11 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
-- Add an `upload` step. It clicks the control that opens the file chooser and answers it with `file`, resolved relative to the story file. A missing file fails with `UPLOAD_FILE_MISSING`, a control that opens no chooser with `UPLOAD_NO_CHOOSER`.
-- Add `vertical.layout: "fullscreen"` for phone recordings that fill the portrait frame, with captions on a near-solid box at `vertical.captionY`.
-- Add `vertical.outro`, an end card in the brand background with up to four lines for the last seconds of the portrait video.
-- Accept `scale: 3`, so a 360 × 640 viewport records at 1080 × 1920.
+Thanks to @justarob0x for contributing file uploads, fullscreen portrait video, end cards and triple scale in [#4](https://github.com/gnawbit/tabretake/pull/4).
+
+- Record a 360 × 640 viewport at 1080 × 1920 with `--scale 3`. Captured stories retain the scale on replay.
+- Set `vertical.layout` to `"fullscreen"` to fill the portrait frame. Position captions with `vertical.captionY` (0–1660 px, default 1480).
+- Add up to four lines in `vertical.outro.lines`. The end card covers the last 2.5 seconds by default and reports `OUTRO_SHORTENED` if limited to half the clip.
+- Use an `upload` step to choose a demo file. Review the destination and approve each story-relative file with `--allow-upload sample.csv` for `preview`, `record` or `run`. Only regular files inside the story directory are allowed.
+- Support npm 12 pack output in the installation regression test.
 
 ## 0.6.1
 
