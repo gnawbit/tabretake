@@ -18,7 +18,7 @@ function extractRelativeTargets(markdown) {
   for (const match of cleaned.matchAll(/!?\[[^\]]*]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
     targets.push(match[1]);
   }
-  for (const match of cleaned.matchAll(/<(?:a|img|source)\b[^>]*\b(?:href|src)="([^"]+)"/gi)) {
+  for (const match of cleaned.matchAll(/<(?:a|img|source|video)\b[^>]*\b(?:href|src|poster)="([^"]+)"/gi)) {
     targets.push(match[1]);
   }
 
@@ -71,6 +71,7 @@ test("internal links across primary documentation resolve to existing files", as
     "SKILL.md",
     "docs/compatibility.md",
     "docs/adoption.md",
+    "site/daybreak/index.html",
   ];
   for (const relDoc of docs) {
     const absDoc = path.join(root, relDoc);
