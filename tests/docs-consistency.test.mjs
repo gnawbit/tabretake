@@ -46,6 +46,8 @@ test("package, plugin, skill, docs and site pages stay on the same version", asy
   for (const relPath of [
     "README.md",
     "docs/README.zh-CN.md",
+    "docs/guide.md",
+    "docs/guide.zh-CN.md",
     "site/index.html",
     "site/vikunja/index.html",
     "site/memos/index.html",
@@ -63,6 +65,8 @@ test("internal links across primary documentation resolve to existing files", as
   const docs = [
     "README.md",
     "docs/README.zh-CN.md",
+    "docs/guide.md",
+    "docs/guide.zh-CN.md",
     "SKILL.md",
     "docs/compatibility.md",
     "docs/adoption.md",

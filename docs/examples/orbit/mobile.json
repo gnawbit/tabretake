@@ -1,0 +1,118 @@
+{
+  "url": "https://demo.rybbit.com/81/globe",
+  "viewport": {
+    "width": 360,
+    "height": 640
+  },
+  "scale": 3,
+  "initialWait": 7600,
+  "tail": 480,
+  "brand": {
+    "preset": "midnight",
+    "background": "#050E1D",
+    "accent": "#1BDCB6",
+    "frame": "none"
+  },
+  "zoomDuration": 0.55,
+  "vertical": {
+    "layout": "fullscreen",
+    "captionY": 286,
+    "zoom": 1
+  },
+  "steps": [
+    {
+      "action": "waitFor",
+      "selector": "button[aria-label=\"Play\"]",
+      "timeout": 7000
+    },
+    {
+      "action": "click",
+      "selector": "button:has(span:text-is(\"Standard\"))",
+      "pause": 270,
+      "zoom": false,
+      "timeout": 6000
+    },
+    {
+      "action": "click",
+      "selector": "[role=\"menuitem\"]:text-is(\"Satellite\")",
+      "pause": 2600,
+      "zoom": false,
+      "timeout": 6000
+    },
+    {
+      "action": "waitFor",
+      "selector": "button:has(span:text-is(\"Satellite\"))",
+      "timeout": 7000
+    },
+    {
+      "action": "focus",
+      "selector": "canvas.mapboxgl-canvas",
+      "zoom": false,
+      "pause": 640,
+      "caption": "Where are visitors from?"
+    },
+    {
+      "action": "drag",
+      "selector": "canvas.mapboxgl-canvas",
+      "from": {
+        "x": 69,
+        "y": 383
+      },
+      "dx": 209,
+      "dy": 63,
+      "steps": 16,
+      "pause": 590,
+      "zoom": false,
+      "timeout": 6000,
+      "caption": "Switch to 30-minute intervals"
+    },
+    {
+      "action": "click",
+      "selector": "button[role=\"combobox\"]:has-text(\"1h\")",
+      "pause": 560,
+      "zoom": false,
+      "timeout": 5500
+    },
+    {
+      "action": "click",
+      "role": "option",
+      "name": "30m",
+      "zoom": false,
+      "pause": 260,
+      "timeout": 5000
+    },
+    {
+      "action": "waitFor",
+      "selector": "button[role=\"combobox\"]:has-text(\"30m\")",
+      "timeout": 4000,
+      "pause": 140
+    },
+    {
+      "action": "focus",
+      "selector": "canvas.mapboxgl-canvas",
+      "pause": 540,
+      "zoom": false,
+      "timeout": 4000,
+      "caption": "Replay today's traffic"
+    },
+    {
+      "action": "click",
+      "selector": "button[aria-label=\"Play\"]",
+      "pause": 1700,
+      "zoom": false,
+      "timeout": 6000
+    },
+    {
+      "action": "waitFor",
+      "selector": "button[aria-label=\"Pause\"]",
+      "timeout": 4000,
+      "pause": 40
+    },
+    {
+      "action": "focus",
+      "selector": "canvas.mapboxgl-canvas",
+      "zoom": false,
+      "pause": 1350
+    }
+  ]
+}
