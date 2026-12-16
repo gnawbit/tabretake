@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -13,7 +13,7 @@ import { ffmpeg, probeVideoMeta } from "../scripts/lib/ffmpeg.mjs";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
-test("rendering preserves brightness, caption timing and valid poster selection", { timeout: 120000 }, async (t) => {
+async function createRenderFixture(t) {
   const temp = await mkdtemp(path.join(os.tmpdir(), "tabretake-posters-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const source = path.join(temp, "source.mp4");
@@ -39,7 +39,12 @@ test("rendering preserves brightness, caption timing and valid poster selection"
     assert.ok(pixel[channel] > 230, `frame overlays must preserve the source brightness, got ${[...pixel]}`);
     assert.ok(pixel[channel === 0 ? 2 : 0] < 30, `unexpected color: ${[...pixel]}`);
   };
+  return { temp, source, config, out, save, run, expectColor };
+}
 
+// Keep unrelated FFmpeg and CLI runs from consuming one shared timeout on slower runners.
+test("rendering preserves poster brightness and portrait glyphs", { timeout: 120000 }, async (t) => {
+  const { config, out, save, run, expectColor } = await createRenderFixture(t);
   await t.test("short clips get a result poster in both layouts", async () => {
     await save({ video: "source.mp4", marks: [] });
     await run("--vertical");
@@ -94,50 +99,54 @@ test("rendering preserves brightness, caption timing and valid poster selection"
       assert.ok(mask.filter(Boolean).length > 100, `missing portrait text at y=${top}`);
     }
   });
+});
 
-  await t.test("wide portrait text fits the safe area and reports the field without leaking content", async () => {
-    const title = "Confidential " + "W".repeat(23);
-    await save({ video: "source.mp4", marks: [], vertical: { titleLines: [title], titleSize: 60, subtitle: "한글 简体中文" } });
-    const args = ["render", "--config", config, "--out", out, "--vertical", "--json"];
-    const render = (...extra) => exec(process.execPath, [cli, ...args, ...extra], { windowsHide: true, timeout: 60000 });
-    const { stdout } = await render("--readme");
-    const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8"));
-    assert.deepEqual(JSON.parse(stdout).warnings, report.warnings);
-    const warning = report.warnings.find(w => w.code === "PORTRAIT_TEXT_RESIZED");
-    assert.equal(warning.field, "vertical.titleLines[0]");
-    assert.ok(warning.size >= 28 && warning.size < 60);
-    const fallback = report.warnings.find(w => w.code === "FONT_FALLBACK");
-    assert.equal(fallback.field, "vertical.subtitle");
-    assert.equal(fallback.layout, "vertical");
-    assert.ok(fallback.reason && fallback.hint);
-    assert.doesNotMatch(JSON.stringify(report), /Confidential|한글/);
-    const pixels = await sharp(path.join(out, "poster-9x16.png"))
-      .extract({ left: 0, top: 250, width: 1080, height: 65 }).greyscale().threshold(160).raw().toBuffer();
-    assert.ok(pixels.some(Boolean));
-    assert.ok(!pixels.some((v, i) => v && (i % 1080 < 40 || i % 1080 >= 1040)));
-    const normal = JSON.parse((await render("--no-gif")).stdout);
-    assert.deepEqual(normal.warnings, [warning, fallback]);
-    const previous = await readFile(path.join(out, "poster-9x16.png"));
-    await save({ video: "source.mp4", marks: [], vertical: { titleLines: [title.repeat(10)] } });
-    await assert.rejects(render("--no-gif"), error => {
-      const { error: detail } = JSON.parse(error.stdout);
-      assert.equal(detail.code, "PORTRAIT_TEXT_TOO_LONG");
-      assert.match(detail.message, /vertical\.titleLines\[0\]/);
-      assert.doesNotMatch(error.stdout, /Confidential/);
-      return true;
-    });
-    assert.deepEqual(await readFile(path.join(out, "poster-9x16.png")), previous);
-    await save({ video: "source.mp4", marks: [], vertical: { cta: "Try it", ctaY: 1920 } });
-    await assert.rejects(render("--no-gif"), error => {
-      const { error: detail } = JSON.parse(error.stdout);
-      assert.equal(detail.code, "PORTRAIT_TEXT_OUT_OF_BOUNDS");
-      assert.match(detail.message, /vertical\.cta/);
-      return true;
-    });
-    const hidden = JSON.parse((await render("--no-gif", "--no-captions")).stdout);
-    assert.equal(hidden.warnings, undefined);
+test("wide portrait text fits the safe area and reports the field without leaking content", { timeout: 120000 }, async (t) => {
+  const { config, out, save } = await createRenderFixture(t);
+  const title = "Confidential " + "W".repeat(23);
+  await save({ video: "source.mp4", marks: [], vertical: { titleLines: [title], titleSize: 60, subtitle: "한글 简体中文" } });
+  const args = ["render", "--config", config, "--out", out, "--vertical", "--json"];
+  const render = (...extra) => exec(process.execPath, [cli, ...args, ...extra], { windowsHide: true, timeout: 60000 });
+  const { stdout } = await render("--readme");
+  const report = JSON.parse(await readFile(path.join(out, "report.json"), "utf8"));
+  assert.deepEqual(JSON.parse(stdout).warnings, report.warnings);
+  const warning = report.warnings.find(w => w.code === "PORTRAIT_TEXT_RESIZED");
+  assert.equal(warning.field, "vertical.titleLines[0]");
+  assert.ok(warning.size >= 28 && warning.size < 60);
+  const fallback = report.warnings.find(w => w.code === "FONT_FALLBACK");
+  assert.equal(fallback.field, "vertical.subtitle");
+  assert.equal(fallback.layout, "vertical");
+  assert.ok(fallback.reason && fallback.hint);
+  assert.doesNotMatch(JSON.stringify(report), /Confidential|한글/);
+  const pixels = await sharp(path.join(out, "poster-9x16.png"))
+    .extract({ left: 0, top: 250, width: 1080, height: 65 }).greyscale().threshold(160).raw().toBuffer();
+  assert.ok(pixels.some(Boolean));
+  assert.ok(!pixels.some((v, i) => v && (i % 1080 < 40 || i % 1080 >= 1040)));
+  const normal = JSON.parse((await render("--no-gif")).stdout);
+  assert.deepEqual(normal.warnings, [warning, fallback]);
+  const previous = await readFile(path.join(out, "poster-9x16.png"));
+  await save({ video: "source.mp4", marks: [], vertical: { titleLines: [title.repeat(10)] } });
+  await assert.rejects(render("--no-gif"), error => {
+    const { error: detail } = JSON.parse(error.stdout);
+    assert.equal(detail.code, "PORTRAIT_TEXT_TOO_LONG");
+    assert.match(detail.message, /vertical\.titleLines\[0\]/);
+    assert.doesNotMatch(error.stdout, /Confidential/);
+    return true;
   });
+  assert.deepEqual(await readFile(path.join(out, "poster-9x16.png")), previous);
+  await save({ video: "source.mp4", marks: [], vertical: { cta: "Try it", ctaY: 1920 } });
+  await assert.rejects(render("--no-gif"), error => {
+    const { error: detail } = JSON.parse(error.stdout);
+    assert.equal(detail.code, "PORTRAIT_TEXT_OUT_OF_BOUNDS");
+    assert.match(detail.message, /vertical\.cta/);
+    return true;
+  });
+  const hidden = JSON.parse((await render("--no-gif", "--no-captions")).stdout);
+  assert.equal(hidden.warnings, undefined);
+});
 
+test("rendering handles audio, poster overrides and caption timing", { timeout: 120000 }, async (t) => {
+  const { temp, source, config, out, save, run, expectColor } = await createRenderFixture(t);
   await t.test("imported audio is disclosed and exports are silent", async () => {
     const voiced = path.join(temp, "with-tone.mp4");
     await ffmpeg(["-i", source, "-f", "lavfi", "-i", "sine=frequency=440:duration=0.6",
@@ -181,28 +190,32 @@ test("rendering preserves brightness, caption timing and valid poster selection"
       assert.equal(outsideInk, 0, "earlier wide caption must not linger underneath the next caption");
     }
   });
+});
 
-  await t.test("invalid times preserve existing output", async () => {
-    const before = await readFile(path.join(out, "demo-16x9.mp4"));
-    for (const value of ["-1", "0.6", "NaN", "Infinity", ""]) {
-      await assert.rejects(run(`--poster-at=${value}`), /posterAt \/ --poster-at must be a number/);
-    }
-    for (const posterAt of [-1, "0", null, 0.6]) {
-      await save({ video: "source.mp4", marks: [], posterAt });
-      await assert.rejects(run(), /(?:\/posterAt|posterAt \/ --poster-at)/);
-    }
-    await save({ video: "source.mp4", marks: [] });
-    for (const value of ["-1", "NaN", "Infinity", ""]) {
-      await assert.rejects(run(`--zoom-duration=${value}`), /--zoom-duration must be a non-negative number/);
-    }
-    for (const value of ["0", "NaN", "Infinity", "11"]) {
-      await assert.rejects(run(`--zoom=${value}`), /--zoom must be a number/);
-    }
-    for (const value of ["", "0", "NaN", "Infinity", "11"]) {
-      await assert.rejects(run(`--vertical-zoom=${value}`), /--vertical-zoom must be a number/);
-    }
-    assert.deepEqual(await readFile(path.join(out, "demo-16x9.mp4")), before);
-  });
+test("invalid times preserve existing output", { timeout: 120000 }, async (t) => {
+  const { source, out, save, run } = await createRenderFixture(t);
+  await save({ video: "source.mp4", marks: [] });
+  await mkdir(out);
+  await copyFile(source, path.join(out, "demo-16x9.mp4"));
+  const before = await readFile(path.join(out, "demo-16x9.mp4"));
+  for (const value of ["-1", "0.6", "NaN", "Infinity", ""]) {
+    await assert.rejects(run(`--poster-at=${value}`), /posterAt \/ --poster-at must be a number/);
+  }
+  for (const posterAt of [-1, "0", null, 0.6]) {
+    await save({ video: "source.mp4", marks: [], posterAt });
+    await assert.rejects(run(), /(?:\/posterAt|posterAt \/ --poster-at)/);
+  }
+  await save({ video: "source.mp4", marks: [] });
+  for (const value of ["-1", "NaN", "Infinity", ""]) {
+    await assert.rejects(run(`--zoom-duration=${value}`), /--zoom-duration must be a non-negative number/);
+  }
+  for (const value of ["0", "NaN", "Infinity", "11"]) {
+    await assert.rejects(run(`--zoom=${value}`), /--zoom must be a number/);
+  }
+  for (const value of ["", "0", "NaN", "Infinity", "11"]) {
+    await assert.rejects(run(`--vertical-zoom=${value}`), /--vertical-zoom must be a number/);
+  }
+  assert.deepEqual(await readFile(path.join(out, "demo-16x9.mp4")), before);
 });
 
 test("landscape retains source edges outside captions while portrait focuses independently", { timeout: 120000 }, async (t) => {
