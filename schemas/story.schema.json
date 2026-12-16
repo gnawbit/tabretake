@@ -135,15 +135,16 @@
           "type": "object",
           "description": "End card over the last seconds of the portrait video.",
           "properties": {
-            "lines": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "maxItems": 4 },
+            "lines": { "type": "array", "items": { "type": "string", "pattern": "^(?=.*\\S)[^\\r\\n]+$" }, "minItems": 1, "maxItems": 4 },
             "seconds": { "type": "number", "minimum": 0.5, "maximum": 10 }
           },
           "required": ["lines"],
           "additionalProperties": false
         },
         "captionY": {
-          "type": "number",
+          "type": "integer",
           "minimum": 0,
+          "maximum": 1660,
           "description": "Top of the caption box in portrait pixels (fullscreen layout)."
         }
       },

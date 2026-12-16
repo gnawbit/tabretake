@@ -44,6 +44,14 @@ async function fitLabel(sharp, label, available) {
   }
 }
 
+function fontWarning(layout, field, reason) {
+  const hint = reason === "missing-korean-font"
+    ? "Check Hangul or install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK."
+    : reason === "missing-cjk-font" ? "Check the text or install Noto Sans CJK."
+    : "Check that both Hangul and Chinese characters are visible.";
+  return { code: "FONT_FALLBACK", layout: layout.key, field, reason, hint };
+}
+
 export async function createPortraitLayer({ labels, layout, cjkFont, theme, file, durationSec }) {
   const sharp = await loadSharp();
   const pick = createTitleFontPicker(cjkFont);
@@ -53,13 +61,7 @@ export async function createPortraitLayer({ labels, layout, cjkFont, theme, file
     const { field, size, box = 0, alpha = 0 } = label;
     if (!label.text.trim()) continue;
     const selected = pick(label.text);
-    if (selected.fallback) {
-      const hint = selected.fallback === "missing-korean-font"
-        ? "Check Hangul or install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK."
-        : selected.fallback === "missing-cjk-font" ? "Check the text or install Noto Sans CJK."
-        : "Check that both Hangul and Chinese characters are visible.";
-      warnings.push({ code: "FONT_FALLBACK", layout: layout.key, field, reason: selected.fallback, hint });
-    }
+    if (selected.fallback) warnings.push(fontWarning(layout, field, selected.fallback));
     const rendered = await fitLabel(sharp, { ...label, ...selected }, width - 2 * (40 + box));
     if (rendered.size < size) warnings.push({
       code: "PORTRAIT_TEXT_RESIZED", layout: layout.key, field, requestedSize: size, size: rendered.size,
@@ -137,7 +139,7 @@ export async function createOutroLayer({ outro, layout, cjkFont, theme, file, du
     if (!text.trim()) continue;
     const field = `vertical.outro.lines[${i}]`;
     const selected = pick(text);
-    if (selected.fallback) warnings.push({ code: "FONT_FALLBACK", layout: layout.key, field, reason: selected.fallback });
+    if (selected.fallback) warnings.push(fontWarning(layout, field, selected.fallback));
     const size = i === 0 ? 96 : 64;
     const color = i === 0 ? c.text : theme.light ? theme.accent : c.text;
     const label = await fitLabel(sharp, { field, ...selected, color, size, minSize: i === 0 ? 48 : 36 }, width - 80);
@@ -157,6 +159,11 @@ export async function createOutroLayer({ outro, layout, cjkFont, theme, file, du
   });
   await sharp({ create: { width, height, channels: 4, background: { ...hexToRgb(theme.background), alpha: 1 } } })
     .composite(overlays).png().toFile(file);
-  const seconds = Math.min(Math.max(Number(outro.seconds ?? 2.5), 0.5), durationSec);
-  return { layers: [{ file, start: Math.max(0, durationSec - seconds), end: durationSec, x: 0, y: 0 }], warnings };
+  const requestedSeconds = outro.seconds ?? 2.5;
+  const seconds = Math.min(requestedSeconds, durationSec / 2);
+  if (seconds < requestedSeconds) warnings.push({
+    code: "OUTRO_SHORTENED", layout: layout.key, field: "vertical.outro.seconds", requestedSeconds, seconds,
+    hint: "The end card is limited to half the clip. Extend the recording for a longer card.",
+  });
+  return { layers: [{ file, start: durationSec - seconds, end: durationSec, x: 0, y: 0 }], warnings };
 }

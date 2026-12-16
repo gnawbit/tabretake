@@ -130,6 +130,10 @@ test("upload steps need a target and a file; portrait fullscreen and outro valid
   const step = [{ action: "wait", ms: 100 }];
   assert.equal(ok(step, { vertical: { layout: "fullscreen", captionY: 1500, outro: { lines: ["Try it free", "example.com"], seconds: 2 } } }), true);
   assert.equal(ok(step, { vertical: { layout: "stretched" } }), false);
+  assert.equal(ok(step, { vertical: { captionY: 1660 } }), true);
+  assert.equal(ok(step, { vertical: { captionY: 1661 } }), false);
+  assert.equal(ok(step, { vertical: { outro: { lines: ["  "] } } }), false);
+  assert.equal(ok(step, { vertical: { outro: { lines: ["a\nb"] } } }), false);
   assert.equal(ok(step, { vertical: { outro: { lines: [] } } }), false);
   assert.equal(ok(step, { scale: 3 }), true);
 });

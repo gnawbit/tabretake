@@ -406,7 +406,7 @@ async function renderLayout({
     buildVerticalChrome({
       font, cjkFont, hostname, layout, vertical: record.config?.vertical || {}, theme, assetsDir, durationSec,
     }),
-    layout.key === "vertical"
+    layout.key === "vertical" && font
       ? createOutroLayer({
         outro: record.config?.vertical?.outro, layout, cjkFont, theme,
         file: path.join(assetsDir, "outro.png"), durationSec,

@@ -364,3 +364,31 @@ test("brand.frame supports phone bezel and none without breaking source framing"
   }
   assert.equal(opaqueInTitleBand, 0, "phone bezel must not overlap vertical title/subtitle chrome");
 });
+
+test("fullscreen keeps the opening shot and caps the end card on short clips", { timeout: 90000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-phone-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await ffmpeg(["-f", "lavfi", "-i", "color=c=red:s=360x640:r=30:d=1.2", "-c:v", "libx264", path.join(dir, "phone.mp4")]);
+  const config = path.join(dir, "story.json");
+  const out = path.join(dir, "out");
+  await writeFile(config, JSON.stringify({ video: "phone.mp4", marks: [],
+    vertical: { layout: "fullscreen", outro: { lines: ["All done", "100%"] } } }));
+  const render = async (...extra) => {
+    const { stdout } = await exec(process.execPath, [cli, "render", "--config", config, "--out", out,
+      "--no-gif", "--vertical", "--json", ...extra], { windowsHide: true, timeout: 40000 });
+    return JSON.parse(stdout);
+  };
+  const result = await render();
+  const warning = result.warnings.find(w => w.code === "OUTRO_SHORTENED");
+  assert.equal(warning.seconds, result.duration / 2);
+  const opening = path.join(dir, "first.png");
+  await ffmpeg(["-i", path.join(out, "demo-9x16.mp4"), "-frames:v", "1", opening]);
+  const poster = path.join(out, "poster-9x16.png");
+  const corner = file => sharp(file).extract({ left: 4, top: 4, width: 1, height: 1 }).raw().toBuffer();
+  assert.ok((await corner(opening))[0] > 230, "red source must reach the corner");
+  assert.ok((await corner(poster))[0] < 30, "dark outro should cover the end");
+  const text = await sharp(poster).extract({ left: 200, top: 750, width: 680, height: 420 }).greyscale().raw().toBuffer();
+  assert.ok(text.some(value => value > 180), "the end card must contain visible text");
+  await render("--no-captions");
+  assert.ok((await corner(poster))[0] > 230, "suppressing portrait text must also suppress the outro");
+});
