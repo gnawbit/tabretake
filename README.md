@@ -43,13 +43,15 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 Walk through the task and click **Save & Finish**. TabRetake saves the steps in `demo.json` and exports to `demo/`. Check the GIF for private content, then [adapt the embed code](docs/guide.md#publish-a-readme-gif) to your README’s location.
 
+Tried this on your own app? [Tell us what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
+
 ## Retake after a UI change
 
 In 2048, **New Game** moved from below the instructions to the right. The same [story](docs/examples/2048/story.json) finds the button in both versions and checks that the board resets to two tiles and a score of zero.
 
 <img src="docs/examples/2048/comparison.gif" alt="Two versions of 2048 side by side. The same steps click New Game in different positions and verify the reset." width="100%">
 
-[Before](docs/examples/2048/before.mp4) · [After](docs/examples/2048/after.mp4) · [Reproduce both takes](docs/examples/2048/README.md)
+[Before](docs/examples/2048/before.mp4) · [After](docs/examples/2048/after.mp4) · [Read the tutorial](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [Reproduce both takes](docs/examples/2048/README.md)
 
 For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Keep the original export by writing to a new directory.
 
@@ -83,7 +85,7 @@ TabRetake records and renders locally on Windows, macOS and Linux. Export silent
 | Reuse a workflow | [Variables](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
 | Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#use-an-existing-screen-recording) |
 
-[CLI reference](docs/guide.md#commands) · [FAQ](docs/guide.md#faq) · [Give feedback](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml) · [Contribute](CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [Project page](https://gnawbit.github.io/tabretake/) · [MIT](LICENSE)
+[CLI reference](docs/guide.md#commands) · [FAQ](docs/guide.md#faq) · [Contribute](CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [Project page](https://gnawbit.github.io/tabretake/) · [MIT](LICENSE)
 
 Featured in [Ruan Yifeng’s Technology Weekly, issue 421](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html).
 

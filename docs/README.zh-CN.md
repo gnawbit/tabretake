@@ -43,13 +43,15 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 在浏览器里完成操作，点击 **Save & Finish**。TabRetake 会把步骤保存到 `demo.json`，把成片写入 `demo/`。确认动图中没有隐私信息后，按 README 所在目录[调整嵌入代码中的路径](guide.zh-CN.md#发布-readme-动图)。
 
+在自己的项目上试过了？[告诉我们效果如何，或在哪一步遇到了困难](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
+
 ## 界面改版后重拍
 
 2048 的 **New Game** 按钮从说明下方移到了右侧。[同一份故事](examples/2048/story.json)在两个版本中都找到了按钮，点击后还检查了棋盘是否只剩两块数字砖、分数是否归零。
 
 <img src="examples/2048/comparison.gif" alt="两个版本的 2048 并排播放。同一组步骤在不同位置点击 New Game，确认两边都成功重置。" width="100%">
 
-[改版前](examples/2048/before.mp4) · [改版后](examples/2048/after.mp4) · [复现两次录制](examples/2048/README.md)
+[改版前](examples/2048/before.mp4) · [改版后](examples/2048/after.mp4) · [在线教程](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [复现两次录制](examples/2048/README.md)
 
 重拍自己的应用时，在原地址启动新版本，重置演示数据。如果控件改了名，先更新引用它的步骤。用新目录保存成片，即可保留上一版。
 
@@ -83,7 +85,7 @@ TabRetake 在 Windows、macOS 和 Linux 上本地录制与渲染，可导出 16:
 | 复用操作流程 | [变量](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
 | 剪辑已有 MP4 或 WebM | <a name="用已有录屏"></a>[在录屏上标出放大位置和字幕](guide.zh-CN.md#用已有录屏) |
 
-[命令速查](guide.zh-CN.md#命令) · [常见问题](guide.zh-CN.md#常见问题) · [反馈体验](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml) · [参与贡献](../CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [项目页](https://gnawbit.github.io/tabretake/) · [MIT](../LICENSE)
+[命令速查](guide.zh-CN.md#命令) · [常见问题](guide.zh-CN.md#常见问题) · [参与贡献](../CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [项目页](https://gnawbit.github.io/tabretake/) · [MIT](../LICENSE)
 
 收录于[阮一峰《科技爱好者周刊》第 421 期](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html)。
 
