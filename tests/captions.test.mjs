@@ -4,8 +4,48 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import sharp from "sharp";
-import { createCaptionLayers } from "../scripts/lib/captions.mjs";
+import { createCaptionLayers, placeFullscreenCaptions } from "../scripts/lib/captions.mjs";
 import { findFont, findCjkFont } from "../scripts/lib/fonts.mjs";
+import { buildCameraFilter } from "../scripts/lib/camera.mjs";
+
+test("fullscreen captions clear controls and later results for the whole shot", () => {
+  const options = { videoW: 1080, videoH: 1920, scale: 3, contentW: 1080, contentH: 1920,
+    portrait: true, durationSec: 4, events: [
+      { t: 0, action: "click", x: 180, y: 200 },
+      { t: 1000, action: "click", x: 180, y: 519 },
+      { t: 2100, action: "focus", x: 180, y: 540, zoom: false,
+        focusBounds: { x: 20, y: 485, width: 320, height: 110 } },
+    ] };
+  const layer = { x: 240, y: 1480, width: 600, height: 100, start: 0, end: 3.4 };
+  const place = (overrides = {}, fixed = false) => {
+    const params = { ...options, ...overrides };
+    const caption = { ...layer };
+    const warnings = placeFullscreenCaptions([caption], params.events, buildCameraFilter(params), fixed);
+    return { caption, warnings };
+  };
+  const { caption, warnings } = place();
+  assert.ok(caption.y + caption.height < 485 * 3);
+  assert.deepEqual(warnings, []);
+  assert.equal(place({ events: [options.events[0]] }).caption.y, 1480);
+  assert.equal(place({ events: [{ t: 0, x: 10, y: 510 }] }).caption.y, 1480);
+  const pinned = place({}, true);
+  assert.equal(pinned.caption.y, 1480);
+  assert.equal(pinned.warnings[0].code, "CAPTION_TARGET_OVERLAP");
+  const full = { t: 0, action: "focus", x: 180, y: 320,
+    focusBounds: { x: 0, y: 0, width: 360, height: 640 } };
+  assert.equal(place({ events: [full] }).warnings[0].code, "CAPTION_TARGET_OVERLAP");
+});
+
+test("fullscreen captions follow the projected target during a zoom and leave unrelated holds alone", () => {
+  const events = [{ t: 0, action: "mark", x: 540, y: 1510 }];
+  const camera = buildCameraFilter({ events, videoW: 1080, videoH: 1920, contentW: 1080, contentH: 1920,
+    zoom: 2, explicitZoom: true, transition: 0.5, durationSec: 3 });
+  const layer = { x: 200, y: 1480, width: 680, height: 80, start: 0, end: 1 };
+  const later = { ...layer, start: 1, end: 3 };
+  assert.deepEqual(placeFullscreenCaptions([layer, later], events, camera, false), []);
+  assert.ok(layer.y > 1510);
+  assert.equal(later.y, 1480);
+});
 
 test("pointer captions follow the approach without narrating long waits or changing mark delays", async t => {
   const assetsDir = await mkdtemp(path.join(os.tmpdir(), "tabretake-sync-"));

@@ -60,7 +60,9 @@ These colors stay fixed when the app changes. Re-record to update click ripple c
 
 For edge-to-edge portrait output use `vertical.layout: "fullscreen"`. Other
 aspect ratios are cropped to 9:16. A 360×640 viewport with `--scale 3` records
-at 1080×1920. Set `vertical.captionY` to an integer from 0 to 1660 (default 1480).
+at 1080×1920. Fullscreen captions prefer y=1480 and avoid measured targets.
+Set `vertical.captionY` to an integer from 0 to 1660 to lock the position.
+Inspect `CAPTION_TARGET_OVERLAP` at the reported time.
 Both layouts accept `vertical.outro.lines` (1–4 lines) and `vertical.outro.seconds`
 (0.5–10, default 2.5). The end card covers at most half the existing clip.
 Check `OUTRO_SHORTENED` when reviewing short videos.

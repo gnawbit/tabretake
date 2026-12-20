@@ -24,6 +24,14 @@ import { navigate } from "./lib/navigation.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 
+function visibleBounds(box, viewport) {
+  if (!box) return;
+  const x = Math.max(0, box.x), y = Math.max(0, box.y);
+  const width = Math.min(viewport.width, box.x + box.width) - x;
+  const height = Math.min(viewport.height, box.y + box.height) - y;
+  if (width > 0 && height > 0) return { x, y, width, height };
+}
+
 // Playwright reports element bounds in main-frame coordinates, even for
 // nested frames. Sample focus before Enter can remove the current editor.
 async function keyboardFocusPoint(page, viewport) {
@@ -146,6 +154,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
           action,
           x: point.x,
           y: point.y,
+          focusBounds: visibleBounds(point.bounds, viewport),
           caption: step.caption || "",
           captionDuration: step.captionDuration,
           ...extra,
@@ -218,11 +227,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             if (!box || box.width <= 0 || box.height <= 0) {
               throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.");
             }
-            const left = Math.max(0, box.x);
-            const top = Math.max(0, box.y);
-            const width = Math.min(viewport.width, box.x + box.width) - left;
-            const height = Math.min(viewport.height, box.y + box.height) - top;
-            const focusBounds = width > 0 && height > 0 ? { x: left, y: top, width, height } : undefined;
+            const focusBounds = visibleBounds(box, viewport);
             const focusedAt = Date.now() - startedAt;
             pushEvent("focus", { x: box.x + box.width / 2, y: box.y + box.height / 2 }, {
               t: focusedAt,

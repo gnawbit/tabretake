@@ -183,6 +183,9 @@ test("preview executes the story and preserves existing recordings, including on
   await writeFile(config, JSON.stringify(story));
   await run("record");
   const timeline = JSON.parse(await readFile(path.join(out,"record.json"),"utf8"));
+  const button = timeline.events[0];
+  assert.equal(button.x, button.focusBounds.x + button.focusBounds.width / 2);
+  assert.equal(button.y, button.focusBounds.y + button.focusBounds.height / 2);
   const focus = timeline.events[1];
   assert.equal(focus.action,"focus");
   assert.equal(focus.captionDuration, 3.45);

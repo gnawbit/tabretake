@@ -125,7 +125,9 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    pass `--browser chrome|msedge|chromium|auto` to pick a browser engine;
    pass `--scale 2` for HiDPI Retina recording when zooming in.
    For a 360×640 phone viewport, use `--scale 3 --vertical` and
-   `vertical.layout: "fullscreen"`. Set `vertical.captionY` to 0–1660.
+   `vertical.layout: "fullscreen"`. Leave `vertical.captionY` unset for automatic
+   target avoidance in the development checkout. Set 0–1660 for a fixed position.
+   Check `CAPTION_TARGET_OVERLAP` at the reported time.
    An optional end card (`vertical.outro.lines`) covers at most half the clip.
    Check `OUTRO_SHORTENED` and choose an earlier poster to show the app.
 

@@ -470,7 +470,9 @@ async function approach(page, x, y, remaining) {
 async function measureTarget(locator, position, remaining) {
   const box = await locator.boundingBox({ timeout: remaining() });
   if (!box) throw new Error("Element has no bounding box");
-  return pointerPoint(locator, box, position, remaining());
+  const point = await pointerPoint(locator, box, position, remaining());
+  // Off-centre canvas clicks describe a point, not the entire canvas.
+  return position ? point : { ...point, bounds: box };
 }
 
 async function approachTarget(page, locator, position, remaining) {
@@ -560,8 +562,8 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
   });
   await approachTarget(page, locator, position, remaining);
   await locator.click({ position, trial: true, timeout: remaining() });
-  const { x, y } = await measureTarget(locator, position, remaining);
-  pointerPositions.set(page, { x, y });
+  const point = await measureTarget(locator, position, remaining);
+  pointerPositions.set(page, point);
   await locator.click({ position, timeout: remaining() });
   await page.waitForTimeout(80);
 
@@ -569,7 +571,7 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
   await page.keyboard.type(text, { delay: 45 });
   await page.waitForTimeout(pause);
 
-  return { x, y };
+  return point;
 }
 
 export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600, timeout = 20000, { from, waypoints } = {}) {
@@ -604,7 +606,7 @@ export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600,
 export async function selectOption(page, locator, value, pause = 500, timeout = 20000) {
   const remaining = createDeadline(timeout, "select");
   await locator.waitFor({ state: "visible", timeout: remaining() });
-  const { x, y } = await approachTarget(page, locator, undefined, remaining);
+  const point = await approachTarget(page, locator, undefined, remaining);
   await page.waitForTimeout(100);
 
   const target = String(value ?? "");
@@ -623,17 +625,17 @@ export async function selectOption(page, locator, value, pause = 500, timeout = 
   }
   await locator.selectOption(matched, { timeout: remaining() });
   await page.waitForTimeout(pause);
-  return { x, y };
+  return point;
 }
 
 export async function hover(page, locator, pause = 500, timeout = 20000) {
   const remaining = createDeadline(timeout, "hover");
 
   await locator.waitFor({ state: "visible", timeout: remaining() });
-  const { x, y } = await approachTarget(page, locator, undefined, remaining);
+  const point = await approachTarget(page, locator, undefined, remaining);
   await locator.hover({ timeout: remaining() });
   await page.waitForTimeout(pause);
-  return { x, y };
+  return point;
 }
 
 export async function loginAndSave(url, {

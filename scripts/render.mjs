@@ -7,7 +7,7 @@ import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
-import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer } from "./lib/captions.mjs";
+import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer, placeFullscreenCaptions } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { createReporter } from "./lib/report.mjs";
 import { beginTake, publishTake } from "./lib/take.mjs";
@@ -413,6 +413,9 @@ async function renderLayout({
     contentH: layout.content.h,
   });
 
+  const captionWarnings = layout.fullscreen
+    ? placeFullscreenCaptions(captions, record.events || [], camera, record.config?.vertical?.captionY != null, layout.height)
+    : [];
   const hasFrame = layout.key === "landscape" || (frameMode !== "none" && !layout.fullscreen);
   const background = makeBackground(bgPath, theme, layout);
   async function drawFrame() {
@@ -507,7 +510,8 @@ async function renderLayout({
   logLine(`Poster: ${posterPath} (${posterAt.toFixed(2)}s)`);
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
-  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped, warnings: [...chrome.warnings, ...outro.warnings], artifacts, logs, gif };
+  return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped,
+    warnings: [...captionWarnings, ...chrome.warnings, ...outro.warnings], artifacts, logs, gif };
 }
 
 function marksToEvents(marks, videoW, videoH) {
@@ -696,7 +700,9 @@ export async function executeRender(values, {
   if (!review && captionsUnavailable) warnings.push({ code: "CAPTIONS_UNAVAILABLE" });
   for (const warning of warnings) {
     if (warning.code === "CAPTIONS_UNAVAILABLE") reporter.warn("CAPTIONS_UNAVAILABLE: Check caption fonts with tabretake doctor.");
-    else if (warning.code === "FOCUS_TARGET_CROPPED") {
+    else if (warning.code === "CAPTION_TARGET_OVERLAP") {
+      reporter.warn(`CAPTION_TARGET_OVERLAP (vertical, ${warning.timeMs} ms): Check vertical.captionY or use the portrait card.`);
+    } else if (warning.code === "FOCUS_TARGET_CROPPED") {
       reporter.warn(`${warning.code} (${warning.layout}, ${warning.timeMs} ms): Reduce zoom or match the recording aspect ratio to the output.`);
     } else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
     else reporter.warn("README review: " + warning.code);

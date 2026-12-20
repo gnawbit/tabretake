@@ -383,8 +383,11 @@ and render again. The previous export stays intact.
 Use `--vertical` and merge the following settings into a browser story. At
 360 × 640, `"scale": 3` records a 1080 × 1920 source. Fullscreen hides the frame,
 title and watermark. It crops other aspect ratios to fill 9:16, even with
-`"zoom": false`. Captions overlay the page. Set `vertical.captionY` to the top
-edge of the caption box in pixels (integer 0–1660, default 1480).
+`"zoom": false`. Fullscreen captions start at y=1480 and move as a unit to
+clear recorded targets throughout each caption. Set `vertical.captionY` (integer
+0–1660) to pin the top edge. Check `CAPTION_TARGET_OVERLAP` when a pinned
+position conflicts or no clear position fits. Older timelines use points when
+control bounds are missing. Inspect other page content yourself.
 
 ```json
 {

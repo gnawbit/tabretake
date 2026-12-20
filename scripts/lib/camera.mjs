@@ -79,21 +79,39 @@ export function planCamera({
     }
     moves.push({ start, from, to });
   }
-  return { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped };
+  return { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped, cssToX, cssToY };
 }
 
 export function buildCameraFilter(options) {
   const { videoOffset = 0, durationSec, contentW, contentH } = options;
-  const { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped } = planCamera(options);
+  const { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped,
+    cssToX, cssToY } = planCamera(options);
 
   // Fast path: when source matches content aspect and no zoom/pan occurs, skip 2x zoompan.
   const isStaticOverview =
     Math.abs(baseZoom - 1) < 0.01 &&
     moves.every(move => Math.abs(move.to.z - 1) < 1e-6);
 
+  // Same eased camera as zoompan, in output pixels. Caption placement also
+  // needs intermediate frames and interrupted moves, not just the destination.
+  function project(event, seconds) {
+    const move = moves.findLast(m => m.start <= seconds);
+    const progress = !move || !transition ? 1 : ease((seconds - move.start) / transition);
+    const at = key => move ? move.from[key] + (move.to[key] - move.from[key]) * progress : overview[key];
+    const z = at("z");
+    const sx = isStaticOverview ? contentW * (options.scale ?? 1) / options.videoW : cssToX * z / 2;
+    const sy = isStaticOverview ? contentH * (options.scale ?? 1) / options.videoH : cssToY * z / 2;
+    const box = event.focusBounds ?? { x: event.x, y: event.y, width: 0, height: 0 };
+    return {
+      x: box.x * sx + (isStaticOverview ? 0 : contentW / 2 + (left - at("x")) * z / 2),
+      y: box.y * sy + (isStaticOverview ? 0 : contentH / 2 + (top - at("y")) * z / 2),
+      width: box.width * sx, height: box.height * sy,
+    };
+  }
+
   if (isStaticOverview) {
     return {
-      moves, cropped,
+      moves, cropped, project,
       filter: [
         `trim=start=${number(videoOffset)}:end=${number(videoOffset + durationSec)}`,
         "setpts=PTS-STARTPTS",
@@ -112,7 +130,7 @@ export function buildCameraFilter(options) {
   }, number(overview[key]));
 
   return {
-    moves, cropped,
+    moves, cropped, project,
     filter: [
       `trim=start=${number(videoOffset)}:end=${number(videoOffset + durationSec)}`,
       "setpts=PTS-STARTPTS", "fps=30", "format=yuv444p",
