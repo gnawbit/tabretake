@@ -493,7 +493,7 @@ async function renderLayout({
       gif = await optimizeGif(outputPath, gifPath, videoW, limit);
       logLine(`README GIF: ${gif.gifBytes} bytes, ${gif.width}px, ${gif.fps} fps, ${gif.colors} colors`);
     } else {
-      await encodeGif(outputPath, gifPath, { width: layout.gifWidth, fps: layout.gifFps, colors: 128, dither: true });
+      await encodeGif(outputPath, gifPath, { width: layout.gifWidth, fps: layout.gifFps, colors: 128 });
     }
     logLine(`GIF:   ${gifPath}`);
     artifacts.push({ kind: "gif", path: gifPath, layout: layout.key });

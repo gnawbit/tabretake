@@ -4,21 +4,21 @@ import { ffmpeg } from "./ffmpeg.mjs";
 import { commandError } from "./report.mjs";
 
 const profiles = [
-  { width: 960, fps: 15, colors: 128, dither: true },
+  { width: 960, fps: 15, colors: 128 },
   { width: 960, fps: 12, colors: 128 },
-  { width: 860, fps: 10, colors: 128, denoise: true },
-  { width: 860, fps: 8, colors: 96, denoise: true },
-  { width: 860, fps: 8, colors: 64, denoise: true },
-  { width: 720, fps: 8, colors: 96, denoise: true },
+  { width: 860, fps: 10, colors: 128, temporal: 6 },
+  { width: 860, fps: 8, colors: 96, temporal: 6 },
+  { width: 860, fps: 8, colors: 64, temporal: 6 },
+  { width: 720, fps: 8, colors: 96, temporal: 6 },
 ];
 
-export async function encodeGif(video, file, { width, fps, colors, dither, denoise }) {
+export async function encodeGif(video, file, { width, fps, colors, temporal = 3 }) {
+  // Suppress small codec fluctuations before choosing the shared palette.
+  // Ordered dithering adds texture to otherwise uniform UI panels.
   await ffmpeg([
     "-i", video, "-vf",
-    `fps=${fps},scale=${width}:-1:flags=lanczos,` +
-    (denoise ? "hqdn3d=1:1:6:6," : "") +
-    `split[s0][s1];[s0]palettegen=max_colors=${colors}[p];[s1][p]paletteuse=dither=` +
-    (dither ? "bayer:bayer_scale=3" : "none:diff_mode=rectangle"),
+    `fps=${fps},scale=${width}:-1:flags=lanczos,hqdn3d=1:1:${temporal}:${temporal},` +
+    `split[s0][s1];[s0]palettegen=max_colors=${colors}[p];[s1][p]paletteuse=dither=none:diff_mode=rectangle`,
     "-loop", "0", file,
   ]);
 }
