@@ -26,8 +26,10 @@ test("capture binds repeated controls to the item across reordering and fails cl
   t.after(() => rm(dir, { recursive: true, force: true }));
   let rows = ["Alpha", "Beta"];
   let indexed = false;
+  let requestCount = 0;
   const hits = [];
   const server = createServer((req, res) => {
+    requestCount += 1;
     if (req.url.startsWith("/open/")) {
       hits.push(req.url.slice(6));
       return res.writeHead(204).end();
@@ -64,7 +66,9 @@ test("capture binds repeated controls to the item across reordering and fails cl
   }
   story.steps = [{ action: "click", selector: "body > main > ul > li:nth-of-type(1) > button" }];
   await save();
-  await assert.rejects(replay, { code: "TARGET_AMBIGUOUS" });
+  const requestsBeforeLegacy = requestCount;
+  await assert.rejects(replay, { code: "CAPTURE_INCOMPLETE" });
+  assert.equal(requestCount, requestsBeforeLegacy, "legacy positional li:nth-of-type without within must fail before browser launch");
   assert.deepEqual(hits, ["Alpha"]);
   indexed = true;
   rows = ["Alpha", "Beta"];
@@ -948,7 +952,12 @@ test("capture omits within:null for unique controls in unlabeled li/article whil
     await writeFile(singlePath, JSON.stringify({ ...guarded.story, initialWait: 0, tail: 20, steps: [step] }));
     await assert.rejects(
       executeRecord({ config: singlePath, headless: true, out: dir }, { command: "preview" }),
-      { code: "TARGET_AMBIGUOUS" },
+      (error) => {
+        assert.equal(error.code, "CAPTURE_INCOMPLETE");
+        assert.equal(error.step?.index, 0);
+        assert.equal(error.recovery, undefined);
+        return true;
+      },
     );
   }
 });
@@ -1076,7 +1085,7 @@ test("capture serializes async iframe resolution across steps, undo, finish, and
   await executeRecord({ config: realPath, headless: true, out: dir }, { command: "preview" });
   assert.deepEqual(hits, ["frame-act", "host-next"]);
 
-  // 5. Unresolved iframe must warn and skip instead of writing a frame-less step that clicks the main page.
+  // 5. Unresolved iframe must warn and insert an in-place manual placeholder instead of dropping the step or targeting the main page.
   const warnings = [];
   let hudNote = "";
   const unresolved = await runCaptureSession({
@@ -1094,16 +1103,43 @@ test("capture serializes async iframe resolution across steps, undo, finish, and
   });
   assert.ok(warnings.some((msg) => /iframe|frame/i.test(msg)), "unresolved iframe must emit a warning");
   assert.match(hudNote, /iframe|frame/i);
+  assert.equal(inspectConfig(unresolved.story, { kind: "story" }).ok, true);
+  assert.equal(unresolved.story.steps.length, 2, "unresolved iframe step must remain in-place as a manual guard");
+  assert.equal(unresolved.story.steps[0].action, "focus");
+  assert.equal(unresolved.story.steps[0].within, null);
+  assert.equal("frame" in unresolved.story.steps[0], false);
+  assert.equal("strictTarget" in unresolved.story.steps[0], false);
+  assert.match(unresolved.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+  assert.match(unresolved.story.steps[0].caption || "", /^Manual step required: iframe/i);
   assert.deepEqual(
-    unresolved.story.steps.map((step) => [step.frame || "main", step.name]),
-    [["main", "Host Next"]],
-    "unresolved iframe interaction must not produce a frame-less step targeting the main page",
+    [unresolved.story.steps[1].frame || "main", unresolved.story.steps[1].name],
+    ["main", "Host Next"],
   );
   const unresolvedPath = path.join(dir, "unresolved.json");
   await writeFile(unresolvedPath, JSON.stringify({ ...unresolved.story, initialWait: 0, tail: 50 }, null, 2));
   hits.length = 0;
-  await executeRecord({ config: unresolvedPath, headless: true, out: dir }, { command: "preview" });
-  assert.deepEqual(hits, ["host-next"]);
+  await assert.rejects(
+    executeRecord({ config: unresolvedPath, headless: true, out: dir }, { command: "preview" }),
+    (error) => {
+      assert.equal(error.code, "CAPTURE_INCOMPLETE");
+      assert.equal(error.step?.index, 0);
+      assert.equal(error.recovery, undefined);
+      return true;
+    },
+  );
+  await assert.rejects(
+    runCapturedStory(
+      { "media-out": path.join(dir, "out-unresolved"), "no-gif": true },
+      { storyPath: unresolvedPath, reporter: { log() {}, warn() {} } },
+    ),
+    (error) => {
+      assert.equal(error.code, "CAPTURE_INCOMPLETE");
+      assert.equal(error.stage, "capture");
+      assert.equal(error.recovery, undefined);
+      return true;
+    },
+  );
+  assert.deepEqual(hits, [], "unresolved iframe draft must block replay with zero main-page hits");
 });
 
 test("capture replays range via pointer/keyboard, ignores canceled pickers, and blocks empty replay after unsupported input/file changes", { timeout: 90000 }, async (t) => {
@@ -1290,7 +1326,7 @@ test("capture replays range via pointer/keyboard, ignores canceled pickers, and 
   await writeFile(draftPath, JSON.stringify({ ...story, initialWait: 0, tail: 50 }, null, 2));
   states.length = 0;
 
-  // Direct preview, record, and run must all stop at the first guard step with 0 submissions.
+  // Direct preview, record, and run must all stop synchronously before browser launch with 0 submissions.
   for (const [label, args] of [
     ["preview", ["preview", "--headless", "--config", draftPath, "--out", path.join(dir, "out-preview"), "--json"]],
     ["record", ["record", "--config", draftPath, "--out", path.join(dir, "out-record"), "--json"]],
@@ -1301,9 +1337,12 @@ test("capture replays range via pointer/keyboard, ignores canceled pickers, and 
       (error) => {
         const report = JSON.parse(error.stdout);
         assert.equal(report.ok, false, `${label} must fail`);
-        assert.equal(report.error.code, "TARGET_AMBIGUOUS", `${label} must stop on manual placeholder guard`);
+        assert.equal(report.error.code, "CAPTURE_INCOMPLETE", `${label} must stop synchronously on incomplete story preflight`);
         assert.equal(report.error.step?.index, 0);
-        assert.match(report.error.diagnostics?.locator?.matchText || "", /^Manual step required:/);
+        assert.equal(report.error.recovery, undefined, `${label} must not attach a direct rerun recovery command`);
+        assert.match(report.error.hint || "", /Manual step required:/);
+        assert.match(report.error.hint || "", /--allow-upload/);
+        assert.doesNotMatch(report.error.hint || "", /Retry:\s*tabretake run/i);
         return true;
       },
     );
@@ -1593,7 +1632,7 @@ test("capture drains queued steps and undo across finish(false), page close, and
     [["#child", "Action"], ["main", "Host Next"]],
   );
 
-  // 4. Closing the page while iframe resolution is stalled must not hang and must still keep already-queued main-frame steps.
+  // 4. Closing the page while iframe resolution is stalled must not hang, must insert an in-place iframe guard, and must keep queued main-frame steps.
   const closeDuringResolve = await runCaptureSession({
     url,
     headless: true,
@@ -1613,9 +1652,16 @@ test("capture drains queued steps and undo across finish(false), page close, and
     },
   });
   assert.equal(closeDuringResolve.discarded, false);
+  assert.equal(inspectConfig(closeDuringResolve.story, { kind: "story" }).ok, true);
+  assert.equal(closeDuringResolve.story.steps.length, 2);
+  assert.equal(closeDuringResolve.story.steps[0].action, "focus");
+  assert.equal(closeDuringResolve.story.steps[0].within, null);
+  assert.equal("frame" in closeDuringResolve.story.steps[0], false);
+  assert.equal("strictTarget" in closeDuringResolve.story.steps[0], false);
+  assert.match(closeDuringResolve.story.steps[0].matchText || "", /^Manual step required: iframe/i);
   assert.deepEqual(
-    closeDuringResolve.story.steps.map((step) => [step.frame || "main", step.name]),
-    [["main", "Host Next"]],
+    [closeDuringResolve.story.steps[1].frame || "main", closeDuringResolve.story.steps[1].name],
+    ["main", "Host Next"],
   );
 
   // 5. Browser disconnect while HUD sync is stalled must not hang and must keep queued main-frame steps.
@@ -1803,4 +1849,1452 @@ test("capture rejects output and auth-state path conflicts before opening a brow
   assert.equal(replayCount, 1);
   assert.equal(await readFile(authPath, "utf8"), fakeAuth);
   assert.equal(await readFile(posterPath, "utf8"), fakePoster);
+});
+
+test("capture preserves pre-interaction frame identity across self-delete, nested outer-delete, mousedown/capture-phase delete, cross-origin delete, and guards stalled/unresolvable frames without false steps", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-frame-life-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  const hits = [];
+  let hitWaiters = [];
+  const waitForHit = (expected, timeoutMs = 5000) => {
+    if (hits.includes(expected)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for hit ${expected}`)), timeoutMs);
+      hitWaiters.push((where) => {
+        if (where === expected) {
+          clearTimeout(timer);
+          resolve();
+          return true;
+        }
+        return false;
+      });
+    });
+  };
+  const recordHit = (where) => {
+    hits.push(where);
+    hitWaiters = hitWaiters.filter((fn) => !fn(where));
+  };
+
+  const xOriginServer = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://127.0.0.1");
+    if (reqUrl.pathname === "/xhit") {
+      recordHit(reqUrl.searchParams.get("where"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <button id="x-del" type="button" onclick="fetch('/xhit?where=xorigin-del',{keepalive:true}); window.parent.postMessage('close-xframe','*');">Cross Delete</button>`);
+  });
+  await new Promise((resolve) => xOriginServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { xOriginServer.closeAllConnections(); xOriginServer.close(resolve); }));
+  const xOriginBase = `http://127.0.0.1:${xOriginServer.address().port}`;
+
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://127.0.0.1");
+    if (reqUrl.pathname === "/hit") {
+      recordHit(reqUrl.searchParams.get("where"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (reqUrl.pathname === "/self-frame") {
+      return res.end(`<!doctype html>
+        <button id="self-del" type="button" onclick="fetch('/hit?where=self-del',{keepalive:true}); window.frameElement?.remove();">Self Delete</button>`);
+    }
+    if (reqUrl.pathname === "/nested-inner") {
+      return res.end(`<!doctype html>
+        <button id="del-outer" type="button" onclick="fetch('/hit?where=nested-del-outer',{keepalive:true}); window.top.document.getElementById('outer')?.remove();">Delete Outer</button>`);
+    }
+    if (reqUrl.pathname === "/nested-outer") {
+      return res.end(`<!doctype html>
+        <iframe id="inner" src="/nested-inner" style="width:260px;height:100px;border:0"></iframe>`);
+    }
+    if (reqUrl.pathname === "/md-frame") {
+      return res.end(`<!doctype html>
+        <button id="md-del" type="button" onmousedown="fetch('/hit?where=mousedown-del',{keepalive:true}); window.frameElement?.remove();">MouseDown Delete</button>`);
+    }
+    if (reqUrl.pathname === "/cap-frame") {
+      return res.end(`<!doctype html>
+        <button id="cap-del" type="button">Capture Delete</button>
+        <script>
+          document.addEventListener("click", (e) => {
+            if (e.target && e.target.id === "cap-del") {
+              fetch('/hit?where=capture-click-del', { keepalive: true });
+              window.frameElement?.remove();
+            }
+          }, true);
+        </script>`);
+    }
+    if (reqUrl.pathname === "/cap-win-frame") {
+      return res.end(`<!doctype html>
+        <button id="cap-win-del" type="button">Window Capture Delete</button>
+        <script>
+          window.addEventListener("click", (e) => {
+            if (e.target && e.target.id === "cap-win-del") {
+              fetch('/hit?where=window-capture-del', { keepalive: true });
+              window.frameElement?.remove();
+            }
+          }, true);
+        </script>`);
+    }
+    if (reqUrl.pathname === "/plain-frame") {
+      return res.end(`<!doctype html><button id="act" type="button" onclick="fetch('/hit?where=frame-act',{keepalive:true})">Action</button>`);
+    }
+    if (reqUrl.pathname === "/self-delete") {
+      return res.end(`<!doctype html>
+        <iframe id="child" src="/self-frame" style="width:280px;height:120px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+    }
+    if (reqUrl.pathname === "/nested") {
+      return res.end(`<!doctype html>
+        <iframe id="outer" src="/nested-outer" style="width:300px;height:140px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+    }
+    if (reqUrl.pathname === "/mousedown") {
+      return res.end(`<!doctype html>
+        <iframe id="md-child" src="/md-frame" style="width:280px;height:120px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+    }
+    if (reqUrl.pathname === "/capture-click") {
+      return res.end(`<!doctype html>
+        <iframe id="cap-child" src="/cap-frame" style="width:280px;height:120px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+    }
+    if (reqUrl.pathname === "/capture-win-click") {
+      return res.end(`<!doctype html>
+        <iframe id="cap-win-child" src="/cap-win-frame" style="width:280px;height:120px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+    }
+    if (reqUrl.pathname === "/xorigin-delete") {
+      return res.end(`<!doctype html>
+        <iframe src="${xOriginBase}/xframe" style="width:280px;height:120px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>
+        <script>
+          window.addEventListener("message", (e) => {
+            if (e.data === "close-xframe") document.querySelector("iframe")?.remove();
+          });
+        </script>`);
+    }
+    if (reqUrl.pathname === "/unrelated-churn") {
+      return res.end(`<!doctype html>
+        <iframe id="ad-frame" src="/plain-frame" style="width:200px;height:80px"></iframe>
+        <iframe id="drag-frame" src="/plain-frame" style="width:200px;height:80px"></iframe>
+        <button id="host-only" type="button" onclick="fetch('/hit?where=host-only',{keepalive:true})">Host Only</button>
+        <script>
+          setTimeout(() => document.getElementById("ad-frame")?.remove(), 60);
+        </script>`);
+    }
+    if (reqUrl.pathname === "/dup-unnamed-frames") {
+      return res.end(`<!doctype html>
+        <iframe src="/plain-frame" style="width:200px;height:80px"></iframe>
+        <iframe src="/plain-frame" style="width:200px;height:80px"></iframe>
+        <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+    }
+    res.end(`<!doctype html>
+      <iframe id="child" src="/plain-frame" style="width:280px;height:120px"></iframe>
+      <button id="act" type="button" onclick="fetch('/hit?where=main-act',{keepalive:true})">Action</button>
+      <button id="host-next" type="button" onclick="fetch('/hit?where=host-next',{keepalive:true})">Host Next</button>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const replayAndCheck = async (name, story, expectedHits) => {
+    const cfg = path.join(dir, `${name}.json`);
+    await writeFile(cfg, JSON.stringify({ ...story, initialWait: 0, tail: 80 }, null, 2));
+    hits.length = 0;
+    hitWaiters = [];
+    await executeRecord({ config: cfg, headless: true, out: path.join(dir, `out-${name}`) }, { command: "preview" });
+    assert.deepEqual(hits, expectedHits, `${name}: replayed hits must match`);
+  };
+
+  // 1. Self-deleting iframe on click
+  hits.length = 0;
+  hitWaiters = [];
+  const selfDel = await runCaptureSession({
+    url: `${base}/self-delete`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const p = waitForHit("self-del");
+      await page.frameLocator("#child").locator("#self-del").click();
+      await p;
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(selfDel.story.steps.map((s) => [s.frame || "main", s.name]), [["#child", "Self Delete"], ["main", "Host Next"]]);
+  await replayAndCheck("self-delete", selfDel.story, ["self-del", "host-next"]);
+
+  // 2. Nested iframe deletes outer iframe
+  hits.length = 0;
+  hitWaiters = [];
+  const nestedDel = await runCaptureSession({
+    url: `${base}/nested`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const p = waitForHit("nested-del-outer");
+      await page.frameLocator("#outer").frameLocator("#inner").locator("#del-outer").click();
+      await p;
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(nestedDel.story.steps.map((s) => [s.frame || "main", s.name]), [[["#outer", "#inner"], "Delete Outer"], ["main", "Host Next"]]);
+  await replayAndCheck("nested-delete", nestedDel.story, ["nested-del-outer", "host-next"]);
+
+  // 3. mousedown deletes iframe before click fires: unconfirmed click must NOT be fabricated;
+  // insert an in-place Manual step required iframe guard and block replay pre-launch with 0 hits.
+  hits.length = 0;
+  hitWaiters = [];
+  const mdDel = await runCaptureSession({
+    url: `${base}/mousedown`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const p = waitForHit("mousedown-del");
+      await page.frameLocator("#md-child").locator("#md-del").click();
+      await p;
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(mdDel.story.steps.length, 2);
+  assert.equal(mdDel.story.steps[0].action, "focus");
+  assert.equal(mdDel.story.steps[0].within, null);
+  assert.match(mdDel.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+  assert.equal(mdDel.story.steps[1].name, "Host Next");
+  const mdCfg = path.join(dir, "mousedown-guard.json");
+  await writeFile(mdCfg, JSON.stringify({ ...mdDel.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await assert.rejects(
+    executeRecord({ config: mdCfg, headless: true, out: path.join(dir, "out-md-guard") }, { command: "preview" }),
+    { code: "CAPTURE_INCOMPLETE" },
+  );
+  assert.deepEqual(hits, [], "guarded mousedown-delete story must not execute any replay hits");
+
+  // 4a. document capture-phase click deletes iframe (capture + full replay)
+  hits.length = 0;
+  hitWaiters = [];
+  const capDel = await runCaptureSession({
+    url: `${base}/capture-click`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const p = waitForHit("capture-click-del");
+      await page.frameLocator("#cap-child").locator("#cap-del").click();
+      await p;
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(capDel.story.steps.map((s) => [s.frame || "main", s.name]), [["#cap-child", "Capture Delete"], ["main", "Host Next"]]);
+  await replayAndCheck("capture-delete", capDel.story, ["capture-click-del", "host-next"]);
+
+  // 4b. window capture-phase click deletes iframe before any document listener (capture + full replay)
+  hits.length = 0;
+  hitWaiters = [];
+  const capWinDel = await runCaptureSession({
+    url: `${base}/capture-win-click`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const p = waitForHit("window-capture-del");
+      await page.frameLocator("#cap-win-child").locator("#cap-win-del").click();
+      await p;
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["window-capture-del", "host-next"]);
+  assert.deepEqual(capWinDel.story.steps.map((s) => [s.frame || "main", s.name]), [["#cap-win-child", "Window Capture Delete"], ["main", "Host Next"]]);
+  await replayAndCheck("capture-win-delete", capWinDel.story, ["window-capture-del", "host-next"]);
+
+  // 5. Cross-origin iframe deletes itself via parent postMessage
+  hits.length = 0;
+  hitWaiters = [];
+  const xDel = await runCaptureSession({
+    url: `${base}/xorigin-delete`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const p = waitForHit("xorigin-del");
+      await page.frameLocator('iframe[src*="/xframe"]').locator("#x-del").click();
+      await p;
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(xDel.story.steps.map((s) => [s.frame || "main", s.name]), [['iframe[src*="/xframe"]', "Cross Delete"], ["main", "Host Next"]]);
+  await replayAndCheck("xorigin-delete", xDel.story, ["xorigin-del", "host-next"]);
+
+  // 6. Unrelated iframe removal and canceled pointerdown dragged out onto host must NOT fabricate steps
+  hits.length = 0;
+  hitWaiters = [];
+  const churn = await runCaptureSession({
+    url: `${base}/unrelated-churn`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.waitForTimeout(120);
+      const box = await page.frameLocator("#drag-frame").locator("#act").boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 500, box.y + 300);
+      await page.mouse.up();
+      await page.evaluate(() => document.getElementById("drag-frame")?.remove());
+      await page.waitForTimeout(60);
+      await page.locator("#host-only").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(churn.story.steps.map((s) => [s.frame || "main", s.name]), [["main", "Host Only"]]);
+
+  // 7. Stalled frame resolution on browser disconnect & late finish(false) must NOT hang and must insert Manual step required guard
+  for (const trigger of ["disconnect", "late-finish"]) {
+    const res = await runCaptureSession({
+      url: `${base}/`,
+      headless: true,
+      onReady: async ({ page, finish }) => {
+        const child = page.frames().find((f) => f !== page.mainFrame());
+        let markPaused;
+        const paused = new Promise((resolve) => { markPaused = resolve; });
+        child.frameElement = () => {
+          markPaused();
+          return new Promise(() => {});
+        };
+        await page.frameLocator("#child").locator("#act").click();
+        await paused;
+        await page.locator("#host-next").click();
+        await page.evaluate(() => true);
+        if (trigger === "disconnect") {
+          await page.context().browser().close();
+        } else {
+          setTimeout(() => finish(false), 120);
+        }
+      },
+    });
+    assert.equal(res.discarded, false);
+    assert.equal(res.story.steps.length, 2, `${trigger}: must keep guard + Host Next`);
+    assert.equal(res.story.steps[0].action, "focus");
+    assert.equal(res.story.steps[0].within, null);
+    assert.match(res.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+    assert.equal(res.story.steps[1].name, "Host Next");
+  }
+
+  // 8. Duplicate unnamed iframes cannot be identified without ordinal -> insert in-place iframe guard and mark incomplete
+  const dupFrames = await runCaptureSession({
+    url: `${base}/dup-unnamed-frames`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.frameLocator("iframe").nth(1).locator("#act").click();
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(dupFrames.story.steps.length, 2);
+  assert.equal(dupFrames.story.steps[0].action, "focus");
+  assert.equal(dupFrames.story.steps[0].within, null);
+  assert.match(dupFrames.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+  assert.equal(dupFrames.story.steps[1].name, "Host Next");
+});
+
+test("capture locates controls by true accessible name or stable unique identity, blocks distractor and ordinal misclicks, and keeps simple stories working", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-accname-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const hits = [];
+  let hideExactAdd = false;
+
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://127.0.0.1");
+    if (reqUrl.pathname === "/hit") {
+      hits.push(reqUrl.searchParams.get("k"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const helper = `<script>function hit(k){fetch('/hit?k='+encodeURIComponent(k),{keepalive:true})}</script>`;
+    if (reqUrl.pathname === "/happy") {
+      return res.end(`<!doctype html>${helper}
+        <style>
+          .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+          .prefix::before { content: "New "; }
+          .alt-empty::before { content: "★ " / ""; }
+        </style>
+        <button onclick="hit('ah-save')"><span aria-hidden="true">★</span> Save</button>
+        <button onclick="hit('save-all')">Save all</button>
+        <button onclick="hit('svg-settings')"><svg viewBox="0 0 16 16"><title>Settings</title><rect width="16" height="16"/></svg></button>
+        <button onclick="hit('svg-ah')"><svg aria-hidden="true"><title>Noise</title></svg> Export</button>
+        <button class="prefix" onclick="hit('new-item')">Item</button>
+        <button onclick="hit('plain-item')">Item</button>
+        <button class="alt-empty" onclick="hit('fav')">Favorite</button>
+        <button onclick="hit('multi-icon')"><i aria-hidden="true">star</i><i aria-hidden="true">check</i></button>
+        <button onclick="hit('single-icon')"><i aria-hidden="true">star</i></button>
+        <button onclick="hit('sr-alpha')"><i aria-hidden="true">delete</i><span class="sr-only">Delete Alpha</span></button>
+        <button onclick="hit('sr-beta')"><i aria-hidden="true">delete</i><span class="sr-only">Delete Beta</span></button>
+        <span id="l-billing" hidden>Billing</span>
+        <button id="lby-self" aria-labelledby="lby-self l-billing" onclick="hit('lby-del-billing')">Delete</button>
+        <ul id="items">
+          <li><span>Alpha</span><button onclick="hit('li-alpha')"><span aria-hidden="true">✕</span> Remove</button><button onclick="hit('li-alpha-all')">Remove all</button></li>
+          <li><span>Beta</span><button onclick="hit('li-beta')"><span aria-hidden="true">✕</span> Remove</button><button onclick="hit('li-beta-all')">Remove all</button></li>
+        </ul>
+        <table id="invoices">
+          <tr><td>Invoice 101</td><td><button onclick="hit('inv-101')"><svg><title>Download</title></svg></button></td></tr>
+          <tr><td>Invoice 102</td><td><button onclick="hit('inv-102')"><svg><title>Download</title></svg></button></td></tr>
+        </table>
+        <div role="row"><span>Team Gamma</span><button onclick="hit('aria-row-gamma')">Open</button></div>
+        <div role="row"><span>Team Delta</span><button onclick="hit('aria-row-delta')">Open</button></div>`);
+    }
+    if (reqUrl.pathname === "/collisions") {
+      return res.end(`<!doctype html>${helper}
+        <span id="l-dup" hidden>Confirm</span>
+        <button onclick="hit('wrong-svg')"><svg><title>Duplicate</title></svg></button>
+        <button data-target="dup-text" onclick="hit('right-text')">Duplicate</button>
+        <button aria-labelledby="l-dup" onclick="hit('wrong-lby')">Other</button>
+        <button data-target="confirm-text" onclick="hit('right-confirm')">Confirm</button>
+        <button onclick="hit('multi')"><i aria-hidden="true">bolt</i><i aria-hidden="true">plus</i></button>
+        <button data-target="single-bolt" onclick="hit('single')"><i aria-hidden="true">bolt</i></button>
+        <div>
+          <button onclick="hit('nameless-1')"><svg width="16" height="16"><rect width="16" height="16"/></svg></button>
+          <button data-target="nameless-2" onclick="hit('nameless-2')"><svg width="16" height="16"><circle cx="8" cy="8" r="8"/></svg></button>
+        </div>`);
+    }
+    if (reqUrl.pathname === "/add-all") {
+      return res.end(`<!doctype html>${helper}
+        <button onclick="hit('add-all')">Add all</button>
+        <button ${hideExactAdd ? "hidden" : ""} onclick="hit('add')">Add</button>`);
+    }
+    res.end("<!doctype html>ok");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Happy path across aria-hidden+text, svg title, CSS ::before/alt, multi-icon, sr-only, aria-labelledby, list, table, and ARIA row
+  const happy = await runCaptureSession({
+    url: `${base}/happy`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await page.getByRole("button", { name: "Export", exact: true }).click();
+      await page.getByRole("button", { name: "New Item", exact: true }).click();
+      await page.getByRole("button", { name: "Item", exact: true }).click();
+      await page.getByRole("button", { name: "Favorite", exact: true }).click();
+      await page.locator("button:has([aria-hidden='true']:text-is('star')):has([aria-hidden='true']:text-is('check'))").click();
+      await page.getByRole("button", { name: "Delete Beta", exact: true }).click();
+      await page.getByRole("button", { name: "Delete Billing", exact: true }).click();
+      await page.locator("#items li").nth(1).getByRole("button", { name: "Remove", exact: true }).click();
+      await page.locator("#invoices tr").nth(1).getByRole("button", { name: "Download", exact: true }).click();
+      await page.locator('[role="row"]').nth(1).getByRole("button", { name: "Open", exact: true }).click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(inspectConfig(happy.story, { kind: "story" }).ok, true);
+  assert.equal(happy.story.steps.every((s) => s.strictTarget === true), true);
+  assert.deepEqual(
+    happy.story.steps.slice(0, 9).map((s) => s.name || s.selector),
+    [
+      "Save",
+      "Settings",
+      "Export",
+      "New Item",
+      "Item",
+      "Favorite",
+      'button:has([aria-hidden="true"]:text-is("star")):has([aria-hidden="true"]:text-is("check"))',
+      "Delete Beta",
+      "Delete Billing",
+    ],
+  );
+  assert.equal(happy.story.steps[9].name, "Remove");
+  assert.match(happy.story.steps[9].within, /Beta/);
+  assert.equal(happy.story.steps[10].name, "Download");
+  assert.match(happy.story.steps[10].within, /Invoice 102/);
+  assert.equal(happy.story.steps[11].name, "Open");
+  assert.match(happy.story.steps[11].within, /role="row"/);
+
+  const happyPath = path.join(dir, "happy.json");
+  await writeFile(happyPath, JSON.stringify({ ...happy.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: happyPath, headless: true, out: path.join(dir, "out-happy") }, { command: "preview" });
+  assert.deepEqual(hits, [
+    "ah-save", "svg-settings", "svg-ah", "new-item", "plain-item", "fav",
+    "multi-icon", "sr-beta", "lby-del-billing", "li-beta", "inv-102", "aria-row-delta",
+  ]);
+
+  // 2. Collisions & nameless duplicates must fail closed (positional + strictTarget -> blocked with 0 hits)
+  for (const attr of ["dup-text", "confirm-text", "single-bolt", "nameless-2"]) {
+    const res = await runCaptureSession({
+      url: `${base}/collisions`,
+      headless: true,
+      onReady: async ({ page }) => {
+        await page.locator(`button[data-target="${attr}"]`).click();
+        await page.locator("#__tabretake_capture_hud #save").click();
+      },
+    });
+    assert.equal(res.story.steps.length, 1);
+    assert.equal(res.story.steps[0].strictTarget, true);
+    assert.match(res.story.steps[0].selector || "", /:nth-of-type\(/);
+    const cfg = path.join(dir, `collision-${attr}.json`);
+    await writeFile(cfg, JSON.stringify({ ...res.story, initialWait: 0, tail: 30 }, null, 2));
+    hits.length = 0;
+    await assert.rejects(
+      executeRecord({ config: cfg, headless: true, out: path.join(dir, `out-${attr}`) }, { command: "preview" }),
+      (error) => {
+        assert.equal(error.code, "CAPTURE_INCOMPLETE");
+        assert.equal(error.step?.index, 0);
+        assert.equal(error.recovery, undefined);
+        return true;
+      },
+    );
+    await assert.rejects(
+      runCapturedStory(
+        { "media-out": path.join(dir, `out-run-${attr}`), "no-gif": true },
+        { storyPath: cfg, reporter: { log() {}, warn() {} } },
+      ),
+      { code: "CAPTURE_INCOMPLETE", stage: "capture" },
+    );
+    assert.deepEqual(hits, [], `${attr} collision must produce zero misclicks`);
+  }
+
+  // 3. Top-level Add vs Add all: captured story sets strictTarget:true and NEVER misclicks Add all when Add disappears
+  hideExactAdd = false;
+  const addRes = await runCaptureSession({
+    url: `${base}/add-all`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(addRes.story.steps[0].strictTarget, true);
+  assert.equal(addRes.story.steps[0].role, "button");
+  assert.equal(addRes.story.steps[0].name, "Add");
+  const addPath = path.join(dir, "add-strict.json");
+  await writeFile(addPath, JSON.stringify({ ...addRes.story, initialWait: 0, tail: 50, steps: [{ ...addRes.story.steps[0], timeout: 250 }] }));
+  hits.length = 0;
+  await executeRecord({ config: addPath, headless: true, out: path.join(dir, "out-add-ok") }, { command: "preview" });
+  assert.deepEqual(hits, ["add"]);
+
+  hideExactAdd = true;
+  hits.length = 0;
+  await assert.rejects(
+    executeRecord({ config: addPath, headless: true, out: path.join(dir, "out-add-miss") }, { command: "preview" }),
+    { code: "TARGET_NOT_FOUND" },
+  );
+  assert.deepEqual(hits, [], "captured Add must NEVER misclick Add all");
+
+  // 4. Hand-written simple story without strictTarget stays usable
+  hideExactAdd = false;
+  const simplePath = path.join(dir, "simple-handwritten.json");
+  await writeFile(simplePath, JSON.stringify({
+    url: `${base}/add-all`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 30,
+    steps: [{ action: "click", name: "Add", pause: 50 }],
+  }));
+  hits.length = 0;
+  await executeRecord({ config: simplePath, headless: true, out: path.join(dir, "out-simple") }, { command: "preview" });
+  assert.deepEqual(hits, ["add"]);
+});
+
+test("captureToFile checks extraOutputs conflicts for login state directory, render assets, and non-run outputs", { timeout: 30000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-extra-out-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const mediaOut = path.join(dir, "media");
+  const existingDir = path.join(dir, "existing-dir");
+  await mkdir(path.join(mediaOut, "assets"), { recursive: true });
+  await mkdir(existingDir, { recursive: true });
+  await writeFile(
+    path.join(mediaOut, "last-success.json"),
+    JSON.stringify({ artifacts: [{ kind: "gif", path: "demo.gif" }] }),
+  );
+
+  let loginOpens = 0;
+  let sessionOpens = 0;
+  const spyDeps = {
+    loginAndSave: async () => { loginOpens += 1; throw new Error("loginAndSave must not run"); },
+    runCaptureSession: async () => { sessionOpens += 1; throw new Error("runCaptureSession must not run"); },
+    runCapturedStory: async () => { throw new Error("runCapturedStory must not run"); },
+  };
+  const url = "http://127.0.0.1:1/";
+  const origIsTTY = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    const conflicts = [
+      // Non-run directory and overlap conflicts
+      ["--url", url, "--force", "--out", existingDir],
+      ["--url", url, "--force", "--login", "--save-state", existingDir, "--out", path.join(dir, "s1.json")],
+      ["--url", url, "--force", "--login", "--save-state", path.join(dir, "nest"), "--out", path.join(dir, "nest", "story.json")],
+      ["--url", url, "--force", "--login", "--save-state", path.join(dir, "nest2", "auth.json"), "--out", path.join(dir, "nest2")],
+      // Run conflicts with render assets, mediaOut directory/parent, and obsolete exports
+      ["--url", url, "--force", "--login", "--run", "--no-gif", "--media-out", mediaOut, "--save-state", path.join(mediaOut, "assets", "auth.json"), "--out", path.join(dir, "s2.json")],
+      ["--url", url, "--force", "--login", "--run", "--no-gif", "--media-out", mediaOut, "--save-state", path.join(mediaOut, "assets"), "--out", path.join(dir, "s3.json")],
+      ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--out", path.join(mediaOut, "assets", "story.json")],
+      ["--url", url, "--force", "--login", "--run", "--no-gif", "--media-out", mediaOut, "--save-state", mediaOut, "--out", path.join(dir, "s4.json")],
+      ["--url", url, "--force", "--login", "--run", "--no-gif", "--media-out", mediaOut, "--save-state", dir, "--out", path.join(dir, "s5.json")],
+      ["--url", url, "--force", "--login", "--run", "--no-gif", "--media-out", mediaOut, "--save-state", path.join(mediaOut, "demo.gif"), "--out", path.join(dir, "s6.json")],
+    ];
+    for (const args of conflicts) {
+      await assert.rejects(capture(args, spyDeps), { code: "OUTPUT_CONFLICT" }, `expected OUTPUT_CONFLICT for ${args.join(" ")}`);
+    }
+    assert.equal(loginOpens, 0);
+    assert.equal(sessionOpens, 0);
+
+    // Non-run valid distinct paths succeed and mark incomplete drafts without Next:
+    const draftOut = path.join(dir, "sub", "draft.json");
+    const loginOut = path.join(dir, "session.json");
+    const logged = [];
+    const origLog = console.log;
+    const origErr = console.error;
+    console.log = (...a) => logged.push(["out", a.join(" ")]);
+    console.error = (...a) => logged.push(["err", a.join(" ")]);
+    try {
+      await capture(
+        ["--url", url, "--force", "--login", "--save-state", loginOut, "--out", draftOut],
+        {
+          loginAndSave: async (_u, opts) => opts.statePath,
+          runCaptureSession: async () => ({
+            discarded: false,
+            story: buildCapturedStory({
+              url,
+              rawEvents: [{ action: "click", selector: "button:nth-of-type(2)", strictTarget: true, at: 100 }],
+            }),
+          }),
+        },
+      );
+    } finally {
+      console.log = origLog;
+      console.error = origErr;
+    }
+    assert.ok(JSON.parse(await readFile(draftOut, "utf8")).steps[0].strictTarget === true);
+    assert.equal(logged.some(([, line]) => /Next:\s*tabretake run/i.test(line)), false, "incomplete draft must not print Next:");
+    assert.equal(logged.some(([ch, line]) => ch === "err" && /manual completion|incomplete/i.test(line)), true);
+  } finally {
+    if (origIsTTY) Object.defineProperty(process.stdin, "isTTY", origIsTTY);
+    else delete process.stdin.isTTY;
+  }
+});
+
+test("runCapturedStory blocks incomplete stories before replay and only offers rerun when safe before side effects", { timeout: 30000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-run-captured-safe-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const hits = [];
+  const server = createServer((req, res) => {
+    if (req.url === "/mutate") {
+      hits.push("mutate");
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end('<!doctype html><button id="go" onclick="fetch(\'/mutate\',{keepalive:true})">Go</button>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. Failure on step 1 AFTER step 0 already mutated server state must NOT suggest Retry: tabretake run
+  const afterMutatePath = path.join(dir, "after-mutate.json");
+  await writeFile(afterMutatePath, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "click", selector: "#go", pause: 50 },
+      { action: "click", selector: "#missing-after-mutate", timeout: 180, pause: 50 },
+    ],
+  }));
+  hits.length = 0;
+  await assert.rejects(
+    runCapturedStory(
+      { "media-out": path.join(dir, "out-mutate"), "no-gif": true },
+      { storyPath: afterMutatePath, reporter: { log() {}, warn() {} } },
+    ),
+    (error) => {
+      assert.equal(error.code, "TARGET_NOT_FOUND");
+      assert.equal(error.step?.index, 1);
+      assert.equal(error.recovery?.command, undefined, "must not suggest rerun after step 0 already ran");
+      assert.equal(error.recovery?.args, undefined);
+      assert.equal(
+        error.recovery?.actionsExecuted === true || error.recovery?.actionsMayHaveExecuted === true,
+        true,
+        "recovery must mark actionsExecuted or actionsMayHaveExecuted",
+      );
+      assert.equal(error.recovery?.storyPath, afterMutatePath);
+      assert.doesNotMatch(error.hint || "", /Retry:\s*tabretake run/i);
+      assert.match(error.hint || "", /Story saved:/);
+      return true;
+    },
+  );
+  assert.deepEqual(hits, ["mutate"]);
+
+  // 2. Incomplete story with within:null (non-placeholder) or strictTarget positional selector is rejected pre-replay
+  for (const [name, step] of [
+    ["within-null", { action: "click", within: null, selector: "button" }],
+    ["strict-nth", { action: "click", selector: "div > button:nth-of-type(2)", strictTarget: true }],
+  ]) {
+    const p = path.join(dir, `${name}.json`);
+    await writeFile(p, JSON.stringify({ url, viewport: { width: 480, height: 320 }, steps: [step] }));
+    hits.length = 0;
+    await assert.rejects(
+      runCapturedStory(
+        { "media-out": path.join(dir, `out-${name}`), "no-gif": true },
+        { storyPath: p, reporter: { log() {}, warn() {} } },
+      ),
+      (error) => {
+        assert.equal(error.code, "CAPTURE_INCOMPLETE");
+        assert.equal(error.stage, "capture");
+        assert.equal(error.step?.index, 0);
+        assert.equal(error.recovery, undefined);
+        assert.doesNotMatch(error.hint || "", /Retry:\s*tabretake run/i);
+        return true;
+      },
+    );
+    assert.deepEqual(hits, []);
+  }
+
+  // 3. Safe failure BEFORE first action executes (step 0 TARGET_NOT_FOUND) keeps retryable run recovery
+  const safeFailPath = path.join(dir, "safe-step0.json");
+  await writeFile(safeFailPath, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 30,
+    steps: [{ action: "click", selector: "#never-there", timeout: 180, pause: 30 }],
+  }));
+  hits.length = 0;
+  await assert.rejects(
+    runCapturedStory(
+      { "media-out": path.join(dir, "out-safe0"), "no-gif": true },
+      { storyPath: safeFailPath, reporter: { log() {}, warn() {} } },
+    ),
+    (error) => {
+      assert.equal(error.code, "TARGET_NOT_FOUND");
+      assert.equal(error.stage, "replay");
+      assert.equal(error.recovery?.command, "run");
+      assert.ok(Array.isArray(error.recovery?.args));
+      assert.equal(error.recovery?.storyPath, safeFailPath);
+      assert.match(error.hint || "", /Retry:\s*tabretake run/i);
+      assert.match(error.hint || "", /Story saved:/);
+      return true;
+    },
+  );
+  assert.deepEqual(hits, []);
+
+  // 4. Non-run capture --json on incomplete story saves draft, reports incomplete:true, and omits Next:
+  const jsonDraftPath = path.join(dir, "json-draft.json");
+  const stdoutLines = [];
+  const stderrLines = [];
+  const origLog = console.log;
+  const origErr = console.error;
+  console.log = (...a) => stdoutLines.push(a.join(" "));
+  console.error = (...a) => stderrLines.push(a.join(" "));
+  try {
+    await capture(
+      ["--url", url, "--force", "--json", "--out", jsonDraftPath],
+      {
+        runCaptureSession: async () => ({
+          discarded: false,
+          story: buildCapturedStory({
+            url,
+            rawEvents: [{
+              action: "focus",
+              within: null,
+              selector: "iframe",
+              matchText: "Manual step required: iframe click could not be resolved reliably",
+              caption: "Manual step required: iframe click could not be resolved reliably",
+              at: 100,
+            }],
+          }),
+        }),
+      },
+    );
+  } finally {
+    console.log = origLog;
+    console.error = origErr;
+  }
+  const jsonReport = JSON.parse(stdoutLines.at(-1));
+  assert.equal(jsonReport.ok, true);
+  assert.equal(jsonReport.incomplete, true);
+  assert.equal(jsonReport.manualStepCount, 1);
+  assert.equal(stderrLines.some((line) => /Next:\s*tabretake run/i.test(line)), false);
+  assert.equal(stderrLines.some((line) => /manual completion/i.test(line)), true);
+
+  // 5. Pre-browser errors carrying error.step (UPLOAD_FILE_MISSING, OUTPUT_CONFLICT on screenshot) stay retryable
+  const missingUploadPath = path.join(dir, "missing-upload.json");
+  await writeFile(missingUploadPath, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    steps: [
+      { action: "click", selector: "#go" },
+      { action: "upload", selector: "#file", file: "does-not-exist.txt" },
+    ],
+  }));
+  hits.length = 0;
+  await assert.rejects(
+    runCapturedStory(
+      { "media-out": path.join(dir, "out-missing-upload"), "no-gif": true, "allow-upload": ["does-not-exist.txt"] },
+      { storyPath: missingUploadPath, reporter: { log() {}, warn() {} } },
+    ),
+    (error) => {
+      assert.equal(error.code, "UPLOAD_FILE_MISSING");
+      assert.equal(error.step?.index, 1);
+      assert.equal(error.recovery?.command, "run");
+      assert.equal(error.recovery?.actionsMayHaveExecuted, undefined);
+      assert.equal(error.recovery?.storyPath, missingUploadPath);
+      return true;
+    },
+  );
+  assert.deepEqual(hits, []);
+
+  const shotConflictDir = path.join(dir, "shot-conflict");
+  const shotStoryPath = path.join(dir, "shot-conflict.json");
+  await writeFile(shotStoryPath, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    steps: [
+      { action: "click", selector: "#go" },
+      { action: "screenshot", file: "record.json" },
+    ],
+  }));
+  hits.length = 0;
+  await assert.rejects(
+    runCapturedStory(
+      { "media-out": shotConflictDir, "no-gif": true },
+      { storyPath: shotStoryPath, reporter: { log() {}, warn() {} } },
+    ),
+    (error) => {
+      assert.equal(error.code, "OUTPUT_CONFLICT");
+      assert.equal(error.step?.index, 1);
+      assert.equal(error.recovery?.command, "run");
+      assert.equal(error.recovery?.actionsMayHaveExecuted, undefined);
+      return true;
+    },
+  );
+  assert.deepEqual(hits, []);
+});
+
+test("capture guards transferred/ambiguous iframes, never fabricates detach clicks, preserves slow/label/late steps, and keeps step order", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-r4-frames-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  const hits = [];
+  let hitWaiters = [];
+  const recordHit = (k) => {
+    hits.push(k);
+    hitWaiters = hitWaiters.filter((fn) => !fn(k));
+  };
+  const waitForHit = (expected, timeoutMs = 5000) => {
+    if (hits.includes(expected)) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out waiting for hit ${expected}`)), timeoutMs);
+      hitWaiters.push((k) => {
+        if (k === expected) { clearTimeout(timer); resolve(); return true; }
+        return false;
+      });
+    });
+  };
+
+  const xServer = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/xhit") {
+      recordHit(u.searchParams.get("k"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (u.pathname === "/xf-click") {
+      return res.end(`<!doctype html>
+        <button id="xbtn" type="button" onclick="fetch('/xhit?k=click-' + encodeURIComponent(window.name || 'unnamed'), {keepalive:true}); window.parent.postMessage('del-first', '*');">Cross Click</button>`);
+    }
+    res.end(`<!doctype html>
+      <button id="xbtn" type="button" onmousedown="fetch('/xhit?k=md-' + encodeURIComponent(window.name || 'unnamed'), {keepalive:true}); window.parent.postMessage('del-first', '*');">Cross Down</button>`);
+  });
+  await new Promise((resolve) => xServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { xServer.closeAllConnections(); xServer.close(resolve); }));
+  const xBase = `http://127.0.0.1:${xServer.address().port}`;
+
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/hit") {
+      recordHit(u.searchParams.get("k"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const s = `<script>function hit(k){fetch('/hit?k='+encodeURIComponent(k),{keepalive:true})}</script>`;
+
+    if (u.pathname === "/same-src-frame") {
+      return res.end(`<!doctype html>${s}
+        <button id="act" type="button" onclick="hit(window.frameElement?.dataset.tag || 'X'); window.frameElement?.remove();">Do Slot</button>`);
+    }
+    if (u.pathname === "/id-transfer") {
+      return res.end(`<!doctype html>${s}
+        <button id="swap" type="button" onclick="
+          const a = document.getElementById('active-slot');
+          a.removeAttribute('id');
+          const b = document.createElement('iframe');
+          b.id = 'active-slot';
+          b.dataset.tag = 'B';
+          b.src = '/same-src-frame';
+          b.style = 'width:200px;height:60px';
+          document.body.append(b);
+        ">Swap</button>
+        <iframe id="active-slot" data-tag="A" src="/same-src-frame" style="width:200px;height:60px"></iframe>`);
+    }
+    if (u.pathname === "/xname-transfer-md" || u.pathname === "/xname-transfer-click") {
+      const targetPath = u.pathname.endsWith("-click") ? "/xf-click" : "/xf-md";
+      return res.end(`<!doctype html>${s}
+        <button id="swap" type="button" onclick="
+          const a = document.querySelector('iframe[name=slot]');
+          a.removeAttribute('name');
+          const b = document.createElement('iframe');
+          b.name = 'slot';
+          b.src = '${xBase}${targetPath}';
+          b.style = 'width:200px;height:60px';
+          document.body.append(b);
+        ">Swap</button>
+        <iframe name="slot" src="${xBase}${targetPath}" style="width:200px;height:60px"></iframe>
+        <script>
+          window.addEventListener('message', (e) => {
+            if (e.data === 'del-first') document.querySelector('iframe:not([name])')?.remove();
+          });
+        </script>`);
+    }
+    if (u.pathname === "/nested-inner") {
+      return res.end(`<!doctype html>${s}
+        <button id="del-inner" type="button" onclick="hit('inner'); window.top.document.querySelectorAll('iframe')[1]?.remove();">Inner Delete</button>`);
+    }
+    if (u.pathname === "/nested-outer-same") {
+      return res.end(`<!doctype html><iframe id="inner" src="/nested-inner" style="width:180px;height:60px"></iframe>`);
+    }
+    if (u.pathname === "/nested-prepend") {
+      return res.end(`<!doctype html>${s}
+        <button id="prepend" type="button" onclick="
+          const dup = document.createElement('iframe');
+          dup.src = '/nested-outer-same';
+          dup.style = 'width:200px;height:80px';
+          document.body.prepend(dup);
+        ">Add Outer</button>
+        <iframe src="/nested-outer-same" style="width:200px;height:80px"></iframe>`);
+    }
+    if (u.pathname === "/ephemeral-frame") {
+      return res.end(`<!doctype html>${s}<button id="danger" type="button" onclick="hit('danger')">Danger</button>`);
+    }
+    if (u.pathname === "/unrelated-remove") {
+      return res.end(`<!doctype html>${s}
+        <iframe id="ephemeral" src="/ephemeral-frame" style="width:200px;height:60px"></iframe>
+        <button id="host-only" type="button" onclick="hit('host-only')">Host Only</button>`);
+    }
+    if (u.pathname === "/slow-frame") {
+      return res.end(`<!doctype html>${s}
+        <button id="slow-del" type="button" onmouseup="hit('slow-del'); window.frameElement?.remove();">Slow Delete</button>`);
+    }
+    if (u.pathname === "/slow-press") {
+      return res.end(`<!doctype html>${s}
+        <iframe id="slow-f" src="/slow-frame" style="width:200px;height:60px"></iframe>
+        <button id="next" type="button" onclick="hit('next')">Next</button>`);
+    }
+    if (u.pathname === "/label-frame") {
+      return res.end(`<!doctype html>${s}
+        <label id="lbl" for="cb" onmouseup="hit('lbl-del'); window.frameElement?.remove();">Accept</label>
+        <input id="cb" type="checkbox">`);
+    }
+    if (u.pathname === "/label-press") {
+      return res.end(`<!doctype html>${s}
+        <iframe id="lbl-f" src="/label-frame" style="width:200px;height:60px"></iframe>
+        <button id="next" type="button" onclick="hit('next')">Next</button>`);
+    }
+    if (u.pathname === "/late-step") {
+      return res.end(`<!doctype html>${s}<input id="late-note" type="text">`);
+    }
+    if (u.pathname === "/f1") {
+      return res.end(`<!doctype html>${s}<button id="b1" type="button" onclick="hit('click-1')">Act 1</button>`);
+    }
+    if (u.pathname === "/f2") {
+      return res.end(`<!doctype html>${s}<button id="b2" type="button" onmousedown="hit('last'); window.frameElement?.remove();">Last Delete</button>`);
+    }
+    if (u.pathname === "/order-f1-mid-f2") {
+      return res.end(`<!doctype html>${s}
+        <iframe id="f1" src="/f1" style="width:180px;height:60px"></iframe>
+        <button id="mid" type="button" onclick="hit('mid')">Middle</button>
+        <iframe id="f2" src="/f2" style="width:180px;height:60px"></iframe>`);
+    }
+    res.end("<!doctype html>ok");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const assertBlockedNoHits = async (name, story) => {
+    const cfg = path.join(dir, `${name}.json`);
+    await writeFile(cfg, JSON.stringify({ ...story, initialWait: 0, tail: 50 }, null, 2));
+    hits.length = 0;
+    hitWaiters = [];
+    await assert.rejects(
+      executeRecord({ config: cfg, headless: true, out: path.join(dir, `out-${name}`) }, { command: "preview" }),
+      { code: "CAPTURE_INCOMPLETE" },
+    );
+    assert.deepEqual(hits, [], `${name}: blocked story must produce zero replay hits`);
+  };
+
+  // P1-1a: same-origin id transferred to sibling B -> must guard incomplete and never misclick B
+  hits.length = 0;
+  hitWaiters = [];
+  const idTransfer = await runCaptureSession({
+    url: `${base}/id-transfer`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator("#swap").click();
+      await page.waitForSelector('iframe[data-tag="B"]');
+      await page.frameLocator('iframe[data-tag="A"]').locator("#act").click();
+      await waitForHit("A");
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["A"]);
+  assert.equal(idTransfer.story.steps.length, 2);
+  assert.equal(idTransfer.story.steps[1].within, null);
+  assert.notEqual(idTransfer.story.steps[1].frame, "#active-slot");
+  assert.match(idTransfer.story.steps[1].matchText || "", /^Manual step required: iframe/i);
+  await assertBlockedNoHits("id-transfer", idTransfer.story);
+
+  // P1-1b: cross-origin name transferred to identical-URL sibling B (both onclick and onmousedown)
+  for (const mode of ["click", "md"]) {
+    hits.length = 0;
+    hitWaiters = [];
+    const xTransfer = await runCaptureSession({
+      url: `${base}/xname-transfer-${mode}`,
+      headless: true,
+      onReady: async ({ page }) => {
+        await page.locator("#swap").click();
+        await page.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
+        await page.waitForTimeout(120);
+        const box = await page.frameLocator("iframe:not([name])").locator("#xbtn").boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.waitForTimeout(60);
+        await page.mouse.up();
+        await page.waitForFunction(() => document.querySelectorAll("iframe").length === 1);
+        await page.locator("#__tabretake_capture_hud #save").click();
+      },
+    });
+    assert.equal(xTransfer.story.steps.length, 2, `xname-${mode}: expected 2 steps`);
+    assert.equal(xTransfer.story.steps[1].within, null);
+    assert.notEqual(xTransfer.story.steps[1].frame, 'iframe[name="slot"]');
+    assert.match(xTransfer.story.steps[1].matchText || "", /^Manual step required: iframe/i);
+    await assertBlockedNoHits(`xname-${mode}`, xTransfer.story);
+  }
+
+  // P1-1c: nested outer becomes ambiguous after prepending same-src sibling outer
+  hits.length = 0;
+  hitWaiters = [];
+  const nestedAmbig = await runCaptureSession({
+    url: `${base}/nested-prepend`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator("#prepend").click();
+      await page.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
+      await page.frameLocator("iframe").nth(1).frameLocator("#inner").locator("#del-inner").click();
+      await waitForHit("inner");
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["inner"]);
+  assert.equal(nestedAmbig.story.steps.length, 2);
+  assert.equal(nestedAmbig.story.steps[1].within, null);
+  assert.match(nestedAmbig.story.steps[1].matchText || "", /^Manual step required: iframe/i);
+  await assertBlockedNoHits("nested-prepend", nestedAmbig.story);
+
+  // P1-2: mouse.down() + unrelated host remove() must NOT fabricate a real click on Danger
+  hits.length = 0;
+  hitWaiters = [];
+  const unconfirmed = await runCaptureSession({
+    url: `${base}/unrelated-remove`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const box = await page.frameLocator("#ephemeral").locator("#danger").boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(50);
+      await page.evaluate(() => document.getElementById("ephemeral")?.remove());
+      await page.mouse.up();
+      await page.locator("#host-only").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["host-only"]);
+  assert.equal(unconfirmed.story.steps.some((st) => st.action === "click" && st.name === "Danger"), false);
+  assert.equal(unconfirmed.story.steps.length, 2);
+  assert.equal(unconfirmed.story.steps[0].within, null);
+  assert.match(unconfirmed.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+  assert.equal(unconfirmed.story.steps[1].name, "Host Only");
+  await assertBlockedNoHits("unrelated-remove", unconfirmed.story);
+
+  // P1-3a: slow 900ms hold + onmouseup self-delete must keep in-place guard (never drop)
+  hits.length = 0;
+  hitWaiters = [];
+  const slowPress = await runCaptureSession({
+    url: `${base}/slow-press`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const box = await page.frameLocator("#slow-f").locator("#slow-del").boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(900);
+      await page.mouse.up();
+      await waitForHit("slow-del");
+      await page.locator("#next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["slow-del", "next"]);
+  assert.equal(slowPress.story.steps.length, 2);
+  assert.equal(slowPress.story.steps[0].within, null);
+  assert.match(slowPress.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+  assert.equal(slowPress.story.steps[1].name, "Next");
+  await assertBlockedNoHits("slow-press", slowPress.story);
+
+  // P1-3b: <label for="cb"> onmouseup self-delete must keep in-place guard (never drop)
+  hits.length = 0;
+  hitWaiters = [];
+  const labelPress = await runCaptureSession({
+    url: `${base}/label-press`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.frameLocator("#lbl-f").locator("#lbl").click();
+      await waitForHit("lbl-del");
+      await page.locator("#next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["lbl-del", "next"]);
+  assert.equal(labelPress.story.steps.length, 2);
+  assert.equal(labelPress.story.steps[0].within, null);
+  assert.match(labelPress.story.steps[0].matchText || "", /^Manual step required: iframe/i);
+  assert.equal(labelPress.story.steps[1].name, "Next");
+  await assertBlockedNoHits("label-press", labelPress.story);
+
+  // P1-3c: late in-flight non-pressToken step arriving right as finish(false) starts is preserved
+  const lateStep = await runCaptureSession({
+    url: `${base}/late-step`,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.locator("#late-note").click();
+      await page.keyboard.type("kept");
+      await page.keyboard.press("Enter");
+      finish(false);
+    },
+  });
+  assert.deepEqual(lateStep.story.steps.map((s) => s.action), ["type", "press"]);
+  assert.equal(lateStep.story.steps[0].value, "kept");
+  assert.equal(lateStep.story.steps[1].key, "Enter");
+
+  // P1-4: f1 (slow resolve) -> Middle -> f2 (mousedown self-delete) preserves exact chronological order
+  hits.length = 0;
+  hitWaiters = [];
+  const ordered = await runCaptureSession({
+    url: `${base}/order-f1-mid-f2`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const f1 = page.frames().find((f) => f.url().endsWith("/f1"));
+      const orig = f1.frameElement.bind(f1);
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      f1.frameElement = async () => { await gate; return orig(); };
+      await page.frameLocator("#f1").locator("#b1").click();
+      await page.locator("#mid").click();
+      await page.frameLocator("#f2").locator("#b2").click();
+      await waitForHit("last");
+      setTimeout(release, 120);
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(ordered.story.steps.length, 3);
+  assert.equal(ordered.story.steps[0].frame, "#f1");
+  assert.equal(ordered.story.steps[0].name, "Act 1");
+  assert.equal(ordered.story.steps[1].name, "Middle");
+  assert.equal(ordered.story.steps[2].within, null);
+  assert.match(ordered.story.steps[2].matchText || "", /^Manual step required: iframe/i);
+});
+
+test("capture matches Playwright AccName for inline icons, presentation roles, inert duplicates, transient classes, and uppercase rows", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-r4-locators-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  const hits = [];
+  let activeOnSecond = false;
+  let reverseRows = false;
+  const img = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/hit") {
+      hits.push(u.searchParams.get("k"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const s = `<script>function hit(k){fetch('/hit?k='+encodeURIComponent(k),{keepalive:true})}</script>`;
+    if (u.pathname === "/active-migrate") {
+      return res.end(`<!doctype html>${s}
+        <button class="btn${activeOnSecond ? "" : " active"}" data-which="1" onclick="hit('btn-1')">Save</button>
+        <button class="btn${activeOnSecond ? " active" : ""}" data-which="2" onclick="hit('btn-2')">Save</button>`);
+    }
+    if (u.pathname === "/card-active") {
+      const cards = [
+        `<div class="card${activeOnSecond ? "" : " active"}"><span>Alpha</span><button onclick="hit('card-alpha')">Open</button></div>`,
+        `<div class="card${activeOnSecond ? " active" : ""}"><span>Beta</span><button onclick="hit('card-beta')">Open</button></div>`,
+      ];
+      if (reverseRows) cards.reverse();
+      return res.end(`<!doctype html>${s}<section>${cards.join("")}</section>`);
+    }
+    if (u.pathname === "/parity") {
+      const rows = [
+        `<li><span style="text-transform:uppercase">Alpha</span><button onclick="hit('row-alpha')">Open</button></li>`,
+        `<li><span style="text-transform:uppercase">Beta</span><button onclick="hit('row-beta')">Open</button></li>`,
+      ];
+      if (reverseRows) rows.reverse();
+      return res.end(`<!doctype html>${s}
+        <style>.ib::before { content: "+"; display: inline-block; }</style>
+        <button id="svg-ns" onclick="hit('svg-ns')"><svg viewBox="0 0 10 10"><title>Gear</title></svg>Settings</button>
+        <button id="img-ns" onclick="hit('img-ns')"><img alt="Trash" src="${img}">Delete</button>
+        <button id="ib-tip" onclick="hit('ib-tip')"><span style="display:inline-block" title="Tip"></span>Go</button>
+        <button id="ib-pseudo" onclick="hit('ib-pseudo')"><i class="ib"></i>Push</button>
+        <button id="pres-aria" onclick="hit('pres-aria')"><svg role="presentation" aria-label="Badge"><title>T</title></svg>Alerts</button>
+        <button id="pres-img" onclick="hit('pres-img')"><img role="presentation" alt="Icon" src="${img}">Keep</button>
+        <button id="plain-keep" onclick="hit('plain-keep')">Keep</button>
+        <button id="pres-span" onclick="hit('pres-span')"><span role="presentation" title="Tip"></span>Hold</button>
+        <button id="plain-hold" onclick="hit('plain-hold')">Hold</button>
+        <main inert><button onclick="hit('inert-dup')">InertDup</button></main>
+        <button id="live-dup" onclick="hit('live-dup')">InertDup</button>
+        <ul id="upper-rows">${rows.join("")}</ul>`);
+    }
+    res.end("<!doctype html>ok");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Transient .active must NOT produce non-positional button.btn.active that silently misclicks btn-2
+  activeOnSecond = false;
+  const activeRes = await runCaptureSession({
+    url: `${base}/active-migrate`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator('button[data-which="1"]').click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.doesNotMatch(activeRes.story.steps[0].selector || "", /\.active\b/);
+  assert.match(activeRes.story.steps[0].selector || "", /:nth-of-type\(/);
+  assert.equal(activeRes.story.steps[0].strictTarget, true);
+  activeOnSecond = true;
+  const activeCfg = path.join(dir, "active-migrate.json");
+  await writeFile(activeCfg, JSON.stringify({ ...activeRes.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await assert.rejects(
+    executeRecord({ config: activeCfg, headless: true, out: path.join(dir, "out-active") }, { command: "preview" }),
+    { code: "CAPTURE_INCOMPLETE" },
+  );
+  assert.deepEqual(hits, [], "migrating .active must never misclick btn-2");
+
+  // 2. Repeated div.card.active still binds to its item label across reordering + .active migration
+  activeOnSecond = false;
+  reverseRows = false;
+  const cardRes = await runCaptureSession({
+    url: `${base}/card-active`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator(".card").first().getByRole("button", { name: "Open" }).click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.match(cardRes.story.steps[0].within || "", /Alpha/);
+  activeOnSecond = true;
+  reverseRows = true;
+  const cardCfg = path.join(dir, "card-active.json");
+  await writeFile(cardCfg, JSON.stringify({ ...cardRes.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: cardCfg, headless: true, out: path.join(dir, "out-card") }, { command: "preview" });
+  assert.deepEqual(hits, ["card-alpha"]);
+
+  // 3. Inline svg/img no-space, inline-block title & ::before spacing, presentation+aria-label, and uppercase row label
+  reverseRows = false;
+  const parityRes = await runCaptureSession({
+    url: `${base}/parity`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator("#svg-ns").click();
+      await page.locator("#img-ns").click();
+      await page.locator("#ib-tip").click();
+      await page.locator("#ib-pseudo").click();
+      await page.locator("#pres-aria").click();
+      await page.locator("#upper-rows li").nth(1).getByRole("button", { name: "Open" }).click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(
+    parityRes.story.steps.slice(0, 5).map((st) => st.name),
+    ["GearSettings", "TrashDelete", "Tip Go", "+ Push", "BadgeAlerts"],
+  );
+  assert.match(parityRes.story.steps[5].within || "", /Beta/);
+  assert.doesNotMatch(parityRes.story.steps[5].within || "", /BETA/);
+  reverseRows = true;
+  const parityCfg = path.join(dir, "parity.json");
+  await writeFile(parityCfg, JSON.stringify({ ...parityRes.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: parityCfg, headless: true, out: path.join(dir, "out-parity") }, { command: "preview" });
+  assert.deepEqual(hits, ["svg-ns", "img-ns", "ib-tip", "ib-pseudo", "pres-aria", "row-beta"]);
+
+  // 4. role="presentation" (img alt, span title) and [inert] duplicates are detected as collisions (never assumed unique by role+name)
+  const collRes = await runCaptureSession({
+    url: `${base}/parity`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator("#plain-keep").click();
+      await page.locator("#plain-hold").click();
+      await page.locator("#live-dup").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(collRes.story.steps[0].role, undefined, "plain-keep collides with img[role=presentation] Keep");
+  assert.equal(collRes.story.steps[1].role, undefined, "plain-hold collides with span[role=presentation] Hold");
+  assert.equal(collRes.story.steps[2].role, undefined, "live-dup collides with [inert] InertDup");
+});
+
+test("capture allows refreshing same-path login state and rejects regular-file parent paths before browser launch", { timeout: 30000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-r4-preflight-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const url = "http://127.0.0.1:1/";
+
+  const authPath = path.join(dir, "auth.json");
+  const storyOut = path.join(dir, "story.json");
+  await writeFile(authPath, JSON.stringify({ cookies: [], origins: [] }));
+  const fileParent = path.join(dir, "not-a-dir");
+  await writeFile(fileParent, "plain file");
+
+  const origIsTTY = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    // P1-6a: --login --storage-state X --save-state X refreshes same-path login state cleanly
+    let loginCalls = 0;
+    let sessionCalls = 0;
+    await capture(
+      ["--url", url, "--force", "--login", "--storage-state", authPath, "--save-state", authPath, "--out", storyOut],
+      {
+        loginAndSave: async (_u, opts) => { loginCalls += 1; return opts.statePath; },
+        runCaptureSession: async () => {
+          sessionCalls += 1;
+          return { discarded: false, story: buildCapturedStory({ url, rawEvents: [] }) };
+        },
+      },
+    );
+    assert.equal(loginCalls, 1);
+    assert.equal(sessionCalls, 1);
+
+    // P1-6b: regular-file parent path rejected BEFORE login or browser session opens
+    let opened = 0;
+    const denyDeps = {
+      loginAndSave: async () => { opened += 1; throw new Error("loginAndSave must not run"); },
+      runCaptureSession: async () => { opened += 1; throw new Error("runCaptureSession must not run"); },
+    };
+    for (const args of [
+      ["--url", url, "--force", "--out", path.join(fileParent, "demo.json")],
+      ["--url", url, "--force", "--login", "--save-state", path.join(fileParent, "auth.json"), "--out", path.join(dir, "ok.json")],
+      ["--url", url, "--force", "--run", "--no-gif", "--media-out", path.join(dir, "media"), "--out", path.join(fileParent, "demo.json")],
+    ]) {
+      await assert.rejects(capture(args, denyDeps), { code: "OUTPUT_CONFLICT" }, `expected OUTPUT_CONFLICT for ${args.join(" ")}`);
+    }
+    assert.equal(opened, 0);
+  } finally {
+    if (origIsTTY) Object.defineProperty(process.stdin, "isTTY", origIsTTY);
+    else delete process.stdin.isTTY;
+  }
+});
+
+test("capture blocks popup tabs without hanging on primary close, keeps verified frame on immediate close, and handles out-of-bounds dblclick", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-r4-p2-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const hits = [];
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/hit") {
+      hits.push(u.searchParams.get("k"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const s = `<script>function hit(k){fetch('/hit?k='+encodeURIComponent(k),{keepalive:true})}</script>`;
+    if (u.pathname === "/popup-target") {
+      return res.end(`<!doctype html>${s}<button id="pop-btn" type="button" onclick="hit('popup')">Popup Action</button>`);
+    }
+    if (u.pathname === "/popup-host") {
+      return res.end(`<!doctype html>${s}
+        <a id="open-pop" href="/popup-target" target="_blank">Open Popup</a>
+        <button id="main-btn" type="button" onclick="hit('main')">Main Action</button>`);
+    }
+    if (u.pathname === "/child-frame") {
+      return res.end(`<!doctype html>${s}<button id="child-act" type="button" onclick="hit('child')">Child Act</button>`);
+    }
+    if (u.pathname === "/close-after-iframe") {
+      return res.end(`<!doctype html>${s}<iframe id="child" src="/child-frame" style="width:240px;height:80px"></iframe>`);
+    }
+    res.end("<!doctype html><button id=\"ok\">OK</button>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // P2-1a: popup click emits popup placeholder (not iframe), blocks replay, and primary page close ends capture promptly
+  hits.length = 0;
+  const popupRes = await runCaptureSession({
+    url: `${base}/popup-host`,
+    headless: true,
+    onReady: async ({ page, context }) => {
+      const [popup] = await Promise.all([
+        context.waitForEvent("page"),
+        page.locator("#open-pop").click(),
+      ]);
+      await popup.waitForLoadState("domcontentloaded");
+      await popup.locator("#pop-btn").click();
+      await page.close();
+    },
+  });
+  assert.equal(popupRes.discarded, false);
+  const popGuard = popupRes.story.steps.find((st) => st.within === null);
+  assert.ok(popGuard, `expected popup manual guard: ${JSON.stringify(popupRes.story.steps)}`);
+  assert.doesNotMatch(popGuard.matchText || "", /\biframe\b/i);
+  assert.match(popGuard.matchText || "", /popup tab/i);
+  const popCfg = path.join(dir, "popup.json");
+  await writeFile(popCfg, JSON.stringify({ ...popupRes.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await assert.rejects(
+    executeRecord({ config: popCfg, headless: true, out: path.join(dir, "out-popup") }, { command: "preview" }),
+    { code: "CAPTURE_INCOMPLETE" },
+  );
+  assert.deepEqual(hits, []);
+
+  // P2-1b: normal same-origin iframe click immediately followed by page.close() preserves frame: "#child"
+  hits.length = 0;
+  const immediateClose = await runCaptureSession({
+    url: `${base}/close-after-iframe`,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.frameLocator("#child").locator("#child-act").click();
+      await page.close();
+    },
+  });
+  assert.equal(immediateClose.discarded, false);
+  assert.equal(immediateClose.story.steps.length, 1);
+  assert.equal(immediateClose.story.steps[0].frame, "#child");
+  assert.equal(immediateClose.story.steps[0].name, "Child Act");
+
+  // P2-2: out-of-bounds dblclick on documentElement causes zero ReferenceError pageerrors
+  const pageErrors = [];
+  await runCaptureSession({
+    url: `${base}/`,
+    headless: true,
+    onReady: async ({ page }) => {
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+      const client = await page.context().newCDPSession(page);
+      await client.send("Input.dispatchMouseEvent", { type: "mousePressed", x: -5, y: -5, button: "left", clickCount: 1 });
+      await client.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: -5, y: -5, button: "left", clickCount: 1 });
+      await client.send("Input.dispatchMouseEvent", { type: "mousePressed", x: -5, y: -5, button: "left", clickCount: 2 });
+      await client.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: -5, y: -5, button: "left", clickCount: 2 });
+      await page.waitForTimeout(50);
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(pageErrors, []);
 });
