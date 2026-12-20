@@ -2,6 +2,8 @@
 
 [Back to the README](../README.md) · [简体中文](guide.zh-CN.md)
 
+The updated pointer caption timing and automatic framing below apply to the development checkout. With npm 0.7.1, captions start at action completion. Use `zoom: false` to preserve a wide shot.
+
 [Install](#install) · [Agent setup](#agent-setup) · [Quickstart](#quickstart) · [Publish a GIF](#publish-a-readme-gif) · [Story file](#the-story-file) · [Commands](#commands) · [Login](#login-and-protected-pages) · [Existing recordings](#use-an-existing-screen-recording) · [FAQ](#faq)
 
 ## Install
@@ -429,11 +431,14 @@ Landscape and the default portrait card fit the source at overview zoom and
 reserve space below it for captions. For a mobile flow,
 inspect with `tabretake plan --url http://localhost:3000 --viewport 390x844`, then preview at the same viewport. Add steps for controls that move into responsive menus.
 For a horizontal source, explicit `focus` steps default to up to 1.8× in portrait.
-New recordings use the visible target bounds to reduce zoom for wide or tall targets.
-Other actions use the regular zoom.
+Both layouts reduce default zoom to fit recorded `focus` bounds. To keep adjacent
+columns in view, focus their common container or set `zoom: false`.
+In portrait exports, ordinary actions stay at overview zoom for portrait sources
+and pages whose CSS width fits the output content area. Use `focus` for a close-up.
 To set portrait magnification, use `--vertical-zoom`, `vertical.zoom` in the
 story, or an explicit `--zoom`, in that order of precedence. Review enlarged
-shots for context near the edges.
+shots for context near the edges. `FOCUS_TARGET_CROPPED` identifies the layout
+and event time when a measured target still extends outside the intended shot.
 
 ## Commands
 

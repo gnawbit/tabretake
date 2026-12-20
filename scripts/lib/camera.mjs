@@ -4,7 +4,7 @@ const number = (value) => Number(value.toFixed(8)).toString();
 
 export function planCamera({
   events, durationSec, videoW, videoH, contentW, contentH,
-  scale = 1, zoom = 1.28, focusZoom, transition = 0.35, readme = false, explicitZoom = false,
+  scale = 1, zoom = 1.28, focusZoom, transition = 0.35, readme = false, explicitZoom = false, portrait = false,
 }) {
   if (transition > 0) transition = Math.max(transition, 1 / 30);
   // Work at twice the output size so integer crop positions move in half pixels.
@@ -23,6 +23,9 @@ export function planCamera({
   const overview = { z: baseZoom, x: left + sourceW / 2, y: top + sourceH / 2 };
   const cssToX = scale * sourceW / videoW;
   const cssToY = scale * sourceH / videoH;
+  // A portrait recording or a page already shown at full CSS width needs
+  // context more than another push-in on each control.
+  const keepContext = portrait && !explicitZoom && (videoW < videoH || videoW / scale <= contentW);
   const moves = [];
   const cropped = [];
   let lastOrdinary;
@@ -55,11 +58,12 @@ export function planCamera({
     ])) : overview;
     const isFocus = event.action === "focus";
     const target = isFocus ? event.focusBounds : undefined;
-    const bounds = focusZoom !== undefined || (readme && !explicitZoom) ? target : undefined;
+    const bounds = explicitZoom ? undefined : target;
     const requested = baseZoom * (isFocus ? (focusZoom ?? zoom) : zoom);
     // Leave a small margin around the visible target when the default focus can fit it.
-    const z = bounds ? Math.max(baseZoom, Math.min(requested,
+    const fitted = bounds ? Math.max(baseZoom, Math.min(requested,
       width / ((bounds.width + 24) * cssToX), height / ((bounds.height + 24) * cssToY))) : requested;
+    const z = keepContext && (ordinary || fitted < baseZoom * zoom) ? baseZoom : fitted;
     const x = bounds ? bounds.x + bounds.width / 2 : event.x;
     const y = bounds ? bounds.y + bounds.height / 2 : event.y;
     const to = event.zoom === false ? overview : {
@@ -67,7 +71,7 @@ export function planCamera({
       x: clamp(left + x * cssToX, left + width / z / 2, left + sourceW - width / z / 2),
       y: clamp(top + y * cssToY, top + height / z / 2, top + sourceH - height / z / 2),
     };
-    if (readme && target) {
+    if (target) {
       const dx = Math.abs(left + (target.x + target.width / 2) * cssToX - to.x);
       const dy = Math.abs(top + (target.y + target.height / 2) * cssToY - to.y);
       if (dx + target.width * cssToX / 2 > width / (2 * to.z) + 1 ||

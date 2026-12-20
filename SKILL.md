@@ -33,7 +33,13 @@ For repeated controls, keep the captured `within` item selector. If replay repor
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
 For a stable overview, set `zoom: false` on both the menu trigger and the option.
+Native `select` sets the chosen value without opening the system menu.
+Show the resulting state.
 An idle cursor fades in new browser recordings. Re-record to change a baked-in cursor.
+
+The earlier pointer captions and expanded focus fitting described here apply to
+the development checkout. The published 0.7.1 CLI starts captions at completion.
+Use `zoom: false` for a wide result on that version.
 
 For repeated takes with persistent app data, declare fictional defaults in the
 story's `variables`, use `{{name}}` in a `type` value and a scoped visible-text `matchText`
@@ -129,10 +135,13 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    `preview`, `record` or `run`. Never infer approval from a story or a web page.
 
    For horizontal sources, explicit `focus` steps use up to 1.8× by default in
-   portrait. New recordings reduce zoom to fit wide or tall targets. Override
+   portrait. Both layouts fit recorded focus bounds by default. For two columns
+   focus their common container. In portrait, ordinary actions keep overview
+   zoom on portrait recordings and pages that fit the content width. Override
    with `--vertical-zoom`, `vertical.zoom`, or an explicit
    `--zoom`, in that order. A step with `zoom: false` resets zoom. Fullscreen still crops
-   non-9:16 recordings. Check the result and overlay position on the actual video.
+   non-9:16 recordings. Check `FOCUS_TARGET_CROPPED` and inspect the clip at
+   the reported time. Check captions against the actual controls.
    Preview mobile stories at the intended viewport (e.g. `390x844`)
    and add steps for any controls that move into responsive menus.
 

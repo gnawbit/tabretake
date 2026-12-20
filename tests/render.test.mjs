@@ -42,6 +42,17 @@ async function createRenderFixture(t) {
   return { temp, source, config, out, save, run, expectColor };
 }
 
+test("plain MP4 exports report a forced focus crop with layout and time", async t => {
+  const { save, run } = await createRenderFixture(t);
+  await save({ video: "source.mp4", events: [
+    { action: "focus", t: 100, x: 160, y: 90, focusBounds: { x: 10, y: 40, width: 300, height: 100 } },
+  ] });
+  const { stdout } = await run("--vertical", "--vertical-zoom", "2", "--json");
+  assert.deepEqual(JSON.parse(stdout).warnings, [
+    { code: "FOCUS_TARGET_CROPPED", layout: "vertical", timeMs: 100 },
+  ]);
+});
+
 // Keep unrelated FFmpeg and CLI runs from consuming one shared timeout on slower runners.
 test("rendering preserves poster brightness and portrait glyphs", { timeout: 120000 }, async (t) => {
   const { config, out, save, run, expectColor } = await createRenderFixture(t);

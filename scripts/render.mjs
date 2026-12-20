@@ -2,7 +2,7 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand, parseSize } from "./lib/options.mjs";
 import { encodeGif, optimizeGif } from "./lib/gif.mjs";
-import { writeReview } from "./lib/review.mjs";
+import { layoutWarnings, writeReview } from "./lib/review.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
@@ -399,7 +399,7 @@ async function renderLayout({
   });
   if (layout.key === "landscape") layout = landscapeLayout(videoW, videoH, frameMode, captions);
   const camera = buildCameraFilter({
-    readme, explicitZoom,
+    readme, explicitZoom, portrait: layout.key === "vertical",
     events: record.events || [],
     durationSec,
     videoW,
@@ -692,11 +692,13 @@ export async function executeRender(values, {
     if (!takeDir) await rm(stage, { recursive: true, force: true });
     throw error;
   }
-  const warnings = review?.warnings ?? results.flatMap(result => result.warnings);
+  const warnings = review?.warnings ?? layoutWarnings(results);
   if (!review && captionsUnavailable) warnings.push({ code: "CAPTIONS_UNAVAILABLE" });
   for (const warning of warnings) {
     if (warning.code === "CAPTIONS_UNAVAILABLE") reporter.warn("CAPTIONS_UNAVAILABLE: Check caption fonts with tabretake doctor.");
-    else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
+    else if (warning.code === "FOCUS_TARGET_CROPPED") {
+      reporter.warn(`${warning.code} (${warning.layout}, ${warning.timeMs} ms): Reduce zoom or match the recording aspect ratio to the output.`);
+    } else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
     else reporter.warn("README review: " + warning.code);
   }
   if (review) {

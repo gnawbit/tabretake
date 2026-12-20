@@ -39,6 +39,8 @@ the pointer fades after 860 ms of inactivity and stays visible during a drag.
 Rendering a recorded browser flow takes its `record.json` timeline instead.
 For style edits, update that file's nested `config`; changing only the original
 story will not update a saved timeline. Re-record for changed browser actions.
+After a redesign, review `brand.accent` and `brand.background` in the story.
+These colors stay fixed when the app changes. Re-record to update click ripple colors.
 
 ## Camera, posters and portrait branding
 
@@ -46,7 +48,10 @@ story will not update a saved timeline. Re-record for changed browser actions.
 - `vertical.zoom` or `--vertical-zoom 1.8` sets portrait focus magnification
   independently (1–10). The flag overrides config, followed by an explicit
   `--zoom`. With no overrides, portrait `focus` on a landscape source uses
-  up to 1.8×. Other actions default to 1.28×.
+  up to 1.8×. Both layouts fit measured focus bounds by default. For portrait
+  output, ordinary actions stay at overview zoom on portrait sources and pages
+  whose CSS width fits the content area. Other actions default to 1.28×.
+  Check `FOCUS_TARGET_CROPPED` for the layout and time of a clipped target.
 - `zoomDuration` or `--zoom-duration 0.5` sets transition seconds; `0` uses cuts.
 - `posterAt` or `--poster-at 4.5` selects an output time strictly before the end.
   Without it, the poster is chosen near the end and may show the end card.

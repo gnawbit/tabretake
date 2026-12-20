@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import sharp from "sharp";
-import { buildCameraFilter } from "../scripts/lib/camera.mjs";
+import { buildCameraFilter, planCamera } from "../scripts/lib/camera.mjs";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 
 test("README stabilizes rapid nearby actions but preserves focus, marks, cuts and distant moves", () => {
@@ -37,17 +37,59 @@ test("README holds a nearby menu through selection without delaying other cuts",
   assert.equal(start({}, { readme: false }), 0.85);
 });
 
-test("README fits a wide HiDPI result unless the requested zoom would crop it", () => {
+test("default exports and README fit wide HiDPI results and report explicit crops", () => {
   const options = {
-    videoW: 1600, videoH: 800, scale: 2, contentW: 800, contentH: 400, durationSec: 2, readme: true,
+    videoW: 1600, videoH: 800, scale: 2, contentW: 800, contentH: 400, durationSec: 2,
     events: [{ t: 200, action: "focus", x: 400, y: 150, focusBounds: { x: 10, y: 100, width: 780, height: 100 } }],
   };
-  const fit = buildCameraFilter(options);
-  assert.equal(fit.moves[0].to.z, 1);
-  assert.deepEqual(fit.cropped, []);
-  const explicit = buildCameraFilter({ ...options, explicitZoom: true, zoom: 2 });
-  assert.equal(explicit.moves[0].to.z, 2);
-  assert.deepEqual(explicit.cropped, [200]);
+  for (const readme of [false, true]) {
+    const fit = buildCameraFilter({ ...options, readme });
+    assert.equal(fit.moves[0].to.z, 1);
+    assert.deepEqual(fit.cropped, []);
+    const explicit = buildCameraFilter({ ...options, readme, explicitZoom: true, zoom: 2 });
+    assert.equal(explicit.moves[0].to.z, 2);
+    assert.deepEqual(explicit.cropped, [200]);
+  }
+});
+
+test("portrait phone actions keep context and focus fits the result row", () => {
+  const source = {
+    videoW: 780, videoH: 1440, scale: 2, contentW: 1080, contentH: 1920, portrait: true, durationSec: 3,
+    events: [
+      { action: "click", t: 0, x: 195, y: 450 },
+      { action: "focus", t: 900, x: 195, y: 150, focusBounds: { x: 25, y: 120, width: 340, height: 60 } },
+      { action: "focus", t: 1800, x: 195, y: 150 },
+    ],
+  };
+  const { moves, cropped, baseZoom } = planCamera(source);
+  assert.equal(moves[0].to.z, baseZoom);
+  assert.equal(moves[1].to.z, baseZoom);
+  assert.equal(moves[2].to.z, 1.28 * baseZoom);
+  assert.deepEqual(cropped, []);
+  assert.equal(planCamera({ ...source, explicitZoom: true, zoom: 1.6 }).moves[0].to.z, 1.6 * baseZoom);
+  assert.equal(planCamera({ ...source, portrait: false }).moves[0].to.z, 1.28 * baseZoom);
+  assert.equal(planCamera({ ...source, events: [{ ...source.events[0], action: "mark" }] }).moves[0].to.z, 1.28 * baseZoom);
+  assert.deepEqual(planCamera({ ...source, videoW: 2560, videoH: 800 }).cropped, [900]);
+});
+
+test("portrait cards keep compact two-column pages in view at either recording scale", () => {
+  for (const scale of [1, 2]) {
+    const options = {
+      videoW: 850 * scale, videoH: 640 * scale, scale, contentW: 1000, contentH: 752,
+      portrait: true, durationSec: 2, focusZoom: 1.8,
+      events: [
+        { t: 100, action: "select", x: 664, y: 204 },
+        { t: 900, action: "focus", x: 130, y: 120, focusBounds: { x: 30, y: 100, width: 200, height: 40 } },
+        { t: 1400, action: "focus", x: 300, y: 120, focusBounds: { x: 30, y: 100, width: 540, height: 40 } },
+      ],
+    };
+    const { moves, baseZoom } = planCamera(options);
+    assert.equal(moves[0].to.z, baseZoom);
+    assert.equal(moves[1].to.z, baseZoom * 1.8);
+    assert.ok(moves[2].to.z > baseZoom * 1.28 && moves[2].to.z < baseZoom * 1.8);
+    const desktop = planCamera({ ...options, videoW: 1440 * scale, videoH: 1080 * scale });
+    assert.equal(desktop.moves[0].to.z, desktop.baseZoom * 1.28);
+  }
 });
 
 function marker(frames, index, width = 320, height = 180) {
@@ -93,7 +135,7 @@ test("default portrait focus fits the visible element bounds at device scale", (
   assert.ok(wide.x + 640 / wide.z >= bounds.x + bounds.width);
   assert.equal(narrow.z, 1.8);
   assert.equal(legacy.z, 1.8);
-  assert.equal(buildCameraFilter({ ...source, zoom: 2 }).moves[0].to.z, 2);
+  assert.equal(buildCameraFilter({ ...source, zoom: 2, explicitZoom: true }).moves[0].to.z, 2);
 });
 
 test("camera eases into a click and back without cutting time", { timeout: 60000 }, async (t) => {

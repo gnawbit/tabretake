@@ -24,13 +24,18 @@ export function reviewTimes(events, last) {
   return selected.sort((a, b) => a - b);
 }
 
-export function reviewWarnings({ events, durationMs, results, captionsUnavailable, browser }) {
+export function layoutWarnings(results) {
   const warnings = [];
-  if (!results[0].gif.withinTarget) warnings.push({ code: "GIF_SIZE_EXCEEDED" });
   for (const { layout, cropped, warnings: renderWarnings = [] } of results) {
     warnings.push(...renderWarnings);
     for (const timeMs of cropped) warnings.push({ code: "FOCUS_TARGET_CROPPED", layout, timeMs });
   }
+  return warnings;
+}
+
+export function reviewWarnings({ events, durationMs, results, captionsUnavailable, browser }) {
+  const warnings = layoutWarnings(results);
+  if (!results[0].gif.withinTarget) warnings.unshift({ code: "GIF_SIZE_EXCEEDED" });
   if (events.length && durationMs - end(events.at(-1)) < 1000) warnings.push({ code: "FINAL_HOLD_TOO_SHORT" });
   for (let i = 1; i < events.length; i++) {
     const start = end(events[i - 1]);
