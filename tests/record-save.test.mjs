@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { preflightOutputConflicts } from "../scripts/lib/output-paths.mjs";
+import { pathsReferToSameFile, preflightOutputConflicts } from "../scripts/lib/output-paths.mjs";
 import { acquirePublishLock } from "../scripts/lib/publish-lock.mjs";
 import { createRecordStage, publishRecordStage, stageRecordJsonFile, stageVideoFile } from "../scripts/lib/record-save.mjs";
 import { errorReport } from "../scripts/lib/report.mjs";
@@ -310,6 +310,11 @@ test("transactional commit rolls back on mid-commit failure, keeps unique backup
   const stagedRecord = JSON.parse(await readFile(path.join(stageDir, "record.json"), "utf8"));
   assert.equal(stagedRecord.video, "recording.webm");
   assert.ok(`${commitErr.message}\n${commitErr.hint}`.includes(stageDir));
+  assert.equal(commitErr.recovery?.outputDir, stageDir);
+  assert.equal(commitErr.recovery?.targetOutputDir, outCommitFail);
+  assert.equal(commitErr.recovery?.command, "render");
+  assert.deepEqual(commitErr.recovery?.args, ["--config", path.join(stageDir, "record.json")]);
+  assert.ok(commitErr.hint.includes(outCommitFail));
 
   // 2b-2: Partial rollback failure preserves unique backup directory without deleting backups.
   const outRbFail = path.join(dir, "out-rollback-fail");
@@ -724,6 +729,8 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
   assert.equal(busyErr.code, "OUTPUT_BUSY");
   assert.equal(busyErr.stage, "save");
   assert.equal(busyErr.recovery?.actionsExecuted, true);
+  assert.equal(busyErr.recovery?.outputDir, busyErr.recovery?.stageDir);
+  assert.equal(busyErr.recovery?.targetOutputDir, outBusy);
   assert.equal(busyErr.recovery?.command, "render");
   assert.deepEqual(busyErr.recovery?.args, ["--config", busyErr.recovery.recordPath]);
   assert.ok(existsSync(busyErr.recovery.recordPath));
@@ -731,9 +738,26 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
   assert.match(busyErr.hint, /Browser actions already ran/);
   assert.match(busyErr.hint, /tabretake render --config/);
   assert.doesNotMatch(busyErr.hint, /tabretake run/);
+  assert.doesNotMatch(busyErr.hint, /before retrying|and retry|\bRetry:/i);
+  assert.ok(busyErr.hint.includes(busyErr.recovery.stageDir), "OUTPUT_BUSY hint must mention actual isolated outputDir (stageDir)");
+  assert.ok(busyErr.hint.includes(outBusy), "OUTPUT_BUSY hint must also note original target outputDir");
   const jsonInfo = errorReport("record", busyErr).error;
   assert.equal(jsonInfo.recovery.command, "render");
   assert.equal(jsonInfo.recovery.recordPath, busyErr.recovery.recordPath);
+  assert.equal(jsonInfo.recovery.outputDir, busyErr.recovery.stageDir);
+  assert.equal(jsonInfo.recovery.targetOutputDir, outBusy);
+
+  // Execute the exact recovery command WITHOUT --out and confirm isolated landing in recovery.outputDir without touching outBusy.
+  await writeFile(path.join(outBusy, "demo-16x9.mp4"), "OLD_BUSY_EXPORT");
+  const { stdout: isolatedStdout } = await exec(
+    process.execPath,
+    [cli, busyErr.recovery.command, ...busyErr.recovery.args, "--no-gif", "--no-captions", "--json"],
+    { cwd: dir, windowsHide: true, timeout: 60000 },
+  );
+  assert.equal(JSON.parse(isolatedStdout).ok, true);
+  assert.equal(getVisits(), visitsBefore + 1, "isolated render recovery must not replay browser actions");
+  assert.ok((await stat(path.join(busyErr.recovery.outputDir, "demo-16x9.mp4"))).size > 100);
+  assert.equal(await readFile(path.join(outBusy, "demo-16x9.mp4"), "utf8"), "OLD_BUSY_EXPORT", "isolated recovery must not overwrite previous exports in outBusy");
 
   // Render directly from the preserved staged timeline without touching the server again.
   const recoveredOut = path.join(dir, "recovered-render");
@@ -857,6 +881,777 @@ test("preflightOutputConflicts validates extraOutputs against inputs, directorie
       outDir,
       inputs: [{ path: storyPath, label: "the input story config" }],
       extraOutputs: [{ path: okExtra, label: "login state file" }],
+      writesRecord: true,
+      writesRender: true,
+    });
+  }
+
+  // Symlink/junction to existing directory and capture/plan reuse without outDir must reject cleanly with neutral wording.
+  const dirLink = path.join(dir, "dir-link");
+  await symlink(existingDir, dirLink, process.platform === "win32" ? "junction" : "dir");
+  for (const badDirTarget of [existingDir, dirLink]) {
+    await assert.rejects(
+      preflightOutputConflicts({
+        extraOutputs: [{ path: badDirTarget, label: "the plan file" }],
+      }),
+      (error) => {
+        assert.equal(error.code, "OUTPUT_CONFLICT");
+        assert.doesNotMatch(`${error.message}\n${error.hint}`, /--save-state/);
+        return true;
+      },
+    );
+  }
+
+  // Nearest existing ancestor checks: regular-file ancestors (including nested & through directory junction) and dangling junctions must be rejected;
+  // valid files under directory junctions and legal missing multi-level paths must be allowed.
+  const regularAncestor = path.join(dir, "existing-file.txt");
+  await writeFile(regularAncestor, "plain file");
+  const fileInsideExistingDir = path.join(existingDir, "nested-file.txt");
+  await writeFile(fileInsideExistingDir, "plain file inside dir");
+  const tempJunctionTarget = path.join(dir, "temp-junction-target");
+  const danglingLink = path.join(dir, "dangling-dir-link");
+  await mkdir(tempJunctionTarget, { recursive: true });
+  await symlink(tempJunctionTarget, danglingLink, process.platform === "win32" ? "junction" : "dir");
+  await rm(tempJunctionTarget, { recursive: true, force: true });
+
+  for (const badAncestorTarget of [
+    path.join(regularAncestor, "auth.json"),
+    path.join(regularAncestor, "nested", "deep", "auth.json"),
+    path.join(dirLink, "nested-file.txt", "auth.json"),
+    path.join(danglingLink, "auth.json"),
+    path.join(danglingLink, "sub", "auth.json"),
+  ]) {
+    await assert.rejects(
+      preflightOutputConflicts({
+        extraOutputs: [{ path: badAncestorTarget, label: "login state file" }],
+      }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+  }
+
+  for (const validNestedTarget of [
+    path.join(dirLink, "auth.json"),
+    path.join(dirLink, "missing-a", "missing-b", "auth.json"),
+    path.join(dir, "missing-1", "missing-2", "missing-3", "auth.json"),
+  ]) {
+    await preflightOutputConflicts({
+      extraOutputs: [{ path: validNestedTarget, label: "login state file" }],
+    });
+  }
+
+  // Plan-style reuse without outDir: rejects plan.json colliding with plan.png, auth.json, or storage-state; allows distinct files.
+  const planFile = path.join(dir, "plan.json");
+  const planShot = path.join(dir, "plan.png");
+  const planAuth = path.join(dir, "plan-auth.json");
+  await writeFile(planAuth, "{}");
+  await assert.rejects(
+    preflightOutputConflicts({
+      inputs: [{ path: planAuth, label: "storage-state input" }],
+      extraOutputs: [
+        { path: planAuth, label: "the plan file" },
+        { path: planShot, label: "the plan screenshot" },
+      ],
+    }),
+    (error) => {
+      assert.equal(error.code, "OUTPUT_CONFLICT");
+      assert.doesNotMatch(`${error.message}\n${error.hint}`, /--save-state/);
+      return true;
+    },
+  );
+  await assert.rejects(
+    preflightOutputConflicts({
+      extraOutputs: [
+        { path: planShot, label: "the plan file" },
+        { path: planShot, label: "the plan screenshot" },
+      ],
+    }),
+    { code: "OUTPUT_CONFLICT" },
+  );
+  await preflightOutputConflicts({
+    inputs: [{ path: planAuth, label: "storage-state input" }],
+    extraOutputs: [
+      { path: planFile, label: "the plan file" },
+      { path: planShot, label: "the plan screenshot" },
+    ],
+  });
+
+  // Capture-style reuse with --run mediaOut: checks captured story file + login state against existing dirs, planned outputs, and obsolete exports.
+  const mediaOut = path.join(dir, "capture-media");
+  await mkdir(mediaOut, { recursive: true });
+  await writeFile(path.join(mediaOut, "last-success.json"), JSON.stringify({
+    artifacts: [{ kind: "gif", path: "demo.gif" }],
+  }));
+  for (const badCaptureOut of [existingDir, dirLink, mediaOut, path.join(mediaOut, "poster.png"), path.join(mediaOut, "demo.gif")]) {
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir: mediaOut,
+        inputs: [{ path: planAuth, label: "storage-state input" }],
+        extraOutputs: [{ path: badCaptureOut, label: "the captured story file" }],
+        writesRecord: true,
+        writesRender: true,
+        noGif: true,
+      }),
+      (error) => {
+        assert.equal(error.code, "OUTPUT_CONFLICT");
+        assert.doesNotMatch(`${error.message}\n${error.hint}`, /--save-state|The the /);
+        return true;
+      },
+    );
+  }
+});
+
+test("record CLI post-publish cleanup failures emit unified OUTPUT_CLEANUP_FAILED without rerun commands", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-recsave-cleanup-cli-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { url } = await startFixtureServer(t);
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url,
+    viewport: { width: 320, height: 180 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", selector: "#go", pause: 0 }],
+  }));
+
+  for (const mode of ["lock", "stage", "both"]) {
+    const out = path.join(dir, `out-${mode}`);
+    await mkdir(out, { recursive: true });
+    const preload = `
+      import fs from "node:fs/promises";
+      import path from "node:path";
+      import { syncBuiltinESMExports } from "node:module";
+      const origRm = fs.rm;
+      const outDir = ${JSON.stringify(out)};
+      const mode = ${JSON.stringify(mode)};
+      fs.rm = async (target, opts) => {
+        const t = String(target);
+        if ((mode === "lock" || mode === "both") && t === path.join(outDir, ".tabretake-publish.lock")) {
+          throw Object.assign(new Error("INJECTED_RECORD_LOCK_CLEANUP_FAIL"), { code: "EPERM" });
+        }
+        if ((mode === "stage" || mode === "both") && path.dirname(t) === outDir && path.basename(t).startsWith(".tabretake-take-")) {
+          throw Object.assign(new Error("INJECTED_RECORD_STAGE_CLEANUP_FAIL"), { code: "EBUSY" });
+        }
+        return origRm(target, opts);
+      };
+      syncBuiltinESMExports();
+    `;
+    let detail;
+    await assert.rejects(
+      exec(process.execPath, [
+        "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
+        cli, "record", "--config", storyPath, "--out", out, "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+      (error) => {
+        detail = JSON.parse(error.stdout).error;
+        return true;
+      },
+    );
+    assert.equal(detail.code, "OUTPUT_CLEANUP_FAILED");
+    assert.equal(detail.recovery?.outputDir, out);
+    assert.equal(detail.recovery?.command, undefined);
+    assert.equal(detail.recovery?.args, undefined);
+    assert.doesNotMatch(detail.hint, /Retry:|tabretake run|tabretake render/);
+    assert.ok(existsSync(path.join(out, "record.json")), `${mode}: record.json must already be published`);
+    assert.ok(existsSync(path.join(out, "recording.webm")), `${mode}: recording.webm must already be published`);
+    if (mode === "lock" || mode === "both") {
+      assert.ok(detail.recovery.leftoverPaths.includes(path.join(out, ".tabretake-publish.lock")));
+    }
+    if (mode === "stage" || mode === "both") {
+      assert.ok(detail.recovery.leftoverPaths.some((p) => path.dirname(p) === out && path.basename(p).startsWith(".tabretake-take-")));
+    }
+    if (mode === "lock") {
+      const stages = (await readdir(out)).filter((n) => n.startsWith(".tabretake-take-"));
+      assert.deepEqual(stages, [], "stage.dir must still be cleaned when only lock.release fails");
+    }
+  }
+});
+
+test("publishRecordStage incomplete rollback lists exact paths and stays safe under EXDEV cross-drive moves", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-recsave-rb-exdev-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseFs = { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile };
+
+  // 1) Screenshot restore-staged fails while video rolls back cleanly: backup preserved, exact paths listed in files + hint, render recovery kept.
+  const outShot = path.join(dir, "out-shot-rb");
+  await mkdir(outShot, { recursive: true });
+  await writeFile(path.join(outShot, "recording.webm"), "OLD_VID_S1");
+  await writeFile(path.join(outShot, "shot.png"), "OLD_SHOT_S1");
+  await writeFile(path.join(outShot, "record.json"), JSON.stringify({ video: "recording.webm", events: [] }));
+
+  const stage1 = await createRecordStage(outShot);
+  const raw1 = path.join(dir, "raw1.webm");
+  await writeFile(raw1, "NEW_VID_S1");
+  await stageVideoFile(raw1, stage1.recordingPath);
+  const { staged: stagedShot1 } = await stage1.prepareScreenshot("shot.png");
+  await writeFile(stagedShot1, "NEW_SHOT_S1");
+  await stageRecordJsonFile({ video: "recording.webm", events: [] }, stage1.recordPath);
+
+  let err1;
+  await assert.rejects(
+    publishRecordStage({
+      stage: stage1,
+      outDir: outShot,
+      fs: {
+        ...baseFs,
+        async rename(from, to) {
+          const s = String(from), d = String(to);
+          if (d === path.join(outShot, "record.json") && !s.includes(".previous-")) {
+            throw Object.assign(new Error("PRIMARY_SHOT_RB_FAIL"), { code: "EACCES" });
+          }
+          if (s === path.join(outShot, "shot.png") && d === stagedShot1) {
+            throw Object.assign(new Error("SHOT_REVERT_FAIL"), { code: "EBUSY" });
+          }
+          return rename(from, to);
+        },
+      },
+    }),
+    (err) => { err1 = err; return true; },
+  );
+  assert.equal(err1.code, "RECORD_SAVE_FAILED");
+  assert.equal(err1.cause?.message, "PRIMARY_SHOT_RB_FAIL");
+  assert.equal(await readFile(path.join(outShot, "recording.webm"), "utf8"), "OLD_VID_S1");
+  assert.equal(await readFile(path.join(outShot, "shot.png"), "utf8"), "NEW_SHOT_S1");
+  const shotEntry = err1.recovery?.files?.find((item) => item.file === "shot.png");
+  assert.ok(shotEntry?.backup && existsSync(shotEntry.backup));
+  assert.equal(await readFile(shotEntry.backup, "utf8"), "OLD_SHOT_S1");
+  assert.equal(shotEntry.dest, path.join(outShot, "shot.png"));
+  assert.ok(err1.hint.includes(shotEntry.backup) && err1.hint.includes(shotEntry.dest));
+  assert.equal(err1.recovery?.command, "render");
+  assert.equal(err1.recovery?.recordPath, stage1.recordPath);
+
+  // 2) Brand-new recording.webm fails restore-staged (no backup): empty backupDir omitted, broken render command omitted, exact dest path listed.
+  const outFresh = path.join(dir, "out-fresh-rb");
+  await mkdir(outFresh, { recursive: true });
+  const stage2 = await createRecordStage(outFresh);
+  await stageVideoFile(raw1, stage2.recordingPath);
+  await stageRecordJsonFile({ video: "recording.webm", events: [] }, stage2.recordPath);
+  let err2;
+  await assert.rejects(
+    publishRecordStage({
+      stage: stage2,
+      outDir: outFresh,
+      fs: {
+        ...baseFs,
+        async rename(from, to) {
+          const s = String(from), d = String(to);
+          if (d === path.join(outFresh, "record.json")) {
+            throw Object.assign(new Error("PRIMARY_FRESH_REC_FAIL"), { code: "EACCES" });
+          }
+          if (s === path.join(outFresh, "recording.webm") && d === stage2.recordingPath) {
+            throw Object.assign(new Error("FRESH_VIDEO_REVERT_FAIL"), { code: "EBUSY" });
+          }
+          return rename(from, to);
+        },
+      },
+    }),
+    (err) => { err2 = err; return true; },
+  );
+  assert.equal(err2.code, "RECORD_SAVE_FAILED");
+  assert.equal(err2.recovery?.backupDir, undefined);
+  assert.equal(err2.recovery?.command, undefined);
+  assert.deepEqual((await readdir(stage2.dir)).filter((n) => n.startsWith(".previous-")), []);
+  assert.equal(err2.recovery?.files?.[0]?.dest, path.join(outFresh, "recording.webm"));
+  assert.ok(err2.hint.includes(path.join(outFresh, "recording.webm")));
+
+  // 3) Cross-drive EXDEV: clean commit + rollback when rm(dest) fails during EXDEV restore-staged is NOT swallowed.
+  const outExdev = path.join(dir, "out-exdev");
+  const extDir = path.join(dir, "external-drive");
+  await mkdir(outExdev, { recursive: true });
+  await mkdir(extDir, { recursive: true });
+  await writeFile(path.join(extDir, "ext-shot.png"), "OLD_EXT_SHOT");
+  const stage3 = await createRecordStage(outExdev);
+  await stageVideoFile(raw1, stage3.recordingPath);
+  const { staged: stagedExt } = await stage3.prepareScreenshot(path.relative(outExdev, path.join(extDir, "ext-shot.png")));
+  await writeFile(stagedExt, "NEW_EXT_SHOT");
+  await stageRecordJsonFile({ video: "recording.webm", events: [] }, stage3.recordPath);
+
+  let commitFailed = false;
+  let err3;
+  await assert.rejects(
+    publishRecordStage({
+      stage: stage3,
+      outDir: outExdev,
+      fs: {
+        ...baseFs,
+        async rename(from, to) {
+          const s = String(from), d = String(to);
+          if (!commitFailed && d === path.join(outExdev, "record.json")) {
+            commitFailed = true;
+            throw Object.assign(new Error("PRIMARY_EXDEV_FAIL"), { code: "EIO" });
+          }
+          if (path.dirname(s) !== path.dirname(d) && (s.includes("ext-shot.png") || d.includes("ext-shot.png"))) {
+            throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+          }
+          return rename(from, to);
+        },
+        async rm(target, opts) {
+          if (commitFailed && path.resolve(String(target)) === path.resolve(path.join(extDir, "ext-shot.png"))) {
+            throw Object.assign(new Error("EXDEV_RM_DEST_LOCKED"), { code: "EBUSY" });
+          }
+          return rm(target, opts);
+        },
+      },
+    }),
+    (err) => { err3 = err; return true; },
+  );
+  assert.equal(err3.code, "RECORD_SAVE_FAILED");
+  assert.equal(err3.cause?.message, "PRIMARY_EXDEV_FAIL");
+  assert.ok(err3.recovery?.backupDir, "EXDEV rm(dest) failure must preserve backupDir");
+  const extEntry = err3.recovery?.files?.find((item) => item.dest === path.join(extDir, "ext-shot.png"));
+  assert.ok(extEntry?.backup && existsSync(extEntry.backup));
+  assert.equal(await readFile(extEntry.backup, "utf8"), "OLD_EXT_SHOT");
+  assert.equal(await readFile(path.join(extDir, "ext-shot.png"), "utf8"), "NEW_EXT_SHOT");
+
+  // 4) Pre-save abort cleanup (strict: false) must never mask a primary step error with transient EBUSY.
+  const abortOut = path.join(dir, "out-abort-ebusy");
+  await mkdir(abortOut, { recursive: true });
+  const abortStage = await createRecordStage(abortOut, {
+    ...baseFs,
+    async rm(target) {
+      if (path.resolve(String(target)) === path.resolve(abortStage.dir)) {
+        throw Object.assign(new Error("TRANSIENT_EBUSY"), { code: "EBUSY" });
+      }
+      return rm(target, { recursive: true, force: true });
+    },
+  });
+  await abortStage.cleanup();
+  await assert.rejects(abortStage.cleanup({ strict: true }), { code: "EBUSY" });
+});
+
+test("record-save OUTPUT_BUSY strips stale-lock retry wording and screenshots under .external do not collide with external paths", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-recsave-ext-busy-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // 1) OUTPUT_BUSY from stale lock clear failure ("and retry") must strip retry phrasing and report outputDir + render-only recovery.
+  const busyOut = path.join(dir, "busy-stale-hint");
+  await mkdir(busyOut, { recursive: true });
+  const rawDummy = path.join(dir, "raw.webm");
+  await writeFile(rawDummy, "VIDEO_BYTES");
+  const busyStage = await createRecordStage(busyOut);
+  await stageVideoFile(rawDummy, busyStage.recordingPath);
+  await stageRecordJsonFile({ video: "recording.webm", events: [] }, busyStage.recordPath);
+  let staleBusyErr;
+  await assert.rejects(
+    publishRecordStage({
+      stage: busyStage,
+      outDir: busyOut,
+      acquireLock: async () => {
+        throw Object.assign(new Error("Could not clear stale publish lock"), {
+          code: "OUTPUT_BUSY",
+          hint: `Remove ${path.join(busyOut, ".tabretake-publish.lock")} manually and retry.`,
+        });
+      },
+    }),
+    (err) => { staleBusyErr = err; return true; },
+  );
+  assert.equal(staleBusyErr.code, "OUTPUT_BUSY");
+  assert.equal(staleBusyErr.recovery?.outputDir, busyStage.dir);
+  assert.equal(staleBusyErr.recovery?.targetOutputDir, busyOut);
+  assert.equal(staleBusyErr.recovery?.command, "render");
+  assert.doesNotMatch(staleBusyErr.hint, /before retrying|and retry|\bRetry:/i);
+  assert.ok(staleBusyErr.hint.includes(busyStage.dir));
+  assert.ok(staleBusyErr.hint.includes(busyOut));
+  assert.match(staleBusyErr.hint, /Render only:.*tabretake render --config/);
+
+  // 2) End-to-end record with .external/1-shot.png, ../outside-8/shot.png, and ../outside-9/shot.png publishes distinct PNGs verbatim.
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <body style="margin:0;padding:24px;font-family:sans-serif;background:#111;color:#fff">
+        <button id="inc" onclick="document.getElementById('val').textContent='State ' + (++window._c)">Next</button>
+        <div id="val" style="font-size:48px;margin-top:20px">State 0</div>
+        <script>window._c = 0;</script>
+      </body>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const caseRoot = path.join(dir, "e2e-ext");
+  const outDir = path.join(caseRoot, "out");
+  await mkdir(outDir, { recursive: true });
+  const storyPath = path.join(caseRoot, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 40,
+    steps: [
+      { action: "click", selector: "#inc", pause: 20 },
+      { action: "screenshot", file: ".external/1-shot.png" },
+      { action: "click", selector: "#inc", pause: 20 },
+      { action: "screenshot", file: "../outside-8/shot.png" },
+      { action: "click", selector: "#inc", pause: 20 },
+      { action: "screenshot", file: "../outside-9/shot.png" },
+    ],
+  }));
+
+  const recorded = await executeRecord({ config: storyPath, out: outDir }, { reporter: silentReporter });
+  const p1 = path.join(outDir, ".external", "1-shot.png");
+  const p2 = path.join(caseRoot, "outside-8", "shot.png");
+  const p3 = path.join(caseRoot, "outside-9", "shot.png");
+  for (const p of [p1, p2, p3]) {
+    assert.ok(recorded.summary.artifacts.some((a) => a.kind === "screenshot" && a.path === p), `missing artifact ${p}`);
+  }
+  const [b1, b2, b3] = await Promise.all([readFile(p1), readFile(p2), readFile(p3)]);
+  assert.ok(b1.length > 100 && b2.length > 100 && b3.length > 100);
+  assert.equal(b1.equals(b2), false, ".external/1-shot.png and ../outside-8/shot.png must keep distinct captured images");
+  assert.equal(b2.equals(b3), false, "../outside-8/shot.png and ../outside-9/shot.png must keep distinct captured images");
+  assert.deepEqual((await readdir(outDir)).filter((n) => n.startsWith(".tabretake-")), []);
+
+  // 3) File named .external inside outDir + ../outside-8/shot.png also stage independently and publish verbatim.
+  const dotCaseRoot = path.join(dir, "dot-external-file");
+  const dotOut = path.join(dotCaseRoot, "out");
+  await mkdir(dotOut, { recursive: true });
+  const dotStage = await createRecordStage(dotOut);
+  await stageVideoFile(rawDummy, dotStage.recordingPath);
+  const dotShot = await dotStage.prepareScreenshot(".external");
+  await writeFile(dotShot.staged, "DOT_EXTERNAL_CONTENT");
+  const extShot = await dotStage.prepareScreenshot("../outside-8/shot.png");
+  await writeFile(extShot.staged, "OUTSIDE_8_CONTENT");
+  await stageRecordJsonFile({ video: "recording.webm", events: [] }, dotStage.recordPath);
+  await publishRecordStage({ stage: dotStage, outDir: dotOut });
+  assert.equal(await readFile(path.join(dotOut, ".external"), "utf8"), "DOT_EXTERNAL_CONTENT");
+  assert.equal(await readFile(path.join(dotCaseRoot, "outside-8", "shot.png"), "utf8"), "OUTSIDE_8_CONTENT");
+});
+
+test("preflightOutputConflicts and pathsReferToSameFile handle dangling symlinks, reverse links, aliases, loops, and dangling parents safely", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-dangling-symlinks-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+
+  // 1) Dangling directory link parent (works on Windows via junction and POSIX via dir symlink).
+  const targetDir = path.join(dir, "target-dir");
+  const danglingParent = path.join(dir, "dangling-parent");
+  await mkdir(targetDir, { recursive: true });
+  await symlink(targetDir, danglingParent, dirLinkType);
+  await rm(targetDir, { recursive: true, force: true });
+
+  assert.equal(
+    await pathsReferToSameFile(path.join(danglingParent, "plan.json"), path.join(targetDir, "plan.json")),
+    true,
+    "dangling parent link and its missing target directory must resolve to the same canonical path",
+  );
+  for (const extraOutputs of [
+    [
+      { path: path.join(danglingParent, "plan.json"), label: "the plan file" },
+      { path: path.join(targetDir, "plan.json"), label: "login state file" },
+    ],
+    [
+      { path: path.join(targetDir, "plan.json"), label: "the plan file" },
+      { path: path.join(danglingParent, "plan.json"), label: "login state file" },
+    ],
+    [{ path: path.join(danglingParent, "plan.json"), label: "the plan file" }],
+  ]) {
+    await assert.rejects(
+      preflightOutputConflicts({ extraOutputs }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+  }
+
+  // 2) Real file symlinks (both directions, chains, dir aliases, missing target parent, file target parent, loops, and non-conflicting symlink).
+  let fileSymlinksSupported = true;
+  const probeLink = path.join(dir, "probe-file-link");
+  try {
+    await symlink("probe-missing-target", probeLink, "file");
+  } catch (error) {
+    if (error.code === "EPERM" || error.code === "EACCES") {
+      fileSymlinksSupported = false;
+    } else {
+      throw error;
+    }
+  } finally {
+    await rm(probeLink, { force: true }).catch(() => {});
+  }
+
+  if (fileSymlinksSupported) {
+    // 2a: Forward dangling symlink plan.json -> auth.json and reverse auth.json -> plan.json.
+    for (const [tag, linkName, targetName] of [
+      ["forward-plan-to-auth", "plan.json", "auth.json"],
+      ["reverse-auth-to-plan", "auth.json", "plan.json"],
+      ["auth-to-plan-png", "auth.json", "plan.png"],
+      ["plan-png-to-auth", "plan.png", "auth.json"],
+      ["plan-to-plan-png", "plan.json", "plan.png"],
+    ]) {
+      const sub = path.join(dir, tag);
+      await mkdir(sub, { recursive: true });
+      await symlink(targetName, path.join(sub, linkName), "file");
+      assert.equal(
+        await pathsReferToSameFile(path.join(sub, linkName), path.join(sub, targetName)),
+        true,
+        `${tag}: dangling symlink must match its target path`,
+      );
+      await assert.rejects(
+        preflightOutputConflicts({
+          outDir: sub,
+          extraOutputs: [
+            { path: path.join(sub, "plan.json"), label: "the plan file" },
+            { path: path.join(sub, "plan.png"), label: "the plan screenshot" },
+            { path: path.join(sub, "auth.json"), label: "login state file" },
+          ],
+          writesRecord: false,
+          writesRender: false,
+        }),
+        { code: "OUTPUT_CONFLICT" },
+        `${tag}: colliding dangling symlink must be rejected`,
+      );
+    }
+
+    // 2b: Chained dangling symlinks + directory alias (alias-dir/plan.json -> mid.json -> ../other/auth.json).
+    const chainDir = path.join(dir, "chain");
+    const realSub = path.join(chainDir, "real-sub");
+    const aliasSub = path.join(chainDir, "alias-sub");
+    const otherSub = path.join(chainDir, "other-sub");
+    await mkdir(realSub, { recursive: true });
+    await mkdir(otherSub, { recursive: true });
+    await symlink(realSub, aliasSub, dirLinkType);
+    await symlink(path.join("..", "other-sub", "auth.json"), path.join(realSub, "mid.json"), "file");
+    await symlink("mid.json", path.join(realSub, "plan.json"), "file");
+    assert.equal(
+      await pathsReferToSameFile(path.join(aliasSub, "plan.json"), path.join(otherSub, "auth.json")),
+      true,
+    );
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir: aliasSub,
+        extraOutputs: [
+          { path: path.join(aliasSub, "plan.json"), label: "the plan file" },
+          { path: path.join(otherSub, "auth.json"), label: "login state file" },
+        ],
+      }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+
+    // 2c: Dangling symlink colliding with planned outputs (recording.webm / poster.png) or screenshot.
+    const plannedSub = path.join(dir, "planned-dangling");
+    await mkdir(plannedSub, { recursive: true });
+    await symlink("recording.webm", path.join(plannedSub, "auth-to-rec.json"), "file");
+    await symlink("poster.png", path.join(plannedSub, "auth-to-poster.json"), "file");
+    await symlink("auth-target.json", path.join(plannedSub, "shot.png"), "file");
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir: plannedSub,
+        extraOutputs: [{ path: path.join(plannedSub, "auth-to-rec.json"), label: "login state file" }],
+        writesRecord: true,
+        writesRender: false,
+      }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir: plannedSub,
+        extraOutputs: [{ path: path.join(plannedSub, "auth-to-poster.json"), label: "login state file" }],
+        writesRecord: false,
+        writesRender: true,
+        noGif: true,
+      }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir: plannedSub,
+        extraOutputs: [{ path: path.join(plannedSub, "auth-target.json"), label: "login state file" }],
+        steps: [{ action: "screenshot", file: "shot.png" }],
+        writesRecord: true,
+        writesRender: false,
+      }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+
+    // 2d: Dangling symlink targeting missing subdir, regular-file parent, or symlink loop must be rejected.
+    const edgeSub = path.join(dir, "dangling-edges");
+    await mkdir(edgeSub, { recursive: true });
+    await writeFile(path.join(edgeSub, "plain.txt"), "not a dir");
+    await symlink(path.join("missing-sub", "plan.json"), path.join(edgeSub, "to-missing-sub.json"), "file");
+    await symlink(path.join("plain.txt", "plan.json"), path.join(edgeSub, "to-file-parent.json"), "file");
+    await symlink("loop-b.json", path.join(edgeSub, "loop-a.json"), "file");
+    await symlink("loop-a.json", path.join(edgeSub, "loop-b.json"), "file");
+    for (const badName of ["to-missing-sub.json", "to-file-parent.json", "loop-a.json"]) {
+      await assert.rejects(
+        preflightOutputConflicts({
+          extraOutputs: [{ path: path.join(edgeSub, badName), label: "the plan file" }],
+        }),
+        { code: "OUTPUT_CONFLICT" },
+      );
+    }
+
+    // 2e: Legitimate non-conflicting dangling symlink in an existing directory + distinct auth.json must succeed.
+    const okSub = path.join(dir, "dangling-ok");
+    await mkdir(okSub, { recursive: true });
+    await symlink("distinct-plan.json", path.join(okSub, "plan.json"), "file");
+    await preflightOutputConflicts({
+      outDir: okSub,
+      extraOutputs: [
+        { path: path.join(okSub, "plan.json"), label: "the plan file" },
+        { path: path.join(okSub, "plan.png"), label: "the plan screenshot" },
+        { path: path.join(okSub, "auth.json"), label: "login state file" },
+      ],
+    });
+  }
+
+  // 3) Deterministic mocked-fs fallback ensuring dangling file-symlink & loop coverage even on restricted environments.
+  const mockRoot = path.resolve(dir, "mock-root");
+  const mockPlan = path.join(mockRoot, "plan.json");
+  const mockAuth = path.join(mockRoot, "auth.json");
+  const mockFs = {
+    async realpath(p) {
+      const r = path.resolve(p);
+      if (r === mockRoot) return mockRoot;
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    },
+    async lstat(p) {
+      if (path.resolve(p) === mockPlan) return { isSymbolicLink: () => true, isDirectory: () => false, isFile: () => false };
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    },
+    async readlink(p) {
+      if (path.resolve(p) === mockPlan) return "auth.json";
+      throw Object.assign(new Error("EINVAL"), { code: "EINVAL" });
+    },
+    async stat(p) {
+      if (path.resolve(p) === mockRoot) return { isDirectory: () => true, isFile: () => false, ino: 0n, dev: 0n };
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+    },
+    readFile,
+  };
+  assert.equal(await pathsReferToSameFile(mockPlan, mockAuth, mockFs), true);
+  await assert.rejects(
+    preflightOutputConflicts({
+      outDir: mockRoot,
+      extraOutputs: [
+        { path: mockPlan, label: "the plan file" },
+        { path: mockAuth, label: "login state file" },
+      ],
+      fs: mockFs,
+    }),
+    { code: "OUTPUT_CONFLICT" },
+  );
+});
+
+test("preflight rejects screenshot regular-file ancestors with zero GET/POST and uncreatable outDir paths while allowing valid nested dirs and junctions", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preflight-ancestors-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const dirLinkType = process.platform === "win32" ? "junction" : "dir";
+
+  let getCount = 0;
+  let postCount = 0;
+  const server = createServer((req, res) => {
+    if (req.method === "POST") {
+      postCount += 1;
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    getCount += 1;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end('<!doctype html><button id="submit" onclick="fetch(\'/submit\',{method:\'POST\'})">Submit</button>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1) Screenshot under an existing regular file (plain.txt/shot.png) must fail preflight with ZERO GET/POST across record, preview, and run.
+  const shotOut = path.join(dir, "shot-out");
+  await mkdir(shotOut, { recursive: true });
+  const plainFile = path.join(shotOut, "plain.txt");
+  await writeFile(plainFile, "NOT_A_DIR");
+  const existingSubDir = path.join(shotOut, "existing-dir");
+  await mkdir(existingSubDir, { recursive: true });
+  const tempLinkTarget = path.join(shotOut, "temp-target");
+  const danglingParent = path.join(shotOut, "dangling-parent");
+  await mkdir(tempLinkTarget, { recursive: true });
+  await symlink(tempLinkTarget, danglingParent, dirLinkType);
+  await rm(tempLinkTarget, { recursive: true, force: true });
+
+  for (const badShot of ["plain.txt/shot.png", "plain.txt/sub/shot.png", "existing-dir", "dangling-parent/shot.png"]) {
+    const storyPath = path.join(dir, `story-${badShot.replace(/[^a-z0-9]/gi, "_")}.json`);
+    await writeFile(storyPath, JSON.stringify({
+      url,
+      viewport: { width: 480, height: 320 },
+      initialWait: 0,
+      tail: 50,
+      steps: [
+        { action: "click", selector: "#submit", pause: 20 },
+        { action: "screenshot", file: badShot },
+      ],
+    }));
+    await assert.rejects(
+      executeRecord({ config: storyPath, out: shotOut }, { reporter: silentReporter }),
+      { code: "OUTPUT_CONFLICT" },
+      `record must reject screenshot ${badShot}`,
+    );
+    await assert.rejects(
+      executeRecord({ config: storyPath, out: shotOut, headless: true }, { command: "preview", reporter: silentReporter }),
+      { code: "OUTPUT_CONFLICT" },
+      `preview must reject screenshot ${badShot}`,
+    );
+    await assert.rejects(
+      exec(process.execPath, [cli, "run", "--config", storyPath, "--out", shotOut, "--no-gif", "--no-captions", "--json"], {
+        cwd: dir, windowsHide: true, timeout: 30000,
+      }),
+      (error) => JSON.parse(error.stdout).error.code === "OUTPUT_CONFLICT",
+      `run CLI must reject screenshot ${badShot}`,
+    );
+  }
+  assert.equal(getCount, 0, "screenshot ancestor conflicts must fail before any GET");
+  assert.equal(postCount, 0, "screenshot ancestor conflicts must fail before any POST");
+  assert.equal(await readFile(plainFile, "utf8"), "NOT_A_DIR");
+
+  // 2) Uncreatable outDir itself or regular-file / broken-link parent of outDir must fail preflight before opening browser.
+  const notADir = path.join(dir, "not-a-dir");
+  await writeFile(notADir, "REGULAR_FILE");
+  const realDir = path.join(dir, "real-dir");
+  const liveJunc = path.join(dir, "live-junc");
+  await mkdir(realDir, { recursive: true });
+  await symlink(realDir, liveJunc, dirLinkType);
+  const brokenTarget = path.join(dir, "broken-target");
+  const brokenJunc = path.join(dir, "broken-junc");
+  await mkdir(brokenTarget, { recursive: true });
+  await symlink(brokenTarget, brokenJunc, dirLinkType);
+  await rm(brokenTarget, { recursive: true, force: true });
+
+  const cleanStory = path.join(dir, "clean-story.json");
+  await writeFile(cleanStory, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", selector: "#submit", pause: 20 }],
+  }));
+
+  for (const badOutDir of [
+    notADir,
+    path.join(notADir, "media"),
+    path.join(notADir, "a", "b", "media"),
+    brokenJunc,
+    path.join(brokenJunc, "media"),
+  ]) {
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir: badOutDir,
+        writesRecord: true,
+        writesRender: true,
+      }),
+      { code: "OUTPUT_CONFLICT" },
+      `preflightOutputConflicts must reject uncreatable outDir ${badOutDir}`,
+    );
+    await assert.rejects(
+      executeRecord({ config: cleanStory, out: badOutDir }, { reporter: silentReporter }),
+      { code: "OUTPUT_CONFLICT" },
+      `record must reject uncreatable outDir ${badOutDir}`,
+    );
+  }
+  assert.equal(getCount, 0, "uncreatable outDir must fail before any GET");
+  assert.equal(postCount, 0, "uncreatable outDir must fail before any POST");
+
+  // 3) Valid missing multi-level outDir and supported live directory junction (plus valid nested screenshot dirs) remain allowed.
+  for (const okOutDir of [
+    path.join(dir, "missing-1", "missing-2", "media"),
+    liveJunc,
+    path.join(liveJunc, "missing-sub", "media"),
+  ]) {
+    await preflightOutputConflicts({
+      outDir: okOutDir,
+      steps: [{ action: "screenshot", file: "nested/a/b/shot.png" }],
       writesRecord: true,
       writesRender: true,
     });

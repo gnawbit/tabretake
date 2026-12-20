@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +10,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 import { acquirePublishLock, LOCK_FILE_NAME } from "../scripts/lib/publish-lock.mjs";
+import { createRecordStage, publishRecordStage, stageRecordJsonFile, stageVideoFile } from "../scripts/lib/record-save.mjs";
+import * as takeModule from "../scripts/lib/take.mjs";
 import { publishTake } from "../scripts/lib/take.mjs";
 
 const exec = promisify(execFile);
@@ -913,4 +915,310 @@ test("login save-state conflicts with story, upload, outputs, and aliases are re
   assert.equal(noLoginRes.loginCalls, 0);
   assert.equal(noLoginRes.hitsDelta, 1);
   assert.equal(await readFile(noLoginStory, "utf8"), noLoginBody);
+
+  // 6) Dangling symlinks between --save-state and planned outputs or screenshots are rejected before fake login opens.
+  const danglingDir = path.join(dir, "dangling-login");
+  const danglingOut = path.join(danglingDir, "out");
+  await mkdir(danglingOut, { recursive: true });
+  const danglingStory = path.join(danglingDir, "story.json");
+  await writeFile(danglingStory, makeStory([
+    { action: "click", selector: "#go", pause: 0 },
+    { action: "screenshot", file: "shot.png" },
+  ]));
+  let canLinkFiles = true;
+  const probeDangling = path.join(danglingDir, "probe-link");
+  try {
+    await symlink("probe-missing", probeDangling, "file");
+  } catch (error) {
+    if (error.code === "EPERM" || error.code === "EACCES") canLinkFiles = false;
+    else throw error;
+  } finally {
+    await rm(probeDangling, { force: true }).catch(() => {});
+  }
+  if (canLinkFiles) {
+    const authToRec = path.join(danglingOut, "auth-to-rec.json");
+    const authToShot = path.join(danglingOut, "auth-to-shot.json");
+    await symlink("recording.webm", authToRec, "file");
+    await symlink("shot.png", authToShot, "file");
+    for (const [mode, saveState] of [
+      ["run", authToRec],
+      ["record", authToRec],
+      ["record", authToShot],
+      ["preview", authToShot],
+    ]) {
+      const res = await invoke({
+        mode,
+        cwd: danglingDir,
+        values: { config: danglingStory, out: danglingOut, login: true, "save-state": saveState, headless: true, "no-gif": true, "no-captions": true },
+      });
+      assert.equal(res.ok, false, `${mode}: dangling symlink save-state ${saveState} must fail`);
+      assert.equal(res.code, "OUTPUT_CONFLICT");
+      assert.equal(res.loginCalls, 0);
+      assert.equal(res.hitsDelta, 0);
+    }
+    // Reverse direction: screenshot is a dangling symlink pointing to not-yet-created save-state.
+    const revDir = path.join(danglingDir, "reverse");
+    const revOut = path.join(revDir, "out");
+    await mkdir(revOut, { recursive: true });
+    const revAuth = path.join(revOut, "session.json");
+    await symlink("session.json", path.join(revOut, "shot.png"), "file");
+    const revRes = await invoke({
+      mode: "record",
+      cwd: revDir,
+      values: { config: danglingStory, out: revOut, login: true, "save-state": revAuth, headless: true },
+    });
+    assert.equal(revRes.ok, false, "reverse dangling screenshot -> save-state must fail before login");
+    assert.equal(revRes.code, "OUTPUT_CONFLICT");
+    assert.equal(revRes.loginCalls, 0);
+    assert.equal(revRes.hitsDelta, 0);
+    assert.equal(existsSync(revAuth), false);
+  }
+});
+
+test("publishTake and publishRecordStage share unified post-publish cleanup, incomplete rollback, and EXDEV safety", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-publish-parity-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const baseFs = { copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile };
+
+  // 0) Dead unused exports are removed from take.mjs.
+  assert.equal("checkTakeInputConflicts" in takeModule, false);
+  assert.equal("checkReadmeOutputs" in takeModule, false);
+
+  // 1) Identical post-publish lock.release / stage.cleanup faults in both publishTake and publishRecordStage.
+  for (const mode of ["lock", "stage", "both"]) {
+    // 1a. publishTake
+    const takeOut = path.join(dir, `take-cleanup-${mode}`);
+    await mkdir(takeOut, { recursive: true });
+    const takeStage = path.join(takeOut, ".tabretake-take-parity");
+    await mkdir(path.join(takeStage, "assets"), { recursive: true });
+    const takeVideo = path.join(takeStage, "demo-16x9.mp4");
+    await writeFile(takeVideo, "TAKE_VIDEO");
+    const takeLockFile = path.join(takeOut, LOCK_FILE_NAME);
+
+    let takeErr;
+    await assert.rejects(
+      publishTake(takeStage, takeOut, [{ kind: "video", path: takeVideo }], {
+        acquireLock: async () => ({
+          lockFile: takeLockFile,
+          async release() {
+            if (mode === "lock" || mode === "both") {
+              throw Object.assign(new Error("INJECTED_LOCK_FAIL"), { code: "EPERM" });
+            }
+          },
+        }),
+        fs: {
+          ...baseFs,
+          async rm(target, opts) {
+            if ((mode === "stage" || mode === "both") && path.resolve(String(target)) === path.resolve(takeStage)) {
+              throw Object.assign(new Error("INJECTED_STAGE_FAIL"), { code: "EBUSY" });
+            }
+            return rm(target, opts);
+          },
+        },
+      }),
+      (err) => { takeErr = err; return true; },
+    );
+    const expectedTakeLeftovers = [
+      ...(mode === "lock" || mode === "both" ? [takeLockFile] : []),
+      ...(mode === "stage" || mode === "both" ? [takeStage] : []),
+    ];
+    assert.equal(takeErr.code, "OUTPUT_CLEANUP_FAILED");
+    assert.equal(takeErr.published, true);
+    assert.equal(takeErr.stage, "render");
+    assert.equal(takeErr.recovery?.outputDir, takeOut);
+    assert.deepEqual(takeErr.recovery?.leftoverPaths, expectedTakeLeftovers);
+    assert.equal(takeErr.recovery?.command, undefined);
+    assert.equal(takeErr.recovery?.args, undefined);
+    assert.doesNotMatch(takeErr.hint, /Retry:|tabretake run|tabretake render/);
+    assert.equal(await readFile(path.join(takeOut, "demo-16x9.mp4"), "utf8"), "TAKE_VIDEO");
+    assert.equal(existsSync(takeStage), mode === "stage" || mode === "both");
+
+    // 1b. publishRecordStage
+    const recOut = path.join(dir, `rec-cleanup-${mode}`);
+    await mkdir(recOut, { recursive: true });
+    const rawDummy = path.join(dir, `raw-${mode}.webm`);
+    await writeFile(rawDummy, "REC_VIDEO");
+    const recFs = {
+      ...baseFs,
+      async rm(target, opts) {
+        if ((mode === "stage" || mode === "both") && path.resolve(String(target)) === path.resolve(recStage.dir)) {
+          throw Object.assign(new Error("INJECTED_STAGE_FAIL"), { code: "EBUSY" });
+        }
+        return rm(target, opts);
+      },
+    };
+    const recStage = await createRecordStage(recOut, recFs);
+    await stageVideoFile(rawDummy, recStage.recordingPath, recFs);
+    await stageRecordJsonFile({ video: "recording.webm", events: [] }, recStage.recordPath, recFs);
+    const recLockFile = path.join(recOut, LOCK_FILE_NAME);
+
+    let recErr;
+    await assert.rejects(
+      publishRecordStage({
+        stage: recStage,
+        outDir: recOut,
+        fs: recFs,
+        acquireLock: async () => ({
+          lockFile: recLockFile,
+          async release() {
+            if (mode === "lock" || mode === "both") {
+              throw Object.assign(new Error("INJECTED_LOCK_FAIL"), { code: "EPERM" });
+            }
+          },
+        }),
+      }),
+      (err) => { recErr = err; return true; },
+    );
+    const expectedRecLeftovers = [
+      ...(mode === "lock" || mode === "both" ? [recLockFile] : []),
+      ...(mode === "stage" || mode === "both" ? [recStage.dir] : []),
+    ];
+    assert.equal(recErr.code, "OUTPUT_CLEANUP_FAILED");
+    assert.equal(recErr.published, true);
+    assert.equal(recErr.stage, "save");
+    assert.equal(recErr.recovery?.outputDir, recOut);
+    assert.deepEqual(recErr.recovery?.leftoverPaths, expectedRecLeftovers);
+    assert.equal(recErr.recovery?.command, undefined);
+    assert.equal(recErr.recovery?.args, undefined);
+    assert.doesNotMatch(recErr.hint, /Retry:|tabretake run|tabretake render/);
+    assert.equal(await readFile(path.join(recOut, "recording.webm"), "utf8"), "REC_VIDEO");
+    assert.equal(existsSync(recStage.dir), mode === "stage" || mode === "both");
+  }
+
+  // 2) publishTake revert-new-only failure preserves backup without clobbering dest; backup-less revert-new lists exact path and removes empty backupDir.
+  const revOut = path.join(dir, "take-revert-new-only");
+  await mkdir(revOut, { recursive: true });
+  await writeFile(path.join(revOut, "demo-16x9.mp4"), "OLD_VID");
+  await writeFile(path.join(revOut, "poster.png"), "OLD_POSTER");
+  const revStage = path.join(revOut, ".tabretake-take-rev");
+  await mkdir(path.join(revStage, "assets"), { recursive: true });
+  await writeFile(path.join(revStage, "demo-16x9.mp4"), "NEW_VID");
+  await writeFile(path.join(revStage, "poster.png"), "NEW_POSTER");
+  let revCommitFailed = false;
+  let revErr;
+  await assert.rejects(
+    publishTake(revStage, revOut, [
+      { kind: "video", path: path.join(revStage, "demo-16x9.mp4") },
+      { kind: "poster", path: path.join(revStage, "poster.png") },
+    ], {
+      fs: {
+        ...baseFs,
+        async rename(from, to) {
+          const s = String(from), d = String(to);
+          if (!revCommitFailed && d === path.join(revOut, "last-success.json")) {
+            revCommitFailed = true;
+            throw Object.assign(new Error("PRIMARY_TAKE_FAIL"), { code: "EACCES" });
+          }
+          if (revCommitFailed && s === path.join(revOut, "poster.png") && d === path.join(revStage, "poster.png")) {
+            throw Object.assign(new Error("REVERT_NEW_ONLY"), { code: "EBUSY" });
+          }
+          return rename(from, to);
+        },
+      },
+    }),
+    (err) => { revErr = err; return true; },
+  );
+  assert.equal(revErr.code, "PUBLISH_ROLLBACK_FAILED");
+  assert.equal(revErr.cause?.message, "PRIMARY_TAKE_FAIL");
+  assert.equal(revErr.recovery?.outputDir, revOut);
+  assert.doesNotMatch(revErr.hint, /before retrying|\bretry(ing)?\b/i, "PUBLISH_ROLLBACK_FAILED guidance must not contain vague retry prompt");
+  assert.ok(revErr.hint.includes(revOut) && revErr.hint.includes(revStage));
+  assert.equal(await readFile(path.join(revOut, "demo-16x9.mp4"), "utf8"), "OLD_VID");
+  assert.equal(await readFile(path.join(revOut, "poster.png"), "utf8"), "NEW_POSTER", "must not overwrite dest when revert-new fails");
+  const revPoster = revErr.recovery?.files?.find((item) => item.file === "poster.png");
+  assert.ok(revPoster?.backup && existsSync(revPoster.backup));
+  assert.equal(await readFile(revPoster.backup, "utf8"), "OLD_POSTER");
+  assert.equal(revPoster.dest, path.join(revOut, "poster.png"));
+  assert.ok(revErr.hint.includes(revPoster.backup) && revErr.hint.includes(revPoster.dest));
+
+  const freshOut = path.join(dir, "take-fresh-revert-fail");
+  await mkdir(freshOut, { recursive: true });
+  const freshStage = path.join(freshOut, ".tabretake-take-fresh");
+  await mkdir(path.join(freshStage, "assets"), { recursive: true });
+  await writeFile(path.join(freshStage, "poster.png"), "FRESH_POSTER");
+  let freshFailed = false;
+  let freshErr;
+  await assert.rejects(
+    publishTake(freshStage, freshOut, [{ kind: "poster", path: path.join(freshStage, "poster.png") }], {
+      fs: {
+        ...baseFs,
+        async rename(from, to) {
+          const s = String(from), d = String(to);
+          if (!freshFailed && d === path.join(freshOut, "last-success.json")) {
+            freshFailed = true;
+            throw Object.assign(new Error("PRIMARY_FRESH_FAIL"), { code: "EACCES" });
+          }
+          if (freshFailed && s === path.join(freshOut, "poster.png")) {
+            throw Object.assign(new Error("FRESH_REVERT_FAIL"), { code: "EBUSY" });
+          }
+          return rename(from, to);
+        },
+      },
+    }),
+    (err) => { freshErr = err; return true; },
+  );
+  assert.equal(freshErr.code, "PUBLISH_ROLLBACK_FAILED");
+  assert.equal(freshErr.recovery?.outputDir, freshOut);
+  assert.doesNotMatch(freshErr.hint, /before retrying|\bretry(ing)?\b/i, "fresh PUBLISH_ROLLBACK_FAILED guidance must not contain vague retry prompt");
+  assert.equal(freshErr.recovery?.backupDir, undefined, "empty backupDir must be removed and omitted");
+  assert.deepEqual((await readdir(freshStage)).filter((n) => n.startsWith(".previous-")), []);
+  assert.equal(freshErr.recovery?.files?.[0]?.dest, path.join(freshOut, "poster.png"));
+  assert.ok(freshErr.hint.includes(path.join(freshOut, "poster.png")));
+
+  // 3) publishTake handles cross-drive EXDEV moves on both commit and rollback.
+  const exdevOut = path.join(dir, "take-exdev-out");
+  await mkdir(exdevOut, { recursive: true });
+  await writeFile(path.join(exdevOut, "demo-16x9.mp4"), "OLD_EXDEV_TAKE");
+  const exdevStage = path.join(dir, "take-exdev-stage");
+  await mkdir(path.join(exdevStage, "assets"), { recursive: true });
+  await writeFile(path.join(exdevStage, "demo-16x9.mp4"), "NEW_EXDEV_TAKE");
+  await publishTake(exdevStage, exdevOut, [{ kind: "video", path: path.join(exdevStage, "demo-16x9.mp4") }], {
+    fs: {
+      ...baseFs,
+      async rename(from, to) {
+        if (path.dirname(String(from)) !== path.dirname(String(to))) {
+          throw Object.assign(new Error("EXDEV"), { code: "EXDEV" });
+        }
+        return rename(from, to);
+      },
+    },
+  });
+  assert.equal(await readFile(path.join(exdevOut, "demo-16x9.mp4"), "utf8"), "NEW_EXDEV_TAKE");
+  assert.equal(existsSync(exdevStage), false);
+
+  // 4) publish-lock release() propagates readFile EACCES instead of silently swallowing lock cleanup failure.
+  const lockErrOut = path.join(dir, "lock-read-eacces");
+  await mkdir(lockErrOut, { recursive: true });
+  const lockUrl = new URL("../scripts/lib/publish-lock.mjs", import.meta.url).href;
+  const lockPreload = `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const origReadFile = fs.readFile;
+    const outDir = ${JSON.stringify(lockErrOut)};
+    fs.readFile = async (p, enc) => {
+      if (String(p) === path.join(outDir, ${JSON.stringify(LOCK_FILE_NAME)})) {
+        throw Object.assign(new Error("INJECTED_LOCK_READ_EACCES"), { code: "EACCES" });
+      }
+      return origReadFile(p, enc);
+    };
+    syncBuiltinESMExports();
+  `;
+  const lockRunner = `
+    import { acquirePublishLock } from ${JSON.stringify(lockUrl)};
+    const lock = await acquirePublishLock(${JSON.stringify(lockErrOut)});
+    try {
+      await lock.release();
+      console.log(JSON.stringify({ threw: false }));
+    } catch (error) {
+      console.log(JSON.stringify({ threw: true, code: error.code, message: error.message }));
+    }
+  `;
+  const { stdout: lockOut } = await exec(process.execPath, [
+    "--import", `data:text/javascript,${encodeURIComponent(lockPreload)}`,
+    "--input-type=module", "-e", lockRunner,
+  ], { cwd: dir, windowsHide: true, timeout: 30000 });
+  const lockResult = JSON.parse(lockOut.trim());
+  assert.equal(lockResult.threw, true);
+  assert.equal(lockResult.code, "EACCES");
 });

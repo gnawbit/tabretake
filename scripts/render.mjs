@@ -605,7 +605,7 @@ export async function executeRender(values, {
     let extraRecordInput = null;
 
     if (!raw.video) {
-      outDir = values.out ? path.resolve(values.out) : path.resolve("demo");
+      outDir = values.out ? path.resolve(values.out) : path.resolve(raw.out || "demo");
       if (!takeDir) {
         await renderPreflight(outDir, [{ path: configPath, label: "the config input" }]);
       }

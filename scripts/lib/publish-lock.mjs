@@ -5,7 +5,7 @@ import path from "node:path";
 import { commandError } from "./report.mjs";
 
 export const LOCK_FILE_NAME = ".tabretake-publish.lock";
-const RECLAIM_LOCK_NAME = ".tabretake-publish.reclaim.lock";
+export const RECLAIM_LOCK_NAME = ".tabretake-publish.reclaim.lock";
 const READ_RETRY_DELAY_MS = 30;
 const MAX_READ_RETRIES = 3;
 const MAX_ACQUIRE_ATTEMPTS = 4;
@@ -96,7 +96,9 @@ async function openExclusiveWithPayload(filePath, payload) {
 
 async function removeIfOwned(filePath, expectedToken) {
   const current = await readLockFile(filePath, 1);
-  if (!current.missing && current.meta && current.meta.token === expectedToken) {
+  if (current.missing) return;
+  if (current.error) throw current.error;
+  if (current.meta && current.meta.token === expectedToken) {
     try {
       await rm(filePath);
     } catch (error) {

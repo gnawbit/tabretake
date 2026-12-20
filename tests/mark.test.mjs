@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -12,6 +13,7 @@ test("buildMarksConfig preserves existing branding, zoomDuration, posterAt and v
   const existing = {
     $schema: "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json",
     displayUrl: "app.example.com",
+    out: "custom-mark-out",
     video: "clip.mp4",
     posterAt: 0.25,
     zoomDuration: 0.4,
@@ -27,6 +29,7 @@ test("buildMarksConfig preserves existing branding, zoomDuration, posterAt and v
     marks: [{ t: 0.2, x: 0.3, y: 0.4, caption: "Updated", captionDuration: 1.2 }],
     existing,
   });
+  assert.equal(updated.out, "custom-mark-out");
   assert.equal(updated.posterAt, 0.25);
   assert.equal(updated.marks[0].captionDuration, 1.2);
   assert.equal(updated.zoomDuration, 0.4);
@@ -186,4 +189,65 @@ test("mark studio maps off-center clicks to the visible portrait frame", { timeo
     await browser?.close();
     await session.close();
   }
+});
+
+test("mark studio /api/render respects existing config out when mediaOut is omitted and prefers explicit mediaOut", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-mark-out-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const videoPath = path.join(dir, "clip.mp4");
+  await ffmpeg([
+    "-f", "lavfi", "-i", "color=c=navy:s=320x180:r=30:d=0.5",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", videoPath,
+  ]);
+
+  const rawOut = path.join(dir, "configured-out");
+  const outPath = path.join(dir, "story-video.json");
+  await writeFile(outPath, JSON.stringify({
+    displayUrl: "mark-out.example",
+    out: rawOut,
+    video: "clip.mp4",
+    marks: [{ t: 0.1, x: 0.5, y: 0.5, duration: 0 }],
+  }));
+
+  // 1) Without mediaOut, /api/render honors raw.out (and does not write to <dir>/demo).
+  const session = await startMarkServer({ videoPath, outPath, port: 0 });
+  t.after(() => session.close());
+  const res = await fetch(`${session.url}api/render`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-tabretake-token": session.token },
+    body: JSON.stringify({
+      displayUrl: "mark-out.example",
+      preset: "midnight",
+      noGif: true,
+      vertical: false,
+      marks: [{ t: 0.1, x: 0.5, y: 0.5, duration: 0 }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  const payload = await res.json();
+  assert.equal(payload.renderDir, path.resolve(rawOut));
+  assert.equal(existsSync(path.join(rawOut, "demo-16x9.mp4")), true);
+  assert.equal(existsSync(path.join(dir, "demo", "demo-16x9.mp4")), false);
+  assert.equal(JSON.parse(await readFile(outPath, "utf8")).out, rawOut);
+
+  // 2) Explicit mediaOut overrides raw.out.
+  const overrideOut = path.join(dir, "explicit-media-out");
+  const overrideSession = await startMarkServer({ videoPath, outPath, mediaOut: overrideOut, port: 0 });
+  t.after(() => overrideSession.close());
+  const overrideRes = await fetch(`${overrideSession.url}api/render`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-tabretake-token": overrideSession.token },
+    body: JSON.stringify({
+      displayUrl: "mark-out.example",
+      preset: "midnight",
+      noGif: true,
+      vertical: false,
+      marks: [{ t: 0.1, x: 0.5, y: 0.5, duration: 0 }],
+    }),
+  });
+  assert.equal(overrideRes.status, 200);
+  const overridePayload = await overrideRes.json();
+  assert.equal(overridePayload.renderDir, path.resolve(overrideOut));
+  assert.equal(existsSync(path.join(overrideOut, "demo-16x9.mp4")), true);
 });

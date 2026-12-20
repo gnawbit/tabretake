@@ -538,3 +538,89 @@ test("render preflights config, source video, alias, and obsolete export conflic
     assert.ok((await stat(path.join(legitOut, "demo-16x9.mp4"))).size > 0);
   }
 });
+
+test("render without --out respects raw.out for story and marks configs while --out overrides it", { timeout: 120000 }, async (t) => {
+  const { temp, source } = await createRenderFixture(t);
+
+  // 1) Story config with raw.out renders from and into raw.out when --out is omitted (default demo/ untouched).
+  const storyWork = path.join(temp, "story-work");
+  const storyOut = path.join(storyWork, "custom-story-out");
+  await mkdir(storyOut, { recursive: true });
+  await copyFile(source, path.join(storyOut, "recording.webm"));
+  await writeFile(path.join(storyOut, "record.json"), JSON.stringify({ video: "recording.webm", events: [] }));
+  const storyPath = path.join(storyWork, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: "https://example.com",
+    out: "custom-story-out",
+    steps: [{ action: "wait", ms: 10 }],
+  }));
+
+  const { stdout: storyJson } = await exec(
+    process.execPath,
+    [cli, "render", "--config", storyPath, "--no-gif", "--no-captions", "--json"],
+    { cwd: storyWork, windowsHide: true, timeout: 60000 },
+  );
+  const storyResult = JSON.parse(storyJson);
+  assert.equal(storyResult.ok, true);
+  assert.equal(existsSync(path.join(storyOut, "demo-16x9.mp4")), true);
+  assert.equal(existsSync(path.join(storyWork, "demo", "demo-16x9.mp4")), false);
+
+  // Explicit --out overrides raw.out for story config.
+  const storyOverrideOut = path.join(storyWork, "override-story-out");
+  await mkdir(storyOverrideOut, { recursive: true });
+  await copyFile(source, path.join(storyOverrideOut, "recording.webm"));
+  await writeFile(path.join(storyOverrideOut, "record.json"), JSON.stringify({ video: "recording.webm", events: [] }));
+  const { stdout: overrideJson } = await exec(
+    process.execPath,
+    [cli, "render", "--config", storyPath, "--out", storyOverrideOut, "--no-gif", "--no-captions", "--json"],
+    { cwd: storyWork, windowsHide: true, timeout: 60000 },
+  );
+  assert.equal(JSON.parse(overrideJson).ok, true);
+  assert.equal(existsSync(path.join(storyOverrideOut, "demo-16x9.mp4")), true);
+
+  // Preflight checks conflicts against raw.out when --out is omitted.
+  const conflictConfig = path.join(storyOut, "poster.png");
+  const conflictBody = JSON.stringify({
+    url: "https://example.com",
+    out: "custom-story-out",
+    steps: [{ action: "wait", ms: 10 }],
+  });
+  await writeFile(conflictConfig, conflictBody);
+  await assert.rejects(
+    exec(process.execPath, [cli, "render", "--config", conflictConfig, "--no-gif", "--no-captions", "--json"], {
+      cwd: storyWork,
+      windowsHide: true,
+      timeout: 30000,
+    }),
+    (error) => JSON.parse(error.stdout).error.code === "OUTPUT_CONFLICT",
+  );
+  assert.equal(await readFile(conflictConfig, "utf8"), conflictBody);
+
+  // 2) Marks config with raw.out renders into raw.out when --out is omitted, and --out overrides it.
+  const marksWork = path.join(temp, "marks-work");
+  await mkdir(marksWork, { recursive: true });
+  await copyFile(source, path.join(marksWork, "clip.mp4"));
+  const marksPath = path.join(marksWork, "story-video.json");
+  await writeFile(marksPath, JSON.stringify({
+    video: "clip.mp4",
+    out: "custom-marks-out",
+    marks: [],
+  }));
+  const { stdout: marksJson } = await exec(
+    process.execPath,
+    [cli, "render", "--config", marksPath, "--no-gif", "--no-captions", "--json"],
+    { cwd: marksWork, windowsHide: true, timeout: 60000 },
+  );
+  assert.equal(JSON.parse(marksJson).ok, true);
+  assert.equal(existsSync(path.join(marksWork, "custom-marks-out", "demo-16x9.mp4")), true);
+  assert.equal(existsSync(path.join(marksWork, "demo", "demo-16x9.mp4")), false);
+
+  const marksOverrideOut = path.join(marksWork, "override-marks-out");
+  const { stdout: marksOverrideJson } = await exec(
+    process.execPath,
+    [cli, "render", "--config", marksPath, "--out", marksOverrideOut, "--no-gif", "--no-captions", "--json"],
+    { cwd: marksWork, windowsHide: true, timeout: 60000 },
+  );
+  assert.equal(JSON.parse(marksOverrideJson).ok, true);
+  assert.equal(existsSync(path.join(marksOverrideOut, "demo-16x9.mp4")), true);
+});

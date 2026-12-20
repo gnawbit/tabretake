@@ -467,8 +467,8 @@ export async function startMarkServer({
           }
           rendering = true;
           try {
-            await saveConfig(body);
-            const renderDir = mediaOut || (path.dirname(resolvedOut) === process.cwd() ? "demo" : path.join(path.dirname(resolvedOut), "demo"));
+            const saved = await saveConfig(body);
+            const renderDir = mediaOut || saved.out || (path.dirname(resolvedOut) === process.cwd() ? "demo" : path.join(path.dirname(resolvedOut), "demo"));
             const renderRes = await executeRender({
               config: resolvedOut,
               out: renderDir,

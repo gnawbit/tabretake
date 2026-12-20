@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -61,4 +61,34 @@ test("review sheets use encoded GIFs, protect local files and switch modes atomi
   await render({ "no-gif": true });
   assert.deepEqual((await readdir(out)).filter(f => /review|report|embed|\.gif$/.test(f)), []);
   assert.ok((await stat(config)).isFile());
+});
+
+test("readme render from story config without --out respects raw.out and protects unrelated report.json", { timeout: 120000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-review-raw-out-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const targetOut = path.join(dir, "custom-readme-out");
+  await writeFile(path.join(dir, "story.json"), JSON.stringify({
+    url: "https://example.com",
+    out: targetOut,
+    steps: [{ action: "wait", ms: 10 }],
+  }));
+  await mkdir(targetOut, { recursive: true });
+  await ffmpeg(["-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=0.6", "-c:v", "libvpx", path.join(targetOut, "recording.webm")]);
+  await writeFile(path.join(targetOut, "record.json"), JSON.stringify({ video: "recording.webm", events: [] }));
+  await writeFile(path.join(targetOut, "report.json"), "unrelated-report");
+
+  await assert.rejects(
+    executeRender({ config: path.join(dir, "story.json"), readme: true, "no-captions": true }, { reporter: { log() {}, warn() {} } }),
+    { code: "OUTPUT_CONFLICT" },
+  );
+  assert.equal(await readFile(path.join(targetOut, "report.json"), "utf8"), "unrelated-report");
+
+  await rm(path.join(targetOut, "report.json"));
+  const { summary } = await executeRender(
+    { config: path.join(dir, "story.json"), readme: true, "no-captions": true },
+    { reporter: { log() {}, warn() {} } },
+  );
+  assert.ok((await stat(path.join(targetOut, "review.png"))).size > 100);
+  assert.ok((await stat(path.join(targetOut, "report.json"))).size > 20);
+  assert.ok(summary.artifacts.some(a => a.path === path.join(targetOut, "review.png")));
 });

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   isInsideDir,
+  normalizeKeyCase,
   pathsReferToSameFile as comparePathsReferToSameFile,
   preflightOutputConflicts,
   resolveCanonicalKey,
@@ -10,26 +10,20 @@ import {
   samePathIdentity,
 } from "./output-paths.mjs";
 import { acquirePublishLock } from "./publish-lock.mjs";
+import {
+  backupFile,
+  createFsOps,
+  defaultFsOps,
+  finalizePublish,
+  formatIncompleteRollbackNotes,
+  moveFile,
+  rollbackPublishChanges,
+} from "./publish-transaction.mjs";
 import { captureReplayCommand } from "./replay-command.mjs";
 import { commandError } from "./report.mjs";
 import { beginTake } from "./take.mjs";
 
-const defaultFsOps = {
-  copyFile: (...args) => copyFile(...args),
-  lstat: (...args) => lstat(...args),
-  mkdir: (...args) => mkdir(...args),
-  mkdtemp: (...args) => mkdtemp(...args),
-  readFile: (...args) => readFile(...args),
-  realpath: (...args) => realpath(...args),
-  rename: (...args) => rename(...args),
-  rm: (...args) => rm(...args),
-  stat: (...args) => stat(...args),
-  writeFile: (...args) => writeFile(...args),
-};
-
-export function createFsOps(overrides) {
-  return overrides ? { ...defaultFsOps, ...overrides } : defaultFsOps;
-}
+export { createFsOps };
 
 export async function pathsReferToSameFile(a, b, fs = defaultFsOps) {
   return comparePathsReferToSameFile(a, b, fs);
@@ -99,23 +93,6 @@ export async function assertValidRecordJson(filePath, fs = defaultFsOps) {
   return parsed;
 }
 
-async function moveFile(from, to, fs) {
-  try {
-    await fs.rename(from, to);
-  } catch (error) {
-    if (error.code !== "EXDEV") throw error;
-    const tmp = `${to}.${randomUUID()}.tmp`;
-    try {
-      await fs.copyFile(from, tmp);
-      await fs.rename(tmp, to);
-    } catch (copyErr) {
-      await fs.rm(tmp, { force: true }).catch(() => {});
-      throw copyErr;
-    }
-    await fs.rm(from, { force: true }).catch(() => {});
-  }
-}
-
 export async function stageVideoFile(rawVideoPath, targetPath, fs = defaultFsOps) {
   await assertNonEmptyFile(rawVideoPath, "Raw recorded video", fs);
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
@@ -143,9 +120,28 @@ export async function stageRecordJsonFile(record, targetPath, fs = defaultFsOps)
   }
 }
 
+function sanitizeSaveCauseHint(cause) {
+  if (!cause?.hint) return null;
+  if (cause.code !== "OUTPUT_BUSY") return cause.hint;
+  const cleaned = cause.hint
+    .replace(/\s+before retrying\b/gi, "")
+    .replace(/\s+and retry\b/gi, "")
+    .replace(/\s+\./g, ".")
+    .replace(/\.{2,}/g, ".")
+    .trim();
+  return cleaned || null;
+}
+
+function formatRenderOnlyHint(renderRecoveryHint) {
+  return renderRecoveryHint
+    .replace(/^Retry:/, "Render only:")
+    .replace(/^Retry with\b/, "Render only with");
+}
+
 export function buildSaveFailureError(
   cause,
   {
+    outDir,
     stageDir,
     recordPath,
     videoPath,
@@ -153,12 +149,18 @@ export function buildSaveFailureError(
     screenshots = [],
     backupDir,
     rollbackErrors = [],
+    incompleteFiles = [],
     partialStageFiles = [],
   } = {},
 ) {
   const screenshotPaths = screenshots.filter(Boolean);
   const recoverableTimeline = Boolean(recordPath && videoPath);
   const renderRecovery = recoverableTimeline ? captureReplayCommand({}, { recordPath }) : null;
+  const renderOutputDir = renderRecovery ? path.dirname(path.resolve(recordPath)) : null;
+  const resolvedTargetOutDir = outDir ? path.resolve(outDir) : null;
+  const hasDistinctTargetDir = Boolean(resolvedTargetOutDir && renderOutputDir && resolvedTargetOutDir !== renderOutputDir);
+  const hasRollbackIssues = incompleteFiles.length > 0 || rollbackErrors.length > 0;
+  const hasBackupDir = Boolean(backupDir && hasRollbackIssues);
 
   const notes = ["Browser actions already ran."];
   if (stageDir && recordPath && videoPath) {
@@ -178,11 +180,28 @@ export function buildSaveFailureError(
   if (screenshotPaths.length > 0) {
     notes.push(`Captured screenshot(s) preserved at ${screenshotPaths.join(", ")}.`);
   }
-  if (backupDir && rollbackErrors.length > 0) {
-    notes.push(`Rollback was incomplete; unique backup of previous files kept in ${backupDir}.`);
+  if (hasRollbackIssues) {
+    if (hasBackupDir) {
+      notes.push(`Rollback was incomplete; unique backup of previous files kept in ${backupDir}.`);
+    } else {
+      notes.push("Rollback was incomplete.");
+    }
+    notes.push(...formatIncompleteRollbackNotes({ backupDir: hasBackupDir ? backupDir : null, incompleteFiles }));
   }
   if (renderRecovery) {
-    notes.push("You can render from the preserved timeline without replaying browser actions.");
+    if (cause?.code === "OUTPUT_BUSY") {
+      notes.push(
+        hasDistinctTargetDir
+          ? `Do not replay browser actions; running the render-only command below writes isolated outputs into ${renderOutputDir} without modifying ${outDir} (original target output directory: ${outDir}; pass --out to write elsewhere once the lock clears).`
+          : `Do not replay browser actions; running the render-only command below writes outputs into ${renderOutputDir} without re-recording.`,
+      );
+    } else {
+      notes.push(
+        hasDistinctTargetDir
+          ? `You can render only from the preserved timeline without replaying browser actions; running the command below writes isolated outputs into ${renderOutputDir} without modifying ${outDir} (original target output directory: ${outDir}; pass --out to write elsewhere).`
+          : `You can render only from the preserved timeline without replaying browser actions (outputs write to ${renderOutputDir}).`,
+      );
+    }
   } else {
     notes.push("No complete record.json timeline was saved; inspect the preserved media, check disk space and permissions, and check or reset app state before recording again.");
   }
@@ -193,17 +212,21 @@ export function buildSaveFailureError(
   const message = preserveCode
     ? detail
     : `Failed to save recording outputs: ${detail}`;
-  const baseHint = [cause?.hint, ...notes].filter(Boolean).join(" ");
-  const hint = renderRecovery ? `${baseHint}\n${renderRecovery.hint}` : baseHint;
+  const causeHint = sanitizeSaveCauseHint(cause);
+  const baseHint = [causeHint, ...notes].filter(Boolean).join(" ");
+  const hint = renderRecovery ? `${baseHint}\n${formatRenderOnlyHint(renderRecovery.hint)}` : baseHint;
 
   const recovery = {
     actionsExecuted: true,
+    ...(renderOutputDir ? { outputDir: renderOutputDir } : {}),
+    ...(outDir && (!renderOutputDir || hasDistinctTargetDir) ? { targetOutputDir: outDir } : {}),
     ...(stageDir ? { stageDir } : {}),
     ...(recordPath ? { recordPath } : {}),
     ...(videoPath ? { videoPath } : {}),
     ...(rawVideoPath ? { rawVideoPath } : {}),
     ...(screenshotPaths.length > 0 ? { screenshots: screenshotPaths } : {}),
-    ...(backupDir && rollbackErrors.length > 0 ? { backupDir } : {}),
+    ...(hasBackupDir ? { backupDir } : {}),
+    ...(incompleteFiles.length > 0 ? { files: incompleteFiles } : {}),
     ...(partialStageFiles.length > 0 ? { partialStageFiles } : {}),
     ...(renderRecovery ? { command: renderRecovery.command, args: renderRecovery.args } : {}),
   };
@@ -217,10 +240,20 @@ export function buildSaveFailureError(
   });
 }
 
-export async function createRecordStage(outDir, fs = defaultFsOps) {
+export async function createRecordStage(outDir, stageFs = defaultFsOps) {
   const dir = await beginTake(outDir);
   const screenshots = new Map();
+  const externalDir = path.join(dir, `.tabretake-external-${randomUUID()}`);
+  const usedStagedKeys = new Set([
+    normalizeKeyCase(path.resolve(dir, "recording.webm")),
+    normalizeKeyCase(path.resolve(dir, "record.json")),
+  ]);
   let externalCounter = 0;
+
+  const allocateExternalStaged = (dest) => {
+    externalCounter += 1;
+    return path.join(externalDir, `${externalCounter}-${path.basename(dest)}`);
+  };
 
   return {
     dir,
@@ -228,28 +261,46 @@ export async function createRecordStage(outDir, fs = defaultFsOps) {
     recordPath: path.join(dir, "record.json"),
     async prepareScreenshot(stepFile) {
       const dest = path.join(outDir, stepFile || `shot-${Date.now()}.png`);
-      let staged;
-      if (isInsideDir(outDir, dest)) {
-        staged = path.join(dir, path.relative(outDir, dest));
-      } else {
-        externalCounter += 1;
-        staged = path.join(dir, ".external", `${externalCounter}-${path.basename(dest)}`);
+      const key = await resolveCanonicalKey(dest, stageFs);
+      const existing = screenshots.get(key);
+      let staged = existing?.staged;
+      if (!staged) {
+        if (isInsideDir(outDir, dest)) {
+          const candidate = path.join(dir, path.relative(outDir, dest));
+          const candidateKey = normalizeKeyCase(path.resolve(candidate));
+          staged = usedStagedKeys.has(candidateKey) ? allocateExternalStaged(dest) : candidate;
+        } else {
+          staged = allocateExternalStaged(dest);
+        }
+        usedStagedKeys.add(normalizeKeyCase(path.resolve(staged)));
       }
-      await fs.mkdir(path.dirname(staged), { recursive: true });
-      const key = await resolveCanonicalKey(dest, fs);
+      await stageFs.mkdir(path.dirname(staged), { recursive: true });
       screenshots.set(key, { staged, dest, kind: "screenshot" });
       return { staged, dest };
     },
     getScreenshots() {
       return [...screenshots.values()];
     },
-    async cleanup() {
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    async cleanup({ fs: cleanupFs, strict = false } = {}) {
+      const activeFs = cleanupFs || stageFs;
+      if (strict) {
+        await activeFs.rm(dir, { recursive: true, force: true });
+        return;
+      }
+      await activeFs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
     },
   };
 }
 
-export async function publishRecordStage({ stage, outDir, configPath, fs = defaultFsOps, acquireLock = acquirePublishLock }) {
+export async function publishRecordStage({
+  stage,
+  outDir,
+  configPath,
+  fs: fsOverride,
+  acquireLock = acquirePublishLock,
+}) {
+  const hasExplicitFs = Boolean(fsOverride && fsOverride !== defaultFsOps);
+  const fs = hasExplicitFs ? createFsOps(fsOverride) : defaultFsOps;
   const destVideo = path.join(outDir, "recording.webm");
   const destRecord = path.join(outDir, "record.json");
   const screenshotEntries = stage.getScreenshots();
@@ -267,6 +318,7 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
       .catch(() => false);
     const validScreenshots = await existingNonEmptyFiles(screenshotEntries.map((shot) => shot.staged), fs);
     throw buildSaveFailureError(error, {
+      outDir,
       stageDir: stage.dir,
       videoPath: stageVideoValid ? stage.recordingPath : undefined,
       screenshots: validScreenshots,
@@ -284,6 +336,7 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
     lock = await acquireLock(outDir);
   } catch (error) {
     throw buildSaveFailureError(error, {
+      outDir,
       stageDir: stage.dir,
       recordPath: stage.recordPath,
       videoPath: stage.recordingPath,
@@ -293,12 +346,9 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
 
   let backupDir = null;
   const changes = [];
-  const rollbackErrors = [];
   let primaryError = null;
   try {
-    backupDir = await fs.mkdtemp(path.join(stage.dir, ".previous-"));
-
-    // Pre-check destinations before moving any file.
+    // Pre-check destinations under the writer lock before moving any file.
     const seenDestIds = [];
     for (const entry of entries) {
       if (configPath && await pathsReferToSameFile(configPath, entry.dest, fs)) {
@@ -318,6 +368,8 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
       }
     }
 
+    backupDir = await fs.mkdtemp(path.join(stage.dir, ".previous-"));
+
     for (const entry of entries) {
       await fs.mkdir(path.dirname(entry.dest), { recursive: true });
       const info = await fs.lstat(entry.dest).catch((error) => {
@@ -327,37 +379,26 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
       if (info && !info.isFile()) {
         throw new Error(`Expected a regular output file: ${entry.dest}`);
       }
-      const change = { staged: entry.staged, dest: entry.dest, backup: null, installed: false };
+      const file = isInsideDir(outDir, entry.dest)
+        ? path.relative(outDir, entry.dest).split(path.sep).join("/")
+        : entry.dest;
+      const change = { file, staged: entry.staged, source: entry.staged, dest: entry.dest, backup: null, installed: false };
       if (info) {
         const backup = path.join(backupDir, `${changes.length}-${path.basename(entry.dest)}`);
-        await moveFile(entry.dest, backup, fs);
+        await backupFile(entry.dest, backup, fs);
         change.backup = backup;
       }
       changes.push(change);
-      await moveFile(entry.staged, entry.dest, fs);
-      change.installed = true;
+      await moveFile(entry.staged, entry.dest, fs, {
+        removeSource: "strict",
+        onDestinationWritten: () => {
+          change.installed = true;
+        },
+      });
     }
   } catch (error) {
-    for (const change of [...changes].reverse()) {
-      if (change.installed) {
-        try {
-          await moveFile(change.dest, change.staged, fs);
-          change.installed = false;
-        } catch (rbErr) {
-          rollbackErrors.push({ step: "restore-staged", dest: change.dest, error: rbErr });
-        }
-      }
-      if (change.backup && !change.installed) {
-        try {
-          await moveFile(change.backup, change.dest, fs);
-        } catch (rbErr) {
-          rollbackErrors.push({ step: "restore-backup", dest: change.dest, backup: change.backup, error: rbErr });
-        }
-      }
-    }
-    if (backupDir && rollbackErrors.length === 0) {
-      await fs.rm(backupDir, { recursive: true, force: true }).catch(() => {});
-    }
+    const { rollbackFailures, incompleteFiles, preservedBackupDir } =
+      await rollbackPublishChanges(changes, { backupDir, fs, revertStep: "restore-staged" });
     const stageVideoValid = await assertNonEmptyFile(stage.recordingPath, "Staged video recording.webm", fs)
       .then(() => true)
       .catch(() => false);
@@ -371,31 +412,27 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
       if (change.installed) partialStageFiles.push(`unrolled output still at ${change.dest}`);
     }
     primaryError = buildSaveFailureError(error, {
+      outDir,
       stageDir: stage.dir,
       recordPath: stageVideoValid && stageRecordValid ? stage.recordPath : undefined,
       videoPath: stageVideoValid ? stage.recordingPath : undefined,
       screenshots: validScreenshots,
-      backupDir,
-      rollbackErrors,
+      backupDir: preservedBackupDir,
+      rollbackErrors: rollbackFailures,
+      incompleteFiles,
       partialStageFiles,
     });
-    throw primaryError;
-  } finally {
-    if (primaryError) {
-      try {
-        await lock.release();
-      } catch (releaseErr) {
-        primaryError.hint = [
-          primaryError.hint,
-          `Publish lock cleanup also failed (${releaseErr.message}); remove ${lock.lockFile} manually if no TabRetake process is running.`,
-        ].filter(Boolean).join(" ");
-      }
-    } else {
-      await lock.release();
-    }
   }
 
-  await stage.cleanup();
+  await finalizePublish({
+    lock,
+    outDir,
+    stageDir: stage.dir,
+    stage: "save",
+    cleanupStage: () => stage.cleanup({ strict: true, ...(hasExplicitFs ? { fs } : {}) }),
+    publishFailure: primaryError,
+  });
+
   return {
     recordingPath: destVideo,
     recordPath: destRecord,

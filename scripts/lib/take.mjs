@@ -1,15 +1,22 @@
-import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp } from "node:fs/promises";
 import path from "node:path";
 import {
   EXPORT_FILE_RE,
   MANIFEST_FILE,
   REVIEW_FILES,
   normalizeKeyCase,
-  pathsReferToSameFile,
-  preflightOutputConflicts,
   readPreviousManifest,
 } from "./output-paths.mjs";
 import { acquirePublishLock } from "./publish-lock.mjs";
+import {
+  backupFile,
+  createFsOps,
+  defaultFsOps,
+  finalizePublish,
+  formatIncompleteRollbackNotes,
+  moveFile,
+  rollbackPublishChanges,
+} from "./publish-transaction.mjs";
 import { commandError } from "./report.mjs";
 
 export async function beginTake(outDir) {
@@ -21,48 +28,38 @@ const exportFile = EXPORT_FILE_RE;
 const manifest = MANIFEST_FILE;
 const reviewFiles = REVIEW_FILES;
 
-async function previousTake(outDir) {
-  return readPreviousManifest(outDir);
+async function previousTake(outDir, fs) {
+  return readPreviousManifest(outDir, fs);
 }
 
 function outputConflict(file) {
   return commandError("OUTPUT_CONFLICT", `Refusing to overwrite unrelated ${file}. Choose a different output directory.`);
 }
 
-// Fail before opening a browser or rendering if an input would be overwritten by take outputs.
-export async function checkTakeInputConflicts(outDir, inputs, options = {}) {
-  await preflightOutputConflicts({
-    outDir,
-    inputs,
-    writesRecord: Boolean(options.writesRecord),
-    writesRender: options.writesRender ?? true,
-    vertical: Boolean(options.vertical),
-    noGif: Boolean(options.noGif),
-    readme: Boolean(options.readme),
+async function inspectTakeDestination(dest, file, owned, entries, fs) {
+  const info = await fs.lstat(dest).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
   });
-}
-
-// Fail before repeating app actions. publishTake rechecks ownership under the writer lock.
-export async function checkReadmeOutputs(outDir, vertical, inputs) {
-  const { owned } = await previousTake(outDir);
-  for (const file of reviewFiles) {
-    if (!vertical && file === "review-9x16.png") continue;
-    const dest = path.join(outDir, file);
-    for (const input of inputs) {
-      if (input && await pathsReferToSameFile(dest, input)) {
-        throw commandError("OUTPUT_CONFLICT", `The story or a screenshot uses ${file}. Rename it before exporting README assets.`);
-      }
-    }
-    const info = await lstat(dest).catch(error => { if (error.code !== "ENOENT") throw error; });
-    if (info && (!info.isFile() || !owned.has(file))) throw outputConflict(file);
+  if (info && !info.isFile()) throw new Error(`Expected a regular output file: ${dest}`);
+  if (info && reviewFiles.has(file) && !owned.has(file) &&
+      entries.some((entry) => entry.path === file && entry.kind !== "screenshot")) {
+    throw outputConflict(file);
   }
+  return info;
 }
 
 // Keep unrelated files in --out (including --out .). The manifest is installed
-// last, under the same writer lock as its artifacts. Roll back failed renames
+// last, under the same writer lock as its artifacts. Roll back failed moves
 // on a best-effort basis without deleting unrecovered backups.
-export async function publishTake(stage, outDir, artifacts) {
-  const entries = artifacts.map(artifact => {
+export async function publishTake(
+  stage,
+  outDir,
+  artifacts,
+  { fs: fsOverride, acquireLock = acquirePublishLock } = {},
+) {
+  const fs = fsOverride && fsOverride !== defaultFsOps ? createFsOps(fsOverride) : defaultFsOps;
+  const entries = artifacts.map((artifact) => {
     const file = path.relative(stage, artifact.path);
     if (!file || file === ".." || file.startsWith(".." + path.sep) || path.isAbsolute(file)) {
       throw new Error("Take artifacts must be inside the output directory.");
@@ -80,129 +77,94 @@ export async function publishTake(stage, outDir, artifacts) {
     }
     seenArtifactKeys.add(key);
   }
-  const files = new Set(entries.map(entry => entry.path));
-  for (const asset of await readdir(path.join(stage, "assets"))) files.add("assets/" + asset);
+  const files = new Set(entries.map((entry) => entry.path));
+  for (const asset of await fs.readdir(path.join(stage, "assets"))) files.add("assets/" + asset);
   const fileKeys = new Set([...files].map(normalizeKeyCase));
-  await writeFile(path.join(stage, manifest), JSON.stringify({ artifacts: entries }, null, 2) + "\n", { flag: "wx" });
-  const lock = await acquirePublishLock(outDir);
+  await fs.writeFile(path.join(stage, manifest), JSON.stringify({ artifacts: entries }, null, 2) + "\n", { flag: "wx" });
+  const lock = await acquireLock(outDir);
   const changes = [];
   let backups = null;
   let publishFailure = null;
   try {
-    const { previous, owned } = await previousTake(outDir);
-    const obsolete = previous.map(item => item.path).filter(file =>
+    const { previous, owned } = await previousTake(outDir, fs);
+    const obsolete = previous.map((item) => item.path).filter((file) =>
       (exportFile.test(file) || (reviewFiles.has(file) && owned.has(file))) && !fileKeys.has(normalizeKeyCase(file)));
-    backups = await mkdtemp(path.join(stage, ".previous-"));
-    for (const file of [...new Set([...files, ...obsolete, manifest])]) {
+    const targets = [...new Set([...files, ...obsolete, manifest])];
+
+    // Pre-check destinations under the writer lock before mutating outDir.
+    for (const file of targets) {
+      await inspectTakeDestination(path.join(outDir, file), file, owned, entries, fs);
+    }
+
+    backups = await fs.mkdtemp(path.join(stage, ".previous-"));
+    for (const file of targets) {
       const dest = path.join(outDir, file);
-      await mkdir(path.dirname(dest), { recursive: true });
-      const info = await lstat(dest).catch(error => { if (error.code !== "ENOENT") throw error; });
-      if (info && !info.isFile()) throw new Error(`Expected a regular output file: ${dest}`);
-      if (info && reviewFiles.has(file) && !owned.has(file) &&
-          entries.some(entry => entry.path === file && entry.kind !== "screenshot")) {
-        throw outputConflict(file);
-      }
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      const info = await inspectTakeDestination(dest, file, owned, entries, fs);
       const source = path.join(stage, file);
-      const change = { file, dest, source };
+      const change = { file, dest, source, backup: null, installed: false };
       if (info) {
         const backup = path.join(backups, file);
-        await mkdir(path.dirname(backup), { recursive: true });
-        await rename(dest, backup);
+        await fs.mkdir(path.dirname(backup), { recursive: true });
+        await backupFile(dest, backup, fs);
         change.backup = backup;
       }
       changes.push(change);
       if (files.has(file) || file === manifest) {
-        await rename(source, dest);
-        change.installed = true;
+        await moveFile(source, dest, fs, {
+          removeSource: "strict",
+          onDestinationWritten: () => {
+            change.installed = true;
+          },
+        });
       }
     }
   } catch (error) {
-    const rollbackFailures = [];
-    const unrecoveredBackups = [];
-    for (const { file, dest, source, installed, backup } of changes.reverse()) {
-      if (installed) {
-        try {
-          await rename(dest, source);
-        } catch (rollbackError) {
-          rollbackFailures.push({ file, step: "revert-new", dest, error: rollbackError });
-        }
-      }
-      if (backup) {
-        try {
-          await rename(backup, dest);
-        } catch (rollbackError) {
-          rollbackFailures.push({ file, step: "restore-backup", dest, backup, error: rollbackError });
-          unrecoveredBackups.push({ file, dest, backup });
-        }
-      }
-    }
+    const { rollbackFailures, unrecoveredBackups, incompleteFiles, preservedBackupDir } =
+      await rollbackPublishChanges(changes, { backupDir: backups, fs, revertStep: "revert-new" });
     if (rollbackFailures.length > 0) {
-      const summary = unrecoveredBackups.length
-        ? `${unrecoveredBackups.length} backup file(s) could not be restored and remain preserved at ${backups}`
-        : `${rollbackFailures.length} file(s) could not be reverted cleanly; staged files remain at ${stage}`;
-      const recoveryHint = unrecoveredBackups.length
-        ? `Copy the preserved backup file(s) from ${backups} back into ${outDir} to restore the previous take: ${unrecoveredBackups.map(item => item.file).join(", ")}.`
-        : `Inspect ${outDir}, backup directory ${backups}, and stage directory ${stage} before retrying.`;
+      const detailNotes = formatIncompleteRollbackNotes({ backupDir: preservedBackupDir, incompleteFiles });
+      const summaryParts = [];
+      if (unrecoveredBackups.length > 0) {
+        summaryParts.push(`${unrecoveredBackups.length} backup file(s) remain preserved at ${preservedBackupDir}`);
+      }
+      const unrolledCount = incompleteFiles.filter((item) => item.source).length;
+      if (unrolledCount > 0) {
+        summaryParts.push(`${unrolledCount} output file(s) could not be reverted from ${outDir}`);
+      }
+      const summary = summaryParts.join("; ") || `${rollbackFailures.length} file(s) could not be reverted cleanly`;
+      const guidance = preservedBackupDir
+        ? `Restore the preserved backup file(s) from ${preservedBackupDir} into ${outDir} and inspect stage directory ${stage}; do not automatically replay browser actions or overwrite the preserved files.`
+        : `Inspect ${outDir} and stage directory ${stage} manually; do not automatically replay browser actions or overwrite the preserved files.`;
       publishFailure = commandError(
         "PUBLISH_ROLLBACK_FAILED",
         `Publish failed (${error.message}) and rollback did not fully complete: ${summary}.`,
         {
-          hint: recoveryHint,
+          hint: [...detailNotes, guidance].join(" "),
           preserveStage: true,
           stage: "render",
           recovery: {
-            backupDir: backups,
+            outputDir: outDir,
+            ...(preservedBackupDir ? { backupDir: preservedBackupDir } : {}),
             stageDir: stage,
-            files: unrecoveredBackups.map(({ file, dest, backup }) => ({ file, dest, backup })),
+            files: incompleteFiles,
           },
           cause: error,
         },
       );
     } else {
-      if (backups) await rm(backups, { recursive: true, force: true }).catch(() => {});
       publishFailure = error;
     }
   }
 
-  const cleanupFailures = [];
-  try {
-    await lock.release();
-  } catch (cleanupError) {
-    cleanupFailures.push({ path: lock.lockFile, error: cleanupError });
-  }
+  await finalizePublish({
+    lock,
+    outDir,
+    stageDir: stage,
+    stage: "render",
+    cleanupStage: () => fs.rm(stage, { recursive: true, force: true }),
+    publishFailure,
+  });
 
-  if (publishFailure) {
-    if (cleanupFailures.length > 0) {
-      const note = `Also failed to release publish lock at ${lock.lockFile}: ${cleanupFailures[0].error.message}`;
-      publishFailure.hint = [publishFailure.hint, note].filter(Boolean).join("\n");
-    }
-    throw publishFailure;
-  }
-
-  try {
-    await rm(stage, { recursive: true, force: true });
-  } catch (cleanupError) {
-    cleanupFailures.push({ path: stage, error: cleanupError });
-  }
-
-  if (cleanupFailures.length > 0) {
-    const leftoverPaths = cleanupFailures.map((item) => item.path);
-    const reasons = cleanupFailures.map((item) => `${item.path}: ${item.error.message}`).join("; ");
-    throw commandError(
-      "OUTPUT_CLEANUP_FAILED",
-      `Published take to ${outDir}, but failed to clean up temporary output files (${reasons}).`,
-      {
-        hint: `The new take is already published in ${outDir}. Remove the leftover path(s) manually before the next run: ${leftoverPaths.join(", ")}.`,
-        published: true,
-        preserveStage: true,
-        stage: "render",
-        recovery: {
-          outputDir: outDir,
-          leftoverPaths,
-        },
-      },
-    );
-  }
-
-  return entries.map(entry => ({ ...entry, path: path.join(outDir, entry.path) }));
+  return entries.map((entry) => ({ ...entry, path: path.join(outDir, entry.path) }));
 }
