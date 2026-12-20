@@ -11,6 +11,40 @@ function stripFencedCodeBlocks(markdown) {
   return markdown.replace(/^```[\s\S]*?^```/gm, "");
 }
 
+// The guides use plain ATX headings. GitHub removes punctuation before
+// replacing spaces, so "Theme presets & vertical branding" has two hyphens.
+function markdownAnchors(markdown) {
+  const text = stripFencedCodeBlocks(markdown).replace(/<!--[\s\S]*?-->/g, "");
+  const anchors = [];
+  for (const [, heading] of text.matchAll(/^#{1,6} +(.+)$/gm)) {
+    anchors.push(heading.trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-"));
+  }
+  for (const [, name] of text.matchAll(/<a\s+name="([^"]+)"><\/a>/g)) anchors.push(name);
+  return anchors;
+}
+
+// Keep the fragments used by earlier README links even after sections move
+// into guides. CI checks out only the current revision, without old tags.
+for (const [file, fragments] of Object.entries({
+  "README.md": [
+    "install", "quickstart", "agent-skill", "try-the-bundled-demo", "record-your-own-app",
+    "browser-setup", "commands", "theme-presets--vertical-branding", "example-stories",
+    "-real-world-showcase-proven-on-production-open-source-apps", "how-it-works", "roadmap",
+    "fullscreen-portrait-video", "use-an-existing-screen-recording",
+  ],
+  "docs/README.zh-CN.md": [
+    "安装", "快速开始", "agent-skill", "先跑内置示例", "录自己的网页", "浏览器设置", "命令",
+    "主题预设与竖屏品牌配置", "实际项目案例", "-真实开源项目实测展台-real-world-showcase",
+    "工作原理", "路线图", "全屏竖屏视频", "用已有录屏",
+  ],
+})) {
+  test(`${file} keeps published anchors unique and reachable`, async () => {
+    const anchors = markdownAnchors(await readFile(path.join(root, file), "utf8"));
+    assert.deepEqual(fragments.filter(id => anchors.filter(anchor => anchor === id).length !== 1), [],
+      "Missing or duplicate README anchors");
+  });
+}
+
 function extractRelativeTargets(markdown) {
   const cleaned = stripFencedCodeBlocks(markdown);
   const targets = [];
@@ -25,7 +59,6 @@ function extractRelativeTargets(markdown) {
   return targets.filter(
     (target) =>
       target &&
-      !target.startsWith("#") &&
       !/^(?:https?:|mailto:|data:)/i.test(target),
   );
 }
@@ -63,7 +96,8 @@ test("package, plugin, skill, docs and site pages stay on the same version", asy
   }
 });
 
-test("internal links across primary documentation resolve to existing files", async () => {
+test("internal documentation links resolve to files and Markdown fragments", async () => {
+  const anchorsByFile = new Map();
   const docs = [
     "README.md",
     "docs/README.zh-CN.md",
@@ -79,13 +113,21 @@ test("internal links across primary documentation resolve to existing files", as
     const content = await readFile(absDoc, "utf8");
     const docDir = path.dirname(absDoc);
     for (const rawTarget of extractRelativeTargets(content)) {
-      const cleanPath = rawTarget.split("#")[0].split("?")[0];
-      if (!cleanPath) continue;
-      const resolved = path.resolve(docDir, cleanPath);
+      const [target, fragment] = rawTarget.split("#");
+      const cleanPath = target.split("?")[0];
+      const resolved = cleanPath ? path.resolve(docDir, cleanPath) : absDoc;
       assert.ok(
         existsSync(resolved),
         `Broken relative link in ${relDoc}: ${rawTarget} (resolved to ${resolved})`,
       );
+      if (fragment && resolved.endsWith(".md")) {
+        if (!anchorsByFile.has(resolved)) {
+          const dest = resolved === absDoc ? content : await readFile(resolved, "utf8");
+          anchorsByFile.set(resolved, new Set(markdownAnchors(dest)));
+        }
+        assert.ok(anchorsByFile.get(resolved).has(decodeURIComponent(fragment)),
+          `Broken fragment in ${relDoc}: ${rawTarget}`);
+      }
     }
   }
 });

@@ -10,9 +10,9 @@
 
 ## 快速开始
 
-<a name="安装"></a>
+<a name="安装"></a><a name="先跑内置示例"></a>
 
-推荐使用 Node.js 22 或 24，搭配 Chrome 或 Edge。在空目录里试录内置应用。[安装选项](guide.zh-CN.md#安装)
+推荐使用 Node.js 22 或 24，搭配 Chrome 或 Edge。在空目录里试录内置应用。[安装选项](guide.zh-CN.md#安装) · <a name="浏览器设置"></a>[浏览器设置](guide.zh-CN.md#浏览器设置)
 
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
@@ -63,7 +63,7 @@ tabretake run --config demo.json --readme --vertical --out take-2
 
 ## 实际项目案例
 
-以下演示由维护者录制。每个开源应用都附有故事文件和搭建步骤。
+<a name="-真实开源项目实测展台-real-world-showcase"></a>以下演示由维护者录制。每个开源应用都附有故事文件和搭建步骤。
 
 | [Vikunja](https://gnawbit.github.io/tabretake/vikunja/) | [Memos](https://gnawbit.github.io/tabretake/memos/) | [Daybreak](https://gnawbit.github.io/tabretake/daybreak/) |
 |:---:|:---:|:---:|
@@ -81,11 +81,13 @@ TabRetake 在 Windows、macOS 和 Linux 上本地录制与渲染，可导出 16:
 |---|---|
 | 把动图放进 README | [限制文件大小、检查关键帧、复制嵌入代码](guide.zh-CN.md#发布-readme-动图) |
 | 演示手机端流程 | <a name="全屏竖屏视频"></a>[全屏竖屏、字幕与片尾卡](guide.zh-CN.md#全屏竖屏视频) |
-| 突出操作结果 | [聚焦、缩放与字幕时长 `captionDuration`](guide.zh-CN.md#预览与聚焦) · [主题与边框](guide.zh-CN.md#主题预设与竖屏品牌配置) |
+| 突出操作结果 | [聚焦、缩放与字幕时长 `captionDuration`](guide.zh-CN.md#预览与聚焦) · <a name="主题预设与竖屏品牌配置"></a>[主题与边框](guide.zh-CN.md#主题预设与竖屏品牌配置) |
 | 复用操作流程 | [变量](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
 | 剪辑已有 MP4 或 WebM | <a name="用已有录屏"></a>[在录屏上标出放大位置和字幕](guide.zh-CN.md#用已有录屏) |
 
-[命令速查](guide.zh-CN.md#命令) · [常见问题](guide.zh-CN.md#常见问题) · [参与贡献](../CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [项目页](https://gnawbit.github.io/tabretake/) · [MIT](../LICENSE)
+<a name="命令"></a>[命令速查](guide.zh-CN.md#命令) · <a name="工作原理"></a>[工作原理](guide.zh-CN.md#工作原理) · [常见问题](guide.zh-CN.md#常见问题) · <a name="路线图"></a>[路线图](guide.zh-CN.md#路线图)
+
+[参与贡献](../CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [项目页](https://gnawbit.github.io/tabretake/) · [MIT](../LICENSE)
 
 收录于[阮一峰《科技爱好者周刊》第 421 期](https://www.ruanyifeng.com/blog/2026/11/weekly-issue-421.html)。
 
