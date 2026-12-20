@@ -136,6 +136,44 @@ test("a timeout after dispatch is never retried as a click or forced double clic
   }
 });
 
+test("a hover animation starting after a successful trial still receives a single click", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<style>
+    @keyframes shake { from { transform: translateX(-6px) } to { transform: translateX(6px) } }
+    button.moving:hover { animation: shake 0.5s linear infinite }
+  </style><button style="width:160px" onclick="window.hits++">Save</button>
+  <script>window.hits = 0</script>`);
+  const button = page.locator("button");
+  await hover(page, button, 0);
+  const click = button.click.bind(button);
+  button.click = async options => {
+    await click(options);
+    if (options.trial) await button.evaluate(el => el.classList.add("moving"));
+  };
+  await moveAndClick(page, button, 0, 3000);
+  assert.equal(await page.evaluate(() => window.hits), 1);
+});
+
+test("unstable controls cannot bypass a disabled parent or an overlay at the click point", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  for (const covered of [false, true]) {
+    await page.setContent(`<div><button style="width:160px;height:40px">Save</button></div>`);
+    const button = page.locator("button");
+    await hover(page, button, 0);
+    button.click = async options => {
+      assert.ok(options.trial, "an unsafe click was dispatched");
+      await button.evaluate((el, covered) => {
+        if (covered) el.insertAdjacentHTML("afterend", '<aside style="position:fixed;inset:0 auto auto 0;width:38px;height:48px"></aside>');
+        else el.parentElement.setAttribute("aria-disabled", "true");
+      }, covered);
+      throw Object.assign(new Error("element is not stable"), { name: "TimeoutError" });
+    };
+    await assert.rejects(moveAndClick(page, button, 0, 2500, { position: { x: 10, y: 10 } }), /not stable/);
+  }
+});
+
 test("an unstable hover fallback measures the final position before navigation", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

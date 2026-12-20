@@ -482,6 +482,29 @@ async function approachTarget(page, locator, position, remaining) {
   return point;
 }
 
+// A trial can catch two identical frames of a looping hover transform.
+// Check before dispatch: retrying the actual click could submit twice.
+async function canClickMovingTarget(locator, position, unstable, timeout) {
+  return locator.evaluate((el, { pos, unstable }) => {
+    if (!unstable) {
+      // Qualify :hover so non-links also match in quirks mode.
+      const moving = el.matches(":scope:hover") && el.getAnimations().some(animation =>
+        animation.playState === "running" && animation.effect?.getTiming().iterations === Infinity &&
+        animation.effect.getKeyframes().some(frame =>
+          frame.transform || frame.translate || frame.rotate || frame.scale));
+      if (!moving) return false;
+    }
+    if (!el.isConnected || el.matches(":disabled") || el.closest('[aria-disabled="true" i]')) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    const style = getComputedStyle(el);
+    const x = pos ? pos.x + parseFloat(style.borderLeftWidth) : r.width / 2;
+    const y = pos ? pos.y + parseFloat(style.borderTopWidth) : r.height / 2;
+    const top = el.ownerDocument.elementFromPoint(r.left + x, r.top + y);
+    return Boolean(top && el.contains(top));
+  }, { pos: position, unstable }, { timeout }).catch(() => false);
+}
+
 export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1, position } = {}) {
   const isDouble = clickCount === 2;
   const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
@@ -497,7 +520,7 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
     await locator.click({ trial: true, position, timeout: remaining() });
   }
   // Retry only trial checks. Moving onto the target can start a hover animation.
-  let force = false;
+  let unstable;
   try {
     await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
   } catch (error) {
@@ -505,24 +528,12 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
     if (!/element is not stable/i.test(String(error.message || ""))) {
       await locator.click({ trial: true, position, timeout: remaining() });
     } else {
-      // Hovering can trigger an infinite CSS animation (e.g. shake/pulse on :hover);
-      // Check the requested click point before bypassing the stability check.
-      const safe = await locator.evaluate((el, pos) => {
-        if (!el.isConnected || el.matches(":disabled") || el.getAttribute("aria-disabled") === "true") return false;
-        const r = el.getBoundingClientRect();
-        if (r.width <= 0 || r.height <= 0) return false;
-        const doc = el.ownerDocument || document;
-        const style = getComputedStyle(el);
-        const x = pos ? pos.x + parseFloat(style.borderLeftWidth) : r.width / 2;
-        const y = pos ? pos.y + parseFloat(style.borderTopWidth) : r.height / 2;
-        const top = doc.elementFromPoint(r.left + x, r.top + y);
-        return Boolean(top && el.contains(top));
-      }, position).catch(() => false);
-      if (!safe) throw error;
-      force = true;
+      unstable = error;
     }
   }
-  if (!force) await page.waitForTimeout(Math.min(40, remaining() / 4));
+  if (!unstable) await page.waitForTimeout(Math.min(40, remaining() / 4));
+  const force = await canClickMovingTarget(locator, position, Boolean(unstable), remaining());
+  if (unstable && !force) throw unstable;
   const point = await measureTarget(locator, position, remaining);
   // A click can time out while waiting for navigation after the server has
   // accepted the submission. Give it the remaining budget and dispatch once.
