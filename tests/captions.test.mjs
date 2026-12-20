@@ -7,6 +7,26 @@ import sharp from "sharp";
 import { createCaptionLayers } from "../scripts/lib/captions.mjs";
 import { findFont, findCjkFont } from "../scripts/lib/fonts.mjs";
 
+test("pointer captions follow the approach without narrating long waits or changing mark delays", async t => {
+  const assetsDir = await mkdtemp(path.join(os.tmpdir(), "tabretake-sync-"));
+  t.after(() => rm(assetsDir, { recursive: true, force: true }));
+  const layers = await createCaptionLayers({
+    assetsDir, font: findFont(), durationSec: 8,
+    layout: { key: "landscape", width: 1920, caption: { y: 976, size: 41, box: 16, width: 1520, height: 130 } },
+    events: [
+      { action: "select", t: 0, tEnd: 226, caption: "Brew method" },
+      { action: "click", t: 1078, tEnd: 1677, caption: "Rate" },
+      { action: "type", t: 1800, tEnd: 2100, caption: "Name" },
+      { action: "dblclick", t: 2200, tEnd: 5000, caption: "Open" },
+      { action: "mark", t: 5100, tEnd: 5700, caption: "Saved" },
+      { action: "focus", t: 6100, caption: "Result" },
+      { action: "hover", t: 6600, tEnd: 7350, caption: "Short", captionDuration: 0.2 },
+    ],
+  });
+  assert.deepEqual(layers.map(l => [Math.round(l.start * 1000), Math.round(l.end * 1000)]),
+    [[0, 1078], [1078, 2100], [2100, 4400], [4400, 5700], [5700, 6100], [6100, 7250], [7250, 7450]]);
+});
+
 test("captions wrap within the portrait safe area and never overlap", async (t) => {
   const assetsDir = await mkdtemp(path.join(os.tmpdir(), "tabretake-captions-"));
   t.after(() => rm(assetsDir, { recursive: true, force: true }));

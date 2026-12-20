@@ -21,8 +21,10 @@ use `error.recovery.command` and `error.recovery.args` or follow the CLI hint.
 After a render failure, retry from the saved timeline to reuse the recording.
 Use the timeline path in `error.recovery` for that attempt. The original output
 directory and its `last-success.json` still refer to the previous completed export.
-Captured captions reuse the control label in its original language. Set `caption`
-to describe the outcome. Set `captionDuration` on a step, mark or timeline event
+Captured captions reuse the control label in its original language. Describe the
+action on `click`, `dblclick`, `select` and `hover`. Their captions can appear up
+to 0.6 seconds before completion. Describe the outcome on a later `focus` step.
+Set `captionDuration` on a step, mark or timeline event
 to specify a positive hold in seconds (default 2.8). A new caption or the clip
 end cuts it short. This does not delay the next action. Exported MP4s are silent.
 For repeated controls, keep the captured `within` item selector. If replay reports

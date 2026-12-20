@@ -322,7 +322,9 @@ Tips:
 - Use `"zoom": false` when the interesting result is elsewhere on screen.
 - Captions state the benefit, not the UI label.
 
-Captions appear in a rounded translucent box when an action finishes. To override the default 2.8 seconds, set `"captionDuration": 3.45` on a captioned step, mark or saved event. Use a positive number of seconds. The next caption or clip end cuts it short. This setting does not delay the next action. Use `pause` in milliseconds to wait.
+Captions for `click`, `dblclick`, `select` and `hover` start up to 0.6 seconds before completion, limited to half the caption duration and never before the step starts. Other browser captions start when the action finishes. To describe a result, put the caption on a `focus` step after `waitFor`.
+
+To override the default 2.8 seconds, set `"captionDuration": 3.45` on a captioned step, mark or saved event. Use a positive number of seconds. The next caption or clip end cuts it short. This setting does not delay the next action. Use `pause` in milliseconds to wait.
 
 Captions wrap and shrink to fit the frame. If a caption still cannot fit at a readable size, the renderer asks you to shorten it or split it across steps.
 

@@ -7,7 +7,7 @@ import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
-import { createCaptionLayers, createOutroLayer, createPortraitLayer } from "./lib/captions.mjs";
+import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { createReporter } from "./lib/report.mjs";
 import { beginTake, publishTake } from "./lib/take.mjs";
@@ -679,7 +679,7 @@ export async function executeRender(values, {
       hint: "Portrait text was skipped. Install a system font and run tabretake doctor." });
   }
   const captionsUnavailable = !values["no-captions"] && (record.events || []).some(e =>
-    e.caption && (e.tEnd ?? e.t) < durationSec * 1000 && (!font || (!cjkFont && hasCjk(e.caption))));
+    e.caption && captionStartMs(e) < durationSec * 1000 && (!font || (!cjkFont && hasCjk(e.caption))));
   let review, artifacts;
   try {
     if (readme) {

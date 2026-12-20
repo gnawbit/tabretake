@@ -96,6 +96,17 @@ export async function createPortraitLayer({ labels, layout, cjkFont, theme, file
   return { layers: [{ file, start: 0, end: durationSec, x: 0, y: 0 }], warnings };
 }
 
+export function captionStartMs(event) {
+  const end = event.tEnd ?? event.t;
+  // Follow the pointer into the next control, but skip long actionability waits.
+  if (["click", "dblclick", "select", "hover"].includes(event.action)) {
+    // Keep at least half of a short custom hold after the interaction.
+    const leadMs = Math.min(600, (event.captionDuration ?? 2.8) * 500);
+    return Math.max(event.t, end - leadMs);
+  }
+  return end;
+}
+
 export async function createCaptionLayers({
   events, durationSec, font, cjkFont, layout, assetsDir,
   theme = { caption: { fg: "white", bg: { r: 11, g: 15, b: 25, alpha: 0.74 } } },
@@ -105,7 +116,7 @@ export async function createCaptionLayers({
   const fg = theme?.caption?.fg || "white";
   const bg = theme?.caption?.bg || { r: 11, g: 15, b: 25, alpha: 0.74 };
   const captions = events.map((event) => ({
-    text: String(event.caption || ""), start: (event.tEnd ?? event.t) / 1000, duration: event.captionDuration ?? 2.8,
+    text: String(event.caption || ""), start: captionStartMs(event) / 1000, duration: event.captionDuration ?? 2.8,
   }))
     .filter(({ text, start }) => text.trim() && Number.isFinite(start) && start >= 0 && start < durationSec)
     .sort((a, b) => a.start - b.start);
