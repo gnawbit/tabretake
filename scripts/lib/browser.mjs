@@ -1109,29 +1109,20 @@ async function verifyTargetPointForForce(
   };
 
   try {
-    let check = await verifyOnce(true);
-    if (!check.ok) return check;
-    if (check.scrolled) {
-      check = await verifyOnce(false);
+    // Frame checks involve several browser round trips. If the verified point
+    // has gone stale, sample all layers again before sending any mouse input.
+    for (let sample = 0; sample < 3 && remaining.ms() > 0; sample++) {
+      const check = await verifyOnce(sample === 0);
       if (!check.ok) return check;
+      if (check.scrolled) continue;
+      const box = await locator.boundingBox({ timeout: Math.max(1, remaining.ms()) });
+      if (!box || box.width <= 0 || box.height <= 0) break;
+      const { x, y } = check.mainPoint;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+      if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) continue;
+      return { ok: true, point: position ? { x, y } : { x, y, bounds: box } };
     }
-    const box = await locator.boundingBox({ timeout: Math.max(1, remaining.ms()) });
-    if (!box || box.width <= 0 || box.height <= 0) {
-      return { ok: false, reason: "unverifiable" };
-    }
-    const { x, y } = check.mainPoint;
-    const slack = 12;
-    if (
-      !Number.isFinite(x) ||
-      !Number.isFinite(y) ||
-      x < box.x - slack ||
-      x > box.x + box.width + slack ||
-      y < box.y - slack ||
-      y > box.y + box.height + slack
-    ) {
-      return { ok: false, reason: "unverifiable" };
-    }
-    return { ok: true, point: position ? { x, y } : { x, y, bounds: box } };
+    return { ok: false, reason: "unverifiable" };
   } catch (error) {
     if (isStrictModeViolation(error)) throw strictTargetAmbiguousError();
     return { ok: false, reason: "unverifiable" };

@@ -156,8 +156,9 @@ test("moving iframe controls receive the requested clicks without a dwell betwee
   await page.setContent('<iframe style="width:640px;height:140px"></iframe>');
   const frame = page.frames()[1];
   await frame.setContent(`<style>
-    @keyframes slide { to { transform: translateX(400px) } }
-    button { width:32px; height:32px; animation:slide 1s linear infinite alternate }
+    @keyframes slide { to { transform: translateX(40px) } }
+    button { position:relative; left:0; width:32px; height:32px; animation:slide 1s linear infinite alternate }
+    button:active { left:64px; transition:left 40ms step-end }
   </style><button>+</button>
   <script>
     window.hits = [];
@@ -165,7 +166,19 @@ test("moving iframe controls receive the requested clicks without a dwell betwee
       .addEventListener(type, e => window.hits.push([e.type, e.detail, e.isTrusted]));
   </script>`);
   const button = frame.locator("button");
+  // Move between the DOM hit test and the compositor measurement, without
+  // depending on the speed of the browser or its transport to the test runner.
+  const measure = button.boundingBox.bind(button);
+  let displaced = false;
+  button.boundingBox = async options => {
+    if (!displaced) {
+      displaced = true;
+      await button.evaluate(el => { el.style.marginLeft = "120px"; });
+    }
+    return measure(options);
+  };
   await moveAndClick(page, button, 0, 5000);
+  assert.ok(displaced);
   assert.deepEqual(await frame.evaluate(() => window.hits), [["click", 1, true]]);
   await moveAndClick(page, button, 0, 5000, { clickCount: 2 });
   assert.deepEqual(await frame.evaluate(() => window.hits.slice(1)), [
