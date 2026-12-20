@@ -200,6 +200,24 @@ test("a moving button lost on pointerdown fails without retrying or reporting a 
   assert.equal(await page.evaluate(() => window.presses), 1);
 });
 
+test("a pause in a looping iframe animation cannot skip the wait for a delayed overlay", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<iframe></iframe><button hidden style="position:fixed;inset:0;width:100%;height:100%">Cover</button>');
+  const frame = page.frames()[1];
+  await frame.setContent(`<style>
+    @keyframes move { to { transform:translateX(20px) } }
+    button { animation:move 2s steps(2) infinite }
+  </style><button onclick="parent.hits++">Pay</button>`);
+  await page.evaluate(() => {
+    window.hits = 0;
+    document.querySelector("button").onclick = () => window.hits++;
+    setTimeout(() => { document.querySelector("button").hidden = false; }, 600);
+  });
+  await assert.rejects(moveAndClick(page, frame.locator("button"), 0, 2600), /covered/);
+  assert.equal(await page.evaluate(() => window.hits), 0);
+});
+
 test("unstable controls cannot bypass a disabled parent or an overlay at the click point", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

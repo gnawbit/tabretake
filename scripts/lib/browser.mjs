@@ -615,9 +615,9 @@ async function approachTarget(page, locator, position, remaining, { onMove, rese
 
 async function inspectInnerTarget(
   locator,
-  { position, requireEnabled = true, checkStability = true, scrollIfNeeded = true, requireLoopingMotion = false, timeout } = {},
+  { position, requireEnabled = true, checkStability = true, scrollIfNeeded = true, requireLoopingMotion = false, watchMotion = false, timeout } = {},
 ) {
-  return locator.evaluate(async (el, { pos, requireEnabled, checkStability, scrollIfNeeded, requireLoopingMotion }) => {
+  return locator.evaluate(async (el, { pos, requireEnabled, checkStability, scrollIfNeeded, requireLoopingMotion, watchMotion }) => {
     const doc = el.ownerDocument || document;
     const win = doc.defaultView || window;
     const nextAncestor = (node) =>
@@ -707,16 +707,15 @@ async function inspectInnerTarget(
     };
 
     if (!el.isConnected) return { ok: false, reason: "detached" };
-    if (requireLoopingMotion) {
-      // A looping control may already have moved out from under the pointer.
-      const moving = el.getAnimations().some((animation) =>
-        animation.playState === "running" &&
-        animation.effect?.getTiming().iterations === Infinity &&
-        animation.effect.getKeyframes().some((frame) =>
-          frame.transform || frame.translate || frame.rotate || frame.scale ||
-          frame.left || frame.top || frame.right || frame.bottom));
-      if (!moving) return { ok: false, reason: "not moving" };
-    }
+    // Two frames can have identical positions during a looping animation.
+    // Keep the normal stability wait for clicks even at these pauses.
+    const looping = (watchMotion || requireLoopingMotion) && el.getAnimations().some((animation) =>
+      animation.playState === "running" &&
+      animation.effect?.getTiming().iterations === Infinity &&
+      animation.effect.getKeyframes().some((frame) =>
+        frame.transform || frame.translate || frame.rotate || frame.scale ||
+        frame.left || frame.top || frame.right || frame.bottom));
+    if (requireLoopingMotion && !looping) return { ok: false, reason: "not moving" };
     if (requireEnabled) {
       const disabledAncestor = el.closest?.("button, input, select, textarea, fieldset, optgroup, option");
       if (
@@ -793,6 +792,7 @@ async function inspectInnerTarget(
     const secondHit = hitTest(r2, off2);
     if (!secondHit.ok) return { ...secondHit, scrolled };
     if (
+      looping ||
       Math.abs(r1.left - r2.left) > 0.5 ||
       Math.abs(r1.top - r2.top) > 0.5 ||
       Math.abs(r1.width - r2.width) > 0.5 ||
@@ -809,7 +809,7 @@ async function inspectInnerTarget(
       };
     }
     return { ...secondHit, scrolled };
-  }, { pos: position, requireEnabled, checkStability, scrollIfNeeded, requireLoopingMotion }, { timeout });
+  }, { pos: position, requireEnabled, checkStability, scrollIfNeeded, requireLoopingMotion, watchMotion }, { timeout });
 }
 
 async function verifyAncestorFrames(page, locator, innerLocalPoint, { scrollIfNeeded = true, timeout } = {}) {
@@ -1029,6 +1029,7 @@ async function waitForActionable(
         position,
         requireEnabled,
         checkStability,
+        watchMotion: stabilityBudget !== undefined,
         scrollIfNeeded: true,
         timeout: evalTimeout,
       });
