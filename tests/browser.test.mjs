@@ -17,6 +17,7 @@ test("automatic results respect manual framing, short tails and uncertain announ
   const click = { action: "click" };
   for (const steps of [
     [{ ...click, zoom: false }], [click, { action: "focus" }], [click, { action: "waitFor", url: "/next" }],
+    [{ ...click, zoom: false }, { action: "wait", ms: 100 }, { action: "waitFor", selector: "#status" }],
     [click, { action: "waitFor", selector: "#status", zoom: false }], [{ action: "press", key: "Tab" }],
   ]) assert.equal(resultStep(steps, 1200, 0.35), undefined);
   assert.equal(resultStep([click], 300, 0.35), undefined);

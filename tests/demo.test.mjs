@@ -87,6 +87,7 @@ test("installed package sets up and renders a demo outside its checkout", { time
       ], { cwd: consumer, windowsHide: true, timeout: 150000 });
       const timeline = JSON.parse(await readFile(path.join(storyOut, "record.json"), "utf8"));
       assert.ok(timeline.events.some((event) => event.action === "type" && event.label === project));
+      assert.equal(timeline.events.at(-1).zoom, false, "waiting for the result must preserve the final overview");
       // Each story waits for its created card; recording fails if the flow breaks.
       await verifyOutput(storyOut);
     });

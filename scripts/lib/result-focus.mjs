@@ -5,7 +5,12 @@ export function resultStep(steps, tail, transition) {
   if (tail < transition * 1000 + 500 || steps.some(step => step.action === "focus")) return;
   const last = steps.findLast(step => !["wait", "screenshot"].includes(step.action));
   if (!last || last.zoom === false) return;
-  if (last.action === "waitFor") return last.url ? undefined : last;
+  if (last.action === "waitFor") {
+    // Waiting for the result also serves as an assertion in overview shots.
+    const action = steps.findLast(step => !["wait", "waitFor", "screenshot"].includes(step.action));
+    if (last.url || action?.zoom === false) return;
+    return last;
+  }
   if (["click", "dblclick", "select", "upload", "drag"].includes(last.action) ||
       (last.action === "press" && (last.key ?? "Enter") === "Enter")) return last;
 }
