@@ -2,7 +2,7 @@ import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand, parseHttpUrl, parseScale, parseViewport } from "./lib/options.mjs";
 import { launchBrowser, loginAndSave, newContext } from "./lib/browser.mjs";
-import { assertConfig } from "./lib/config.mjs";
+import { assertConfig, readConfig } from "./lib/config.mjs";
 import { navigate } from "./lib/navigation.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { version } from "./lib/metadata.mjs";
@@ -10,7 +10,7 @@ import { resolveTheme } from "./lib/themes.mjs";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
 export { captureReplayCommand } from "./lib/replay-command.mjs";
 import { runPipeline } from "./run.mjs";
-import { checkReadmeOutputs } from "./lib/take.mjs";
+import { pathsReferToSameFile, preflightOutputConflicts } from "./lib/output-paths.mjs";
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -21,7 +21,9 @@ function frameKey(frame) {
 
 function targetKey(event) {
   const prefix = frameKey(event.frame);
-  const f = (prefix ? `frame:${prefix}|` : "") + ("within" in event ? `within:${event.within}|` : "");
+  const f = (prefix ? `frame:${prefix}|` : "")
+    + ("within" in event ? `within:${event.within}|` : "")
+    + (event.strictTarget ? "strict|" : "");
   if (event.selector) return `${f}sel:${event.selector}`;
   if (event.role && event.name) return `${f}role:${event.role}:${event.name}`;
   if (event.name) return `${f}name:${event.name}`;
@@ -38,12 +40,14 @@ function toStep(event, pause) {
   const step = { action: event.action };
   if (event.frame) step.frame = event.frame;
   if ("within" in event) step.within = event.within;
+  if (event.strictTarget) step.strictTarget = true;
   if (event.selector) step.selector = event.selector;
   else if (event.role) {
     step.role = event.role;
     if (event.name) step.name = event.name;
   } else if (event.name) step.name = event.name;
   else if (event.text) step.text = event.text;
+  if (event.matchText) step.matchText = event.matchText;
   if (event.position && (event.action === "click" || event.action === "dblclick")) step.position = event.position;
 
   if (event.action === "type" || event.action === "select") {
@@ -108,6 +112,11 @@ function pushCapturedEvent(merged, item) {
       collapsed += 1;
     }
     merged.push({ ...item, at: firstAt });
+    return merged;
+  }
+
+  if (item.manualRequired && prev?.manualRequired && currKey && currKey === prevKey) {
+    prev.at = item.at ?? prev.at;
     return merged;
   }
 
@@ -423,10 +432,10 @@ function installCaptureScript(context) {
       const standaloneContainer = !inTableRow && (!semanticRow || rowTag === "li" || rowTag === "article");
       if (!within && standaloneContainer) {
         const uniqueControl = uniqueNamedControlLocator(target, tag, role, semanticRow);
-        if (uniqueControl) return uniqueControl;
+        if (uniqueControl) return semanticRow ? { ...uniqueControl, strictTarget: true } : uniqueControl;
         if (semanticRow) {
           const uniqueField = uniqueStableFieldLocator(target, tag, peers);
-          if (uniqueField) return uniqueField;
+          if (uniqueField) return { ...uniqueField, strictTarget: true };
         }
       }
       if (target === row) return { within, selector: ":scope" };
@@ -560,8 +569,77 @@ function installCaptureScript(context) {
     const UNSUPPORTED_INPUT_TYPES = new Set(["color", "date", "time", "datetime-local", "month", "week"]);
     const RANGE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
     const getInputType = (el) => (el?.tagName === "INPUT" ? (el.getAttribute("type") || "text").toLowerCase() : "");
+    const lastSpecialState = new WeakMap();
 
-    function skipSpecialInput(el, { notifyPassword = true } = {}) {
+    function snapshotSpecialInput(el) {
+      if (!el || el.nodeType !== 1 || lastSpecialState.has(el)) return;
+      const inputType = getInputType(el);
+      if (inputType === "file") {
+        lastSpecialState.set(el, [...(el.files || [])]);
+      } else if (UNSUPPORTED_INPUT_TYPES.has(inputType)) {
+        lastSpecialState.set(el, el.value);
+      }
+    }
+
+    function snapshotAllSpecialInputs() {
+      for (const el of document.querySelectorAll("input")) snapshotSpecialInput(el);
+    }
+
+    if (document.documentElement) snapshotAllSpecialInputs();
+    window.addEventListener("DOMContentLoaded", snapshotAllSpecialInputs, true);
+
+    function handleSpecialInputValueChange(el, event) {
+      const inputType = getInputType(el);
+      if (inputType !== "file" && !UNSUPPORTED_INPUT_TYPES.has(inputType)) return false;
+
+      const isFocused = el.getRootNode?.()?.activeElement === el;
+      let changed = false;
+      if (inputType === "file") {
+        const prev = lastSpecialState.has(el) ? lastSpecialState.get(el) : [];
+        const curr = [...(el.files || [])];
+        if (!event.isTrusted && !isFocused && prev.length === 0) {
+          return true;
+        }
+        changed = prev.length !== curr.length || curr.some((file, index) => file !== prev[index]);
+        lastSpecialState.set(el, curr);
+      } else {
+        if (!event.isTrusted && !isFocused) {
+          return true;
+        }
+        const prev = lastSpecialState.has(el) ? lastSpecialState.get(el) : el.defaultValue;
+        const curr = el.value;
+        changed = curr !== prev;
+        lastSpecialState.set(el, curr);
+      }
+
+      if (!changed) return true;
+
+      const { target, locator } = buildLocator(el);
+      const selector = locator.selector || cssPath(target) || `input[type="${inputType}"]`;
+      const manualRequired = inputType === "file" ? "file" : "unsupported-input";
+      const matchText = inputType === "file"
+        ? "Manual step required: replace this placeholder with an upload step and pass --allow-upload before replay"
+        : `Manual step required: native ${inputType} input changed during capture; replace this step before replay`;
+      statusNote = inputType === "file"
+        ? "File input changed; added a placeholder step. Replace it with an upload step and pass --allow-upload before replay."
+        : `Native ${inputType} input changed; added a placeholder step. Replace it before replay.`;
+      stepCount += 1;
+      syncHud();
+      report({
+        kind: "step",
+        action: "focus",
+        within: null,
+        selector,
+        matchText,
+        caption: matchText,
+        manualRequired,
+        inputType,
+        at: Date.now(),
+      });
+      return true;
+    }
+
+    function skipSpecialInput(el, { notifyPassword = true, notifyUnsupported = true } = {}) {
       const inputType = getInputType(el);
       if (inputType === "password") {
         if (notifyPassword) {
@@ -572,15 +650,19 @@ function installCaptureScript(context) {
         return true;
       }
       if (inputType === "file") {
-        statusNote = "File input ignored; add a manual upload step with --allow-upload to replay file uploads.";
-        syncHud();
-        report({ kind: "file-skipped" });
+        if (notifyUnsupported) {
+          statusNote = "File input ignored; add a manual upload step with --allow-upload to replay file uploads.";
+          syncHud();
+          report({ kind: "file-skipped" });
+        }
         return true;
       }
       if (UNSUPPORTED_INPUT_TYPES.has(inputType)) {
-        statusNote = `Native ${inputType} input ignored; browser pickers cannot be replayed reliably yet.`;
-        syncHud();
-        report({ kind: "unsupported-input", inputType });
+        if (notifyUnsupported) {
+          statusNote = `Native ${inputType} input ignored; browser pickers cannot be replayed reliably yet.`;
+          syncHud();
+          report({ kind: "unsupported-input", inputType });
+        }
         return true;
       }
       return false;
@@ -589,7 +671,8 @@ function installCaptureScript(context) {
     let pendingEditableInput = null;
     window.addEventListener("keydown", (event) => {
       flushEditableInput();
-      if (isHudEvent(event) || event.isComposing || event.keyCode === 229) return;
+      if (!event.isTrusted || isHudEvent(event) || event.isComposing || event.keyCode === 229) return;
+      snapshotSpecialInput(event.target);
       if (event.altKey && (event.key === "f" || event.key === "F")) {
         event.preventDefault();
         focusMode = !focusMode;
@@ -661,6 +744,7 @@ function installCaptureScript(context) {
     document.addEventListener("input", (event) => {
       if (isHudEvent(event)) return;
       if (pendingEditableInput?.el === event.target) pendingEditableInput = null;
+      if (handleSpecialInputValueChange(event.target, event)) return;
       recordText(event.target, event.target?.tagName === "TEXTAREA" && event.inputType === "insertLineBreak");
     }, true);
     document.addEventListener("keyup", () => flushEditableInput(), true);
@@ -725,12 +809,14 @@ function installCaptureScript(context) {
     }
 
     document.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (!event.isTrusted || !event.isPrimary || event.button !== 0) return;
       lastDragRelease = null;
       pointerOrigin = null;
       if (isHudEvent(event) || focusMode) return;
       const el = event.target;
       if (el.nodeType !== 1) return;
+      snapshotSpecialInput(el);
+      snapshotSpecialInput(el.closest?.("label")?.control);
       const canvas = el.closest("canvas");
       if (canvas) {
         pointerDrag = { ...dragOrigin(canvas, canvasLocator(canvas), event), pointer: event.pointerId, points: [] };
@@ -785,9 +871,11 @@ function installCaptureScript(context) {
     }, true);
 
     document.addEventListener("change", (event) => {
-      if (!event.isTrusted || isHudEvent(event)) return;
+      if (isHudEvent(event)) return;
       const el = event.target;
       if (!el) return;
+      if (handleSpecialInputValueChange(el, event)) return;
+      if (!event.isTrusted) return;
       if (skipSpecialInput(el)) return;
       if (el.tagName !== "SELECT") return;
       const { target, locator } = buildLocator(el);
@@ -807,13 +895,17 @@ function installCaptureScript(context) {
 
     let labelControl;
     document.addEventListener("click", (event) => {
+      if (isHudEvent(event)) {
+        flushEditableInput();
+        return;
+      }
+      if (!event.isTrusted) return;
       flushEditableInput();
-      if (isHudEvent(event)) return;
       if (lastDragRelease && event.detail > 0 &&
         Math.hypot(event.clientX - lastDragRelease.x, event.clientY - lastDragRelease.y) <= 2) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;
-      if (rawTarget === labelControl && event.isTrusted) {
+      if (rawTarget === labelControl) {
         labelControl = undefined;
         return;
       }
@@ -838,7 +930,8 @@ function installCaptureScript(context) {
 
       const tag = target.tagName.toLowerCase();
       const inputType = getInputType(target);
-      if (skipSpecialInput(target, { notifyPassword: false })) return;
+      snapshotSpecialInput(target);
+      if (skipSpecialInput(target, { notifyPassword: false, notifyUnsupported: false })) return;
       const isInput = (tag === "input" && !["checkbox", "radio", "button", "submit", "reset", "range", "image"].includes(inputType)) ||
         tag === "textarea" || target.isContentEditable;
       const isSelect = tag === "select";
@@ -862,12 +955,13 @@ function installCaptureScript(context) {
     }, true);
 
     document.addEventListener("dblclick", (event) => {
-      if (isHudEvent(event) || focusMode) return;
+      if (!event.isTrusted || isHudEvent(event) || focusMode) return;
       const rawTarget = event.target;
       if (!rawTarget || rawTarget.nodeType !== 1) return;
       const { target, locator } = clickTarget(event);
       if (!locator.selector && !locator.name && !locator.text) return;
-      if (skipSpecialInput(target, { notifyPassword: false })) return;
+      snapshotSpecialInput(target);
+      if (skipSpecialInput(target, { notifyPassword: false, notifyUnsupported: false })) return;
       stepCount += 1;
       syncHud();
       report({
@@ -1058,17 +1152,35 @@ export async function runCaptureSession({
               closed.then(() => ({ frame: undefined, unresolved: true })),
             ]);
             if (resolved.unresolved || !resolved.frame) {
-              skip = true;
-              note = "Skipped iframe step: could not resolve a selector for this nested frame.";
-              if (!frameWarned) {
-                frameWarned = true;
-                reporter?.warn?.("Warning: skipped an iframe interaction because no selector could be resolved for its frame.");
+              if (!payload.manualRequired) {
+                skip = true;
+                note = "Skipped iframe step: could not resolve a selector for this nested frame.";
+                if (!frameWarned) {
+                  frameWarned = true;
+                  reporter?.warn?.("Warning: skipped an iframe interaction because no selector could be resolved for its frame.");
+                }
               }
             } else {
               entry = { ...payload, frame: resolved.frame };
             }
           }
-          if (!skip) pushCapturedEvent(merged, entry);
+          if (!skip) {
+            pushCapturedEvent(merged, entry);
+            if (payload.manualRequired === "file") {
+              note = "File input changed; added a placeholder step. Replace it with an upload step and pass --allow-upload before replay.";
+              if (!fileWarned) {
+                fileWarned = true;
+                reporter?.warn?.("Warning: file inputs are never written to story files; added a manual placeholder step. Replace it with an upload step and pass --allow-upload before replay.");
+              }
+            } else if (payload.manualRequired === "unsupported-input") {
+              const type = String(payload.inputType || "native");
+              note = `Native ${type} input changed; added a placeholder step. Replace it before replay.`;
+              if (!unsupportedInputWarned.has(type)) {
+                unsupportedInputWarned.add(type);
+                reporter?.warn?.(`Warning: <input type="${type}"> cannot be replayed reliably; added a manual placeholder step. Replace it before replay.`);
+              }
+            }
+          }
         } else if (payload.kind === "undo") {
           merged.pop();
         } else if (payload.kind === "password-skipped") {
@@ -1137,7 +1249,53 @@ export async function runCaptureSession({
   return { discarded: false, story, passwordSkipped };
 }
 
-export async function runCapturedStory(values, { reporter, storyPath, storageState }) {
+const MANUAL_STEP_PREFIX = "Manual step required:";
+
+function findManualPlaceholderSteps(story) {
+  if (!Array.isArray(story?.steps)) return [];
+  const found = [];
+  for (const [index, step] of story.steps.entries()) {
+    if (
+      step &&
+      step.action === "focus" &&
+      step.within === null &&
+      typeof step.matchText === "string" &&
+      step.matchText.startsWith(MANUAL_STEP_PREFIX)
+    ) {
+      found.push({ index, step });
+    }
+  }
+  return found;
+}
+
+function incompleteStoryHint(storyPath, manualSteps) {
+  const hasUpload = manualSteps.some(({ step }) => /upload step/i.test(step.matchText));
+  const lines = [
+    `Draft story requires manual completion (${manualSteps.length} placeholder step(s)) before preview, record, or run.`,
+    `Edit ${JSON.stringify(storyPath)} and replace each "${MANUAL_STEP_PREFIX}" step before replaying.`,
+  ];
+  if (hasUpload) {
+    lines.push("For file uploads, replace the placeholder with an upload step and pass --allow-upload with the story-relative demo file.");
+  }
+  lines.push(`Story saved: ${JSON.stringify(storyPath)}`);
+  return lines.join("\n");
+}
+
+export async function runCapturedStory(values, { reporter, storyPath, storageState, story } = {}) {
+  const loadedStory = story ?? await readConfig(storyPath).catch(() => null);
+  const manualSteps = findManualPlaceholderSteps(loadedStory);
+  if (manualSteps.length > 0) {
+    const first = manualSteps[0];
+    throw commandError(
+      "CAPTURE_INCOMPLETE",
+      `Captured draft story contains ${manualSteps.length} manual placeholder step(s) for unsupported native input or file upload; replay stopped before running.`,
+      {
+        stage: "capture",
+        step: { index: first.index, action: first.step.action, path: `/steps/${first.index}` },
+        hint: incompleteStoryHint(storyPath, manualSteps),
+      },
+    );
+  }
   const out = path.resolve(values["media-out"] || "demo");
   reporter.warn("Replay performs the captured actions again. Use disposable demo data or reset it before replaying.");
   try {
@@ -1156,7 +1314,7 @@ export async function runCapturedStory(values, { reporter, storyPath, storageSta
   }
 }
 
-export async function capture(argv) {
+export async function capture(argv, deps = {}) {
   const { values } = parseCommand("capture", argv);
   requireInteractiveLogin(values);
   const reporter = createReporter("capture", values.json);
@@ -1164,7 +1322,7 @@ export async function capture(argv) {
   const parsedUrl = parseHttpUrl(values.url);
   const feedbackEnabled = values.run && !values.json && !process.env.CI && process.stdin.isTTY && process.stdout.isTTY;
   try {
-    const outPath = await captureToFile(values, parsedUrl, reporter);
+    const outPath = await captureToFile(values, parsedUrl, reporter, deps);
     if (feedbackEnabled) reporter.log(captureFeedback("exported"));
     return outPath;
   } catch (error) {
@@ -1186,10 +1344,41 @@ function captureFeedback(stage) {
   return `Optional feedback: ${question}\n${link.href}`;
 }
 
-async function captureToFile(values, parsedUrl, reporter) {
+async function captureToFile(values, parsedUrl, reporter, deps = {}) {
   const outPath = path.resolve(values.out);
-  if (values.readme) {
-    await checkReadmeOutputs(path.resolve(values["media-out"] || "demo"), values.vertical, [outPath]);
+  const storageStatePath = values["storage-state"] ? path.resolve(values["storage-state"]) : null;
+  const saveStatePath = values.login ? path.resolve(values["save-state"] || "auth.json") : null;
+
+  if (storageStatePath && await pathsReferToSameFile(outPath, storageStatePath)) {
+    throw commandError(
+      "OUTPUT_CONFLICT",
+      "Refusing to overwrite the --storage-state file with the captured story (--out). Choose a different --out path.",
+      { hint: "Pass a separate story file path to --out so the storage-state file is preserved." },
+    );
+  }
+  if (saveStatePath && await pathsReferToSameFile(outPath, saveStatePath)) {
+    throw commandError(
+      "OUTPUT_CONFLICT",
+      "Refusing to overwrite the --save-state file with the captured story (--out). Choose a different --out or --save-state path.",
+      { hint: "Pass separate paths to --out and --save-state so the saved login state is preserved." },
+    );
+  }
+  if (values.run || values.readme) {
+    const mediaOut = path.resolve(values["media-out"] || "demo");
+    const inputs = [
+      { path: outPath, label: "the captured story file" },
+      ...(storageStatePath ? [{ path: storageStatePath, label: "storage-state input" }] : []),
+      ...(saveStatePath ? [{ path: saveStatePath, label: "saved storage-state file" }] : []),
+    ];
+    await preflightOutputConflicts({
+      outDir: mediaOut,
+      inputs,
+      writesRecord: true,
+      writesRender: true,
+      vertical: Boolean(values.vertical),
+      noGif: Boolean(values["no-gif"]),
+      readme: Boolean(values.readme && !values["no-gif"]),
+    });
   }
   if (!values.force) {
     try {
@@ -1204,17 +1393,21 @@ async function captureToFile(values, parsedUrl, reporter) {
   const scaleInput = parseScale(values.scale, 1);
   if (values.preset) resolveTheme({}, values.preset);
 
+  const login = deps.loginAndSave ?? loginAndSave;
+  const captureSession = deps.runCaptureSession ?? runCaptureSession;
+  const runCaptured = deps.runCapturedStory ?? runCapturedStory;
+
   let storageState = values["storage-state"];
   if (values.login) {
-    storageState = await loginAndSave(parsedUrl.href, {
+    storageState = await login(parsedUrl.href, {
       proxy: values.proxy,
       viewport,
       browser: values.browser,
-      statePath: path.resolve(values["save-state"] || "auth.json"),
+      statePath: saveStatePath,
     });
   }
 
-  const { discarded, story } = await runCaptureSession({
+  const { discarded, story } = await captureSession({
     url: parsedUrl.href,
     viewport,
     preset: values.preset,
@@ -1238,8 +1431,9 @@ async function captureToFile(values, parsedUrl, reporter) {
   const artifacts = [{ kind: "story", path: outPath }];
   let extraSummary = {};
 
+  const manualSteps = findManualPlaceholderSteps(story);
   if (values.run) {
-    const runResult = await runCapturedStory(values, { reporter, storyPath: outPath, storageState });
+    const runResult = await runCaptured(values, { reporter, storyPath: outPath, storageState, story });
     artifacts.push(...runResult.artifacts);
     extraSummary = {
       duration: runResult.duration,
@@ -1248,6 +1442,9 @@ async function captureToFile(values, parsedUrl, reporter) {
       ...(runResult.warnings && { warnings: runResult.warnings }),
       ...(runResult.eventCount !== undefined ? { eventCount: runResult.eventCount } : {}),
     };
+  } else if (manualSteps.length > 0) {
+    reporter.warn(incompleteStoryHint(outPath, manualSteps));
+    extraSummary = { incomplete: true, manualStepCount: manualSteps.length };
   } else {
     reporter.log(captureReplayCommand(values, { storyPath: outPath, storageState, next: true }).hint);
   }

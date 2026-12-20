@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { buildCapturedStory, capture, runCaptureSession, runCapturedStory } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
 import { executeRecord } from "../scripts/record.mjs";
+
+const exec = promisify(execFile);
+const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
 test("captured stories preserve phone and HiDPI scales on replay", () => {
   for (const scale of [1, 2, 3]) {
@@ -902,6 +908,7 @@ test("capture omits within:null for unique controls in unlabeled li/article whil
 
   assert.equal(inspectConfig(story, { kind: "story" }).ok, true);
   assert.equal(story.steps.every((step) => !("within" in step)), true, "unique controls in unlabeled li/article must not emit within:null");
+  assert.equal(story.steps.every((step) => step.strictTarget === true), true, "auto-exempted unique controls and fields in unlabeled li/article must serialize strictTarget:true");
   assert.deepEqual(story.steps.map((step) => step.action), ["click", "type", "type", "type", "type", "select", "click"]);
 
   const storyPath = path.join(dir, "unique-li-article.json");
@@ -936,6 +943,7 @@ test("capture omits within:null for unique controls in unlabeled li/article whil
   assert.equal(guarded.story.steps.length, 6);
   for (const [index, step] of guarded.story.steps.entries()) {
     assert.equal(step.within, null, `guarded step ${index + 1} (${step.selector || step.name}) must keep within:null`);
+    assert.equal("strictTarget" in step, false, `guarded step ${index + 1} must not set strictTarget`);
     const singlePath = path.join(dir, `guarded-${index}.json`);
     await writeFile(singlePath, JSON.stringify({ ...guarded.story, initialWait: 0, tail: 20, steps: [step] }));
     await assert.rejects(
@@ -1098,9 +1106,9 @@ test("capture serializes async iframe resolution across steps, undo, finish, and
   assert.deepEqual(hits, ["host-next"]);
 });
 
-test("capture replays range via pointer/keyboard and skips file/color/date/time without leaking filenames", { timeout: 60000 }, async (t) => {
+test("capture replays range via pointer/keyboard, ignores canceled pickers, and blocks empty replay after unsupported input/file changes", { timeout: 90000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-item3-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const states = [];
   const server = createServer((req, res) => {
     const reqUrl = new URL(req.url, "http://localhost");
@@ -1116,6 +1124,9 @@ test("capture replays range via pointer/keyboard and skips file/color/date/time 
       <input id="tint" type="color" value="#112233">
       <input id="day" type="date">
       <input id="clock" type="time">
+      <input id="when" type="datetime-local">
+      <input id="month" type="month">
+      <input id="week" type="week">
       <label for="doc">Attach file</label>
       <input id="doc" type="file">
       <button id="submit" type="button">Apply</button>
@@ -1127,25 +1138,27 @@ test("capture replays range via pointer/keyboard and skips file/color/date/time 
           tint: tint.value,
           day: day.value,
           clock: clock.value,
+          when: when.value,
+          month: month.value,
+          week: week.value,
           doc: doc.value,
         }));
       </script>`);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
   const url = `http://127.0.0.1:${server.address().port}/`;
   const secretFileName = "private-invoice-9981.txt";
   const sampleFile = path.join(dir, secretFileName);
   await writeFile(sampleFile, "demo-only");
 
-  const warnings = [];
-  const hudNotes = [];
-  const { story } = await runCaptureSession({
+  // 1. Happy path: range click+keyboard+drag replays cleanly, and canceling date/file selection does NOT insert a guard step.
+  const cancelWarnings = [];
+  const { story: rangeStory } = await runCaptureSession({
     url,
     headless: true,
-    reporter: { log() {}, warn(msg) { warnings.push(msg); } },
+    reporter: { log() {}, warn(msg) { cancelWarnings.push(msg); } },
     onReady: async ({ page }) => {
-      const readNote = () => page.locator("#__tabretake_capture_hud").evaluate((host) => host.shadowRoot.getElementById("note").textContent);
       await page.locator("#title").fill("Audio Mix");
 
       // Range 1: click on track + keyboard ArrowRight x 2
@@ -1161,15 +1174,76 @@ test("capture replays range via pointer/keyboard and skips file/color/date/time 
       await page.mouse.move(gainBox.x + gainBox.width * 0.8, gainBox.y + gainBox.height / 2, { steps: 10 });
       await page.mouse.up();
 
-      // Unsupported native pickers: color, date, time
+      // Open/cancel unsupported pickers and file chooser without changing values
+      await page.locator("#day").click();
+      await page.locator("#tint").fill("#112233");
+      const chooserPromise = page.waitForEvent("filechooser");
+      await page.locator('label[for="doc"]').click();
+      const chooser = await chooserPromise;
+      await chooser.setFiles([]);
+
+      // Undo after changing an unsupported input must remove the guard step cleanly
+      await page.locator("#day").fill("2026-11-15");
+      await page.locator("#__tabretake_capture_hud #undo").click();
+      await page.locator("#day").fill("");
+      await page.locator("#__tabretake_capture_hud #undo").click();
+
+      const submitted = page.waitForResponse((response) => new URL(response.url()).pathname === "/state");
+      await page.locator("#submit").click();
+      await submitted;
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+
+  assert.equal(inspectConfig(rangeStory, { kind: "story" }).ok, true);
+  assert.deepEqual(
+    rangeStory.steps.map((step) => step.action),
+    ["type", "click", "press", "press", "drag", "click"],
+    "canceling date/color/file selection must not add guard or broken click steps",
+  );
+  assert.equal(cancelWarnings.length, 1, "canceled pickers must not emit incomplete-capture warnings; only the undone date change warns once");
+  assert.match(cancelWarnings[0], /date/i);
+  assert.ok(rangeStory.steps[1].position, "range track click must capture position");
+  assert.equal(rangeStory.steps[2].key, "ArrowRight");
+  assert.equal(rangeStory.steps[3].key, "ArrowRight");
+  assert.equal(rangeStory.steps[4].selector, "#gain");
+  assert.ok(rangeStory.steps[4].from && rangeStory.steps[4].dx > 0, "range drag must capture from and dx");
+
+  const capturedState = states[0];
+  assert.ok(Number(capturedState.vol) > 50, `expected captured vol > 50, got ${capturedState.vol}`);
+  assert.ok(Number(capturedState.gain) > 50, `expected captured gain > 50, got ${capturedState.gain}`);
+
+  const rangePath = path.join(dir, "range-only.json");
+  await writeFile(rangePath, JSON.stringify({ ...rangeStory, initialWait: 0, tail: 50 }, null, 2));
+  states.length = 0;
+  await executeRecord({ config: rangePath, headless: true, out: path.join(dir, "out-range") }, { command: "preview" });
+  assert.equal(states.length, 1);
+  assert.equal(states[0].title, capturedState.title);
+  assert.equal(states[0].vol, capturedState.vol, "replayed range click+keyboard must reach the exact captured value");
+  assert.equal(states[0].gain, capturedState.gain, "replayed range drag must reach the exact captured value");
+  assert.equal(states[0].tint, "#112233");
+  assert.equal(states[0].day, "");
+  assert.equal(states[0].clock, "");
+  assert.equal(states[0].doc, "");
+
+  // 2. Actual value changes on unsupported native inputs & file upload emit valid blocking placeholders before submit without leaking values/filenames.
+  const warnings = [];
+  const hudNotes = [];
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    reporter: { log() {}, warn(msg) { warnings.push(msg); } },
+    onReady: async ({ page }) => {
+      const readNote = () => page.locator("#__tabretake_capture_hud").evaluate((host) => host.shadowRoot.getElementById("note").textContent);
       await page.locator("#tint").fill("#33aa55");
       hudNotes.push(await readNote());
       await page.locator("#day").fill("2026-12-20");
       hudNotes.push(await readNote());
       await page.locator("#clock").fill("14:30");
       hudNotes.push(await readNote());
-
-      // File input: must never leak filename or auto-record upload/type/click
+      await page.locator("#when").fill("2026-12-20T14:30");
+      await page.locator("#month").fill("2026-12");
+      await page.locator("#week").fill("2026-W51");
       await page.locator("#doc").setInputFiles(sampleFile);
       hudNotes.push(await readNote());
 
@@ -1180,46 +1254,246 @@ test("capture replays range via pointer/keyboard and skips file/color/date/time 
     },
   });
 
-  assert.equal(inspectConfig(story, { kind: "story" }).ok, true);
+  assert.equal(inspectConfig(story, { kind: "story" }).ok, true, "draft story with manual placeholders must remain schema-valid");
   const serialized = JSON.stringify(story);
-  assert.equal(serialized.includes(secretFileName), false, "captured story must never contain selected file names");
-  assert.equal(serialized.includes("fakepath"), false, "captured story must never contain fakepath");
+  for (const leaked of [secretFileName, "fakepath", "#33aa55", "2026-12-20", "14:30", "2026-12", "2026-W51"]) {
+    assert.equal(serialized.includes(leaked), false, `captured story must never leak ${leaked}`);
+  }
   assert.equal(story.steps.some((step) => step.action === "upload"), false, "capture must not auto-generate upload steps");
-  assert.equal(story.steps.some((step) => step.action === "type" && ["#vol", "#gain", "#tint", "#day", "#clock", "#doc"].includes(step.selector)), false,
-    "range/color/date/time/file must never be recorded as type steps");
-  assert.equal(story.steps.some((step) => ["#tint", "#day", "#clock", "#doc"].includes(step.selector)), false,
-    "unsupported native pickers and file inputs must not emit broken click/type steps");
+  assert.equal(story.steps.some((step) => step.action === "type" && ["#tint", "#day", "#clock", "#when", "#month", "#week", "#doc"].includes(step.selector)), false,
+    "unsupported native inputs and file inputs must never be recorded as type steps");
   assert.deepEqual(
-    story.steps.map((step) => step.action),
-    ["type", "click", "press", "press", "drag", "click"],
+    story.steps.map((step) => [step.action, step.selector || step.name, "within" in step ? step.within : "none"]),
+    [
+      ["focus", "#tint", null],
+      ["focus", "#day", null],
+      ["focus", "#clock", null],
+      ["focus", "#when", null],
+      ["focus", "#month", null],
+      ["focus", "#week", null],
+      ["focus", "#doc", null],
+      ["click", "Apply", "none"],
+    ],
   );
-  assert.ok(story.steps[1].position, "range track click must capture position");
-  assert.equal(story.steps[2].key, "ArrowRight");
-  assert.equal(story.steps[3].key, "ArrowRight");
-  assert.equal(story.steps[4].selector, "#gain");
-  assert.ok(story.steps[4].from && story.steps[4].dx > 0, "range drag must capture from and dx");
+  for (const guard of story.steps.slice(0, 7)) {
+    assert.match(guard.matchText, /^Manual step required:/);
+    assert.match(guard.caption, /^Manual step required:/);
+  }
+  assert.match(story.steps[6].matchText, /upload step.*--allow-upload/i);
   assert.ok(warnings.some((msg) => /color/i.test(msg)), "color input must emit a warning");
   assert.ok(warnings.some((msg) => /date/i.test(msg)), "date input must emit a warning");
   assert.ok(warnings.some((msg) => /time/i.test(msg)), "time input must emit a warning");
   assert.ok(warnings.some((msg) => /upload|--allow-upload/i.test(msg)), "file input must emit a manual upload hint");
   assert.ok(hudNotes.some((note) => /upload|--allow-upload/i.test(note)), "HUD must show manual upload guidance for file input");
 
-  const capturedState = states[0];
-  assert.ok(Number(capturedState.vol) > 50, `expected captured vol > 50, got ${capturedState.vol}`);
-  assert.ok(Number(capturedState.gain) > 50, `expected captured gain > 50, got ${capturedState.gain}`);
-
-  const storyPath = path.join(dir, "special-inputs.json");
-  await writeFile(storyPath, JSON.stringify({ ...story, initialWait: 0, tail: 50 }, null, 2));
+  const draftPath = path.join(dir, "incomplete-draft.json");
+  await writeFile(draftPath, JSON.stringify({ ...story, initialWait: 0, tail: 50 }, null, 2));
   states.length = 0;
-  await executeRecord({ config: storyPath, headless: true, out: dir }, { command: "preview" });
-  assert.equal(states.length, 1);
-  assert.equal(states[0].title, capturedState.title);
-  assert.equal(states[0].vol, capturedState.vol, "replayed range click+keyboard must reach the exact captured value");
-  assert.equal(states[0].gain, capturedState.gain, "replayed range drag must reach the exact captured value");
-  assert.equal(states[0].tint, "#112233", "skipped color input must remain untouched");
-  assert.equal(states[0].day, "", "skipped date input must not be corrupted");
-  assert.equal(states[0].clock, "", "skipped time input must remain untouched");
-  assert.equal(states[0].doc, "", "skipped file input must never upload automatically");
+
+  // Direct preview, record, and run must all stop at the first guard step with 0 submissions.
+  for (const [label, args] of [
+    ["preview", ["preview", "--headless", "--config", draftPath, "--out", path.join(dir, "out-preview"), "--json"]],
+    ["record", ["record", "--config", draftPath, "--out", path.join(dir, "out-record"), "--json"]],
+    ["run", ["run", "--config", draftPath, "--out", path.join(dir, "out-run"), "--no-gif", "--json"]],
+  ]) {
+    await assert.rejects(
+      exec(process.execPath, [cli, ...args], { cwd: dir, windowsHide: true, timeout: 60000 }),
+      (error) => {
+        const report = JSON.parse(error.stdout);
+        assert.equal(report.ok, false, `${label} must fail`);
+        assert.equal(report.error.code, "TARGET_AMBIGUOUS", `${label} must stop on manual placeholder guard`);
+        assert.equal(report.error.step?.index, 0);
+        assert.match(report.error.diagnostics?.locator?.matchText || "", /^Manual step required:/);
+        return true;
+      },
+    );
+  }
+  assert.equal(states.length, 0, "direct preview/record/run must never reach submit and send empty data");
+
+  // capture --run must stop BEFORE replay without suggesting direct re-run.
+  const runWarnings = [];
+  await assert.rejects(
+    runCapturedStory(
+      { "media-out": path.join(dir, "out-capture-run"), "no-gif": true },
+      { storyPath: draftPath, reporter: { log() {}, warn(m) { runWarnings.push(m); } } },
+    ),
+    (error) => {
+      assert.equal(error.code, "CAPTURE_INCOMPLETE");
+      assert.equal(error.stage, "capture");
+      assert.equal(error.recovery, undefined, "capture --run must not attach a direct rerun recovery command");
+      assert.doesNotMatch(error.hint || "", /Retry:\s*tabretake run/i);
+      assert.match(error.hint || "", /Story saved:/);
+      assert.match(error.hint || "", /--allow-upload/);
+      return true;
+    },
+  );
+  assert.equal(runWarnings.length, 0, "capture --run must stop before issuing replay warning");
+  assert.equal(states.length, 0, "capture --run must stop before launching replay");
+});
+
+test("capture excludes script-dispatched clicks while preserving real mouse, keyboard, label, dblclick, Enter, and iframe clicks", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-trusted-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const hits = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    if (reqUrl.pathname === "/hit") {
+      hits.push(reqUrl.searchParams.get("k"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (reqUrl.pathname === "/inner") {
+      return res.end(`<!doctype html>
+        <button id="f-proxy" type="button" onclick="document.getElementById('f-confirm').click()">Frame Quick</button>
+        <button id="f-confirm" type="button" onclick="fetch('/hit?k=frame-save',{keepalive:true})">Frame Confirm</button>`);
+    }
+    res.end(`<!doctype html>
+      <button id="proxy" type="button" onclick="document.getElementById('confirm').click()">Quick save</button>
+      <button id="proxy-async" type="button" onclick="setTimeout(() => document.getElementById('confirm').click(), 20)">Async save</button>
+      <button id="proxy-label" type="button" onclick="document.getElementById('confirm-label').click()">Label proxy</button>
+      <label id="confirm-label" for="confirm">Confirm label</label>
+      <button id="confirm" type="button" onclick="fetch('/hit?k=save',{keepalive:true})">Confirm</button>
+      <label for="opt"><span>Enable option</span></label><input id="opt" type="checkbox" onchange="fetch('/hit?k=cb:'+this.checked,{keepalive:true})">
+      <button id="space-btn" type="button" onclick="document.getElementById('confirm').click()">Space trigger</button>
+      <div id="dbl" tabindex="0" style="padding:8px" ondblclick="fetch('/hit?k=dbl',{keepalive:true})">Double target</div>
+      <form id="enter-form" onsubmit="event.preventDefault(); document.getElementById('confirm').click()">
+        <input id="enter-field" name="note">
+        <button id="enter-submit" type="submit">Submit form</button>
+      </form>
+      <iframe id="embed" src="/inner" style="width:320px;height:120px;border:0"></iframe>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. Single Quick save -> Confirm.click() must capture 1 step and send 1 request on formal record.
+  hits.length = 0;
+  const quick = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const done = page.waitForResponse((r) => new URL(r.url()).pathname === "/hit");
+      await page.locator("#proxy").click();
+      await done;
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(hits, ["save"]);
+  assert.equal(quick.story.steps.length, 1);
+  assert.equal(quick.story.steps[0].action, "click");
+  assert.equal(quick.story.steps[0].name, "Quick save");
+
+  const quickPath = path.join(dir, "quick-save.json");
+  await writeFile(quickPath, JSON.stringify({ ...quick.story, initialWait: 0, tail: 100 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: quickPath, headless: true, out: path.join(dir, "out-quick") }, { command: "record" });
+  assert.deepEqual(hits, ["save"], "formal record of Quick save must send exactly one request");
+
+  // 2. Async proxy, label proxy, real label click, keyboard Space, real dblclick, form Enter, and iframe proxy all stay exact.
+  hits.length = 0;
+  const full = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const waitHit = () => page.waitForResponse((r) => new URL(r.url()).pathname === "/hit");
+      let p = waitHit();
+      await page.locator("#proxy-async").click();
+      await p;
+
+      p = waitHit();
+      await page.locator("#proxy-label").click();
+      await p;
+
+      p = waitHit();
+      await page.locator('label[for="opt"]').click();
+      await p;
+
+      p = waitHit();
+      await page.locator("#space-btn").focus();
+      await page.keyboard.press("Space");
+      await p;
+
+      p = waitHit();
+      await page.locator("#dbl").dblclick();
+      await p;
+
+      // Script-dispatched dblclick must be ignored by capture (still hits live handler, not recorded as a step).
+      p = waitHit();
+      await page.locator("#dbl").evaluate((el) => el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+      await p;
+
+      await page.locator("#enter-field").fill("ship");
+      p = waitHit();
+      await page.keyboard.press("Enter");
+      await p;
+
+      p = waitHit();
+      await page.frameLocator("#embed").locator("#f-proxy").click();
+      await p;
+
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+
+  // Live run had 1 extra synthetic dblclick hit injected directly via evaluate; replay only runs captured user actions.
+  const expectedReplayHits = ["save", "save", "cb:true", "save", "dbl", "save", "frame-save"];
+  assert.deepEqual(hits, ["save", "save", "cb:true", "save", "dbl", "dbl", "save", "frame-save"]);
+  assert.equal(full.story.steps.some((step) => step.name === "Confirm" || step.name === "Frame Confirm"), false,
+    "script-dispatched Confirm clicks must never appear in captured steps");
+  assert.deepEqual(
+    full.story.steps.map((step) => [step.action, step.frame || "main", step.name || step.selector || step.key]),
+    [
+      ["click", "main", "Async save"],
+      ["click", "main", "Label proxy"],
+      ["click", "main", "#opt"],
+      ["click", "main", "Space trigger"],
+      ["dblclick", "main", "#dbl"],
+      ["type", "main", 'input[name="note"]'],
+      ["press", "main", "Enter"],
+      ["click", "#embed", "Frame Quick"],
+    ],
+  );
+
+  const fullPath = path.join(dir, "full-trusted.json");
+  await writeFile(fullPath, JSON.stringify({ ...full.story, initialWait: 0, tail: 150 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: fullPath, headless: true, out: path.join(dir, "out-full") }, { command: "record" });
+  assert.deepEqual(hits, expectedReplayHits, "formal record must reproduce every real user request exactly once");
+});
+
+test("buildCapturedStory serializes strictTarget:true and coalesces consecutive manual placeholders", () => {
+  const placeholder = {
+    action: "focus",
+    within: null,
+    selector: "#tint",
+    matchText: "Manual step required: native color input changed during capture; replace this step before replay",
+    caption: "Manual step required: native color input changed during capture; replace this step before replay",
+    manualRequired: "unsupported-input",
+    inputType: "color",
+  };
+  const draft = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { ...placeholder, at: 100 },
+      { ...placeholder, at: 120 },
+      { action: "click", role: "button", name: "Save", at: 300 },
+    ],
+  });
+  assert.equal(inspectConfig(draft, { kind: "story" }).ok, true);
+  assert.deepEqual(draft.steps.map((step) => [step.action, "within" in step ? step.within : "none", step.selector || step.name]), [
+    ["focus", null, "#tint"],
+    ["click", "none", "Save"],
+  ]);
+
+  const strict = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "click", role: "button", name: "Export", strictTarget: true, at: 100 },
+      { action: "type", selector: 'input[name="work_email"]', value: "demo@example.test", strictTarget: true, at: 400 },
+    ],
+  });
+  assert.equal(strict.steps[0].strictTarget, true);
+  assert.equal(strict.steps[1].strictTarget, true);
 });
 
 test("capture drains queued steps and undo across finish(false), page close, and disconnect while keeping discard immediate", { timeout: 60000 }, async (t) => {
@@ -1386,4 +1660,147 @@ test("capture drains queued steps and undo across finish(false), page close, and
   });
   assert.equal(discardedRun.discarded, true);
   assert.equal(discardedRun.story, null);
+});
+
+test("capture rejects output and auth-state path conflicts before opening a browser or overwriting files", { timeout: 30000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-preflight-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+  let serverHits = 0;
+  const server = createServer((_req, res) => {
+    serverHits += 1;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end("<!doctype html><button>Save</button>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const mediaOut = path.join(dir, "media");
+  await mkdir(mediaOut, { recursive: true });
+  const posterPath = path.join(mediaOut, "poster.png");
+  const verticalPosterPath = path.join(mediaOut, "poster-9x16.png");
+  const recordingPath = path.join(mediaOut, "recording.webm");
+  const gifPath = path.join(mediaOut, "demo.gif");
+  const reportPath = path.join(mediaOut, "report.json");
+  const authPath = path.join(dir, "auth.json");
+  const authHardlink = path.join(dir, "auth-alias.json");
+
+  const fakePoster = "EXISTING-POSTER-PNG";
+  const fakeVerticalPoster = "EXISTING-VERTICAL-POSTER";
+  const fakeRecording = "EXISTING-RECORDING";
+  const fakeGif = "EXISTING-GIF";
+  const fakeReport = "UNRELATED-REPORT";
+  const fakeAuth = JSON.stringify({ cookies: [{ name: "sid", value: "demo" }], origins: [] });
+
+  await writeFile(posterPath, fakePoster);
+  await writeFile(verticalPosterPath, fakeVerticalPoster);
+  await writeFile(recordingPath, fakeRecording);
+  await writeFile(gifPath, fakeGif);
+  await writeFile(reportPath, fakeReport);
+  await writeFile(authPath, fakeAuth);
+  await link(authPath, authHardlink);
+
+  let loginOpens = 0;
+  let sessionOpens = 0;
+  let runCalls = 0;
+  const spyDeps = {
+    loginAndSave: async () => {
+      loginOpens += 1;
+      throw new Error("loginAndSave must not be called on conflict");
+    },
+    runCaptureSession: async () => {
+      sessionOpens += 1;
+      throw new Error("runCaptureSession must not be called on conflict");
+    },
+    runCapturedStory: async () => {
+      runCalls += 1;
+      throw new Error("runCapturedStory must not be called on conflict");
+    },
+  };
+
+  // 1. --force --run with --out colliding against planned record/render/vertical/readme outputs.
+  const conflictArgLists = [
+    ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--out", posterPath],
+    ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--out", path.join(mediaOut, "..", "media", "poster.png")],
+    ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--out", recordingPath],
+    ["--url", url, "--force", "--run", "--media-out", mediaOut, "--out", gifPath],
+    ["--url", url, "--force", "--run", "--vertical", "--no-gif", "--media-out", mediaOut, "--out", verticalPosterPath],
+    ["--url", url, "--force", "--run", "--readme", "--media-out", mediaOut, "--out", path.join(mediaOut, "story.json")],
+    // --storage-state colliding with --out (exact path and hardlink alias, with and without --run).
+    ["--url", url, "--force", "--storage-state", authPath, "--out", authPath],
+    ["--url", url, "--force", "--storage-state", authPath, "--out", authHardlink],
+    ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--storage-state", authPath, "--out", authPath],
+    // --storage-state colliding with a planned media output under --run.
+    ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--storage-state", posterPath, "--out", path.join(dir, "ok-story.json")],
+  ];
+
+  for (const args of conflictArgLists) {
+    await assert.rejects(capture(args, spyDeps), { code: "OUTPUT_CONFLICT" });
+  }
+
+  // 2. --force --login with --save-state colliding with --out (explicit, hardlink, and media-out poster).
+  const origIsTTYDescriptor = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    for (const args of [
+      ["--url", url, "--force", "--login", "--out", path.resolve("auth.json")],
+      ["--url", url, "--force", "--login", "--save-state", authPath, "--out", authPath],
+      ["--url", url, "--force", "--login", "--save-state", authPath, "--out", authHardlink],
+      ["--url", url, "--force", "--login", "--run", "--no-gif", "--media-out", mediaOut, "--save-state", posterPath, "--out", path.join(dir, "ok-story.json")],
+    ]) {
+      await assert.rejects(capture(args, spyDeps), { code: "OUTPUT_CONFLICT" });
+    }
+  } finally {
+    if (origIsTTYDescriptor) Object.defineProperty(process.stdin, "isTTY", origIsTTYDescriptor);
+    else delete process.stdin.isTTY;
+  }
+
+  // 3. Obsolete export from previous manifest is also protected when --no-gif is passed.
+  await writeFile(
+    path.join(mediaOut, "last-success.json"),
+    JSON.stringify({ artifacts: [{ kind: "gif", path: "demo.gif" }] }),
+  );
+  await assert.rejects(
+    capture(["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--out", gifPath], spyDeps),
+    { code: "OUTPUT_CONFLICT" },
+  );
+
+  // Confirm ZERO browser launches, ZERO login flows, ZERO server hits, and ALL files preserved byte-for-byte.
+  assert.equal(loginOpens, 0);
+  assert.equal(sessionOpens, 0);
+  assert.equal(runCalls, 0);
+  assert.equal(serverHits, 0);
+  assert.equal(await readFile(posterPath, "utf8"), fakePoster);
+  assert.equal(await readFile(verticalPosterPath, "utf8"), fakeVerticalPoster);
+  assert.equal(await readFile(recordingPath, "utf8"), fakeRecording);
+  assert.equal(await readFile(gifPath, "utf8"), fakeGif);
+  assert.equal(await readFile(reportPath, "utf8"), fakeReport);
+  assert.equal(await readFile(authPath, "utf8"), fakeAuth);
+
+  // 4. Non-conflicting paths proceed normally and preserve auth state.
+  const okStoryPath = path.join(mediaOut, "story.json");
+  let capturedCount = 0;
+  let replayCount = 0;
+  const savedOut = await capture(
+    ["--url", url, "--force", "--run", "--no-gif", "--media-out", mediaOut, "--storage-state", authPath, "--out", okStoryPath],
+    {
+      runCaptureSession: async () => {
+        capturedCount += 1;
+        return {
+          discarded: false,
+          story: buildCapturedStory({ url, rawEvents: [{ action: "click", selector: "button", at: 100 }] }),
+        };
+      },
+      runCapturedStory: async () => {
+        replayCount += 1;
+        return { artifacts: [], duration: 1, posterAt: 0.5, eventCount: 1 };
+      },
+    },
+  );
+  assert.equal(savedOut, okStoryPath);
+  assert.equal(capturedCount, 1);
+  assert.equal(replayCount, 1);
+  assert.equal(await readFile(authPath, "utf8"), fakeAuth);
+  assert.equal(await readFile(posterPath, "utf8"), fakePoster);
 });
