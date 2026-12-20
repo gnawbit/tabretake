@@ -259,7 +259,9 @@ and browser step failures can save diagnostics. [File uploads](#file-uploads) re
 Add `--headless --json` for automation and `--storage-state auth.json`
 for authenticated flows.
 
-After an action reveals a result, wait for it and focus the camera on it.
+In the development checkout, new browser recordings can frame a final result automatically. Without a manual `focus`, the recorder looks for a unique element in the final `waitFor` or a single changed status, alert, live region or `output` after an action such as a click or Enter. The target must be on screen and stable at both ends of the tail. The tail must allow the transition plus 500 ms. Set `zoom: false` on the final action or element wait to opt out. Re-rendering an old recording cannot detect a new result.
+
+For a specific shot or a result caption, wait for the result and focus the camera on it.
 The target is measured after scrolling into view. A focus step holds that
 position for its `pause`; add another focus step after subsequent layout changes.
 

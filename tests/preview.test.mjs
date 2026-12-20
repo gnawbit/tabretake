@@ -11,6 +11,44 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 
+test("record focuses a unique final wait or changed status without another action", { timeout: 90000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-result-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let saves = 0;
+  const server = createServer((req, res) => {
+    if (req.url === "/saved") saves++;
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<button onclick="fetch('/saved'); message.textContent='Private receipt'; card.hidden=false">Save</button>
+      <div id="message" role="status" style="position:absolute;left:12px;top:80px;width:160px;height:40px">Pending</div>
+      <div id="card" hidden style="position:absolute;left:300px;top:200px;width:240px;height:60px">Done</div>
+      <p>Duplicate</p><p>Duplicate</p>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const config = path.join(dir, "story.json");
+  const run = async (...extra) => {
+    const steps = [{ action: "click", selector: "button", pause: 90 }, ...extra];
+    await writeFile(config, JSON.stringify({ url: `http://127.0.0.1:${server.address().port}/`,
+      viewport: { width: 640, height: 480 }, initialWait: 0, tail: 1100, steps }));
+    await exec(process.execPath, [cli, "record", "--config", config, "--out", dir, "--json"],
+      { windowsHide: true, timeout: 30000 });
+    const raw = await readFile(path.join(dir, "record.json"), "utf8");
+    assert.doesNotMatch(raw, /Private receipt/);
+    const record = JSON.parse(raw);
+    assert.deepEqual(record.config.steps, steps);
+    return record;
+  };
+  const status = await run();
+  assert.deepEqual(status.events.map(e => e.action), ["click", "focus"]);
+  assert.deepEqual(status.events[1].focusBounds, { x: 12, y: 80, width: 160, height: 40 });
+  assert.ok(status.events[1].t >= status.events[0].tEnd);
+  assert.ok(status.duration * 1000 - status.events[1].t >= 800);
+  const waited = await run({ action: "waitFor", selector: "#card", pause: 0 });
+  assert.deepEqual(waited.events[1].focusBounds, { x: 300, y: 200, width: 240, height: 60 });
+  assert.equal((await run({ action: "waitFor", text: "Duplicate", pause: 0 })).events.length, 1);
+  assert.equal(saves, 3);
+});
+
 test("story overrides reuse exact scoped targets across takes", { timeout: 90000 }, async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-variables-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "../scripts/lib/result-focus.mjs";
 import {
   clickAndType, dragBy, findSystemBrowser, hover, installCursor, launchBrowser, moveAndClick, openRecordedPage, resolveLocator, selectOption,
 } from "../scripts/lib/browser.mjs";
@@ -11,6 +12,50 @@ import {
 let browser;
 before(async () => { browser = await launchBrowser({}); });
 after(async () => { await browser?.close(); });
+
+test("automatic results respect manual framing, short tails and uncertain announcements", async t => {
+  const click = { action: "click" };
+  for (const steps of [
+    [{ ...click, zoom: false }], [click, { action: "focus" }], [click, { action: "waitFor", url: "/next" }],
+    [click, { action: "waitFor", selector: "#status", zoom: false }], [{ action: "press", key: "Tab" }],
+  ]) assert.equal(resultStep(steps, 1200, 0.35), undefined);
+  assert.equal(resultStep([click], 300, 0.35), undefined);
+  assert.equal(resultStep([click, { action: "wait", ms: 500 }], 1200, 0.35), click);
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<output>Idle</output><div role="alert"></div>');
+  const read = await watchStatus(page);
+  assert.equal(await read(), undefined);
+  await page.locator("output").evaluate(el => { el.value = "Saved"; });
+  await page.locator("div").evaluate(el => { el.textContent = "Network unavailable"; });
+  assert.equal(await read(), undefined);
+  await page.locator("div").evaluate(el => { el.hidden = true; });
+  assert.ok((await read()).width > 0);
+  await page.locator("output").evaluate(el => { el.value = "Failed"; });
+  assert.equal(await read(), undefined);
+
+  const box = { x: 20, y: 30, width: 120, height: 40 };
+  for (const final of [undefined, { ...box, y: 40 }, { ...box, x: -1 }]) {
+    const samples = [box, final];
+    assert.equal(await recordTail(page, 0, Date.now(), page.viewportSize(), async () => samples.shift()), undefined);
+  }
+  assert.equal(await recordTail(page, 0, Date.now(), page.viewportSize(), async () => ({ ...box, y: 5000 })), undefined);
+});
+
+test("automatic result shots skip covered or transparent wait targets", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<main><output>Saved</output></main><div style="position:fixed;inset:0;background:white"></div>`);
+  const target = page.locator("output");
+  assert.equal(await uniqueWaitBounds(target), undefined);
+  await page.locator("div").evaluate(el => el.remove());
+  assert.ok((await uniqueWaitBounds(target)).width > 0);
+  const read = await watchStatus(page);
+  await page.locator("main").evaluate(el => { el.style.opacity = "0"; });
+  await target.evaluate(el => { el.value = "Updated"; });
+  assert.equal(await uniqueWaitBounds(target), undefined);
+  assert.equal(await read(), undefined);
+});
 
 test("clicks approach from the drag endpoint before reaching the target", async t => {
   const page = await browser.newPage({ viewport: { width: 1200, height: 400 } });

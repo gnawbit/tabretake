@@ -23,6 +23,7 @@ import { commandError, createReporter, requireInteractiveLogin } from "./lib/rep
 import { navigate } from "./lib/navigation.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
+import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "./lib/result-focus.mjs";
 
 function visibleBounds(box, viewport) {
   if (!box) return;
@@ -141,9 +142,15 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
     const startedAt = Date.now();
     videoOffset = Math.max(0, (startedAt - videoStartedAt) / 1000);
+    const tail = Number(config.tail ?? 1200);
+    const result = !preview && resultStep(steps, tail, Number(values["zoom-duration"] ?? config.zoomDuration ?? 0.35));
+    let readResult;
 
     for (const [index, step] of steps.entries()) {
       if (preview) reporter.log(`Step ${index + 1}/${steps.length}: ${step.action}`);
+      if (step === result && step.action !== "waitFor" && !step.frame) {
+        readResult = await watchStatus(page).catch(() => undefined);
+      }
       const t = Date.now() - startedAt;
       let resolvedLocator = null;
       const pushEvent = (action, point, extra = {}, timeEnd = Date.now() - startedAt) => {
@@ -284,20 +291,12 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const waitTimeout = Number(step.timeout || 20000);
             if (step.url) {
               await page.waitForURL(step.url, { timeout: waitTimeout });
-            } else if (step.matchText) {
-              const [candidate] = buildLocatorCandidates(page, step);
-              resolvedLocator = candidate.filter({ visible: true }).first();
-              await resolvedLocator.waitFor({ state: "visible", timeout: waitTimeout });
-            } else if (step.selector) {
-              await scope.locator(step.selector).first().waitFor({
-                state: "visible",
-                timeout: waitTimeout,
-              });
-            } else if (step.text) {
-              await scope.getByText(step.text, { exact: false }).first().waitFor({
-                state: "visible",
-                timeout: waitTimeout,
-              });
+            } else {
+              const target = step.matchText ? buildLocatorCandidates(page, step)[0].filter({ visible: true })
+                : step.selector ? scope.locator(step.selector) : scope.getByText(step.text, { exact: false });
+              if (step.matchText) resolvedLocator = target.first();
+              await target.first().waitFor({ state: "visible", timeout: waitTimeout });
+              if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
             }
             await page.waitForTimeout(Number(step.pause ?? 300));
             break;
@@ -376,7 +375,8 @@ export async function executeRecord(values, { command = "record", reporter = cre
       }
     }
 
-    await page.waitForTimeout(Number(config.tail ?? 1200));
+    const focus = await recordTail(page, tail, startedAt, viewport, readResult);
+    if (focus) events.push(focus);
     timelineDuration = (Date.now() - startedAt) / 1000;
 
     const video = page.video();

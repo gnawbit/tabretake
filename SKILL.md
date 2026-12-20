@@ -32,6 +32,9 @@ For repeated controls, keep the captured `within` item selector. If replay repor
 
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
+In the development checkout, new recordings without a manual `focus` can frame a
+unique final `waitFor` element or a single changed status automatically. Set
+`zoom: false` on the final action or element wait to skip this shot.
 For a stable overview, set `zoom: false` on both the menu trigger and the option.
 Native `select` sets the chosen value without opening the system menu.
 Show the resulting state.
