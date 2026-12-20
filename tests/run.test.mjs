@@ -564,12 +564,14 @@ test("record Next command reuses replay-command path escaping for dash and speci
     steps: [{ action: "click", selector: "#ok", pause: 0 }],
   }));
 
-  const { stdout: dashStdout } = await exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "-dash")], {
+  // Resolve from the child's cwd. macOS can expose the same temporary directory
+  // through /var in TMPDIR and /private/var in process.cwd().
+  const { stdout: dashStdout } = await exec(process.execPath, [cli, "record", "--config", storyPath, "--out", "./-dash"], {
     cwd: dir, windowsHide: true, timeout: 45000,
   });
   assert.match(dashStdout, /Next: tabretake render --config \.\/-dash\/record\.json/);
 
-  const { stdout: semiStdout } = await exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "semi;dir")], {
+  const { stdout: semiStdout } = await exec(process.execPath, [cli, "record", "--config", storyPath, "--out", "./semi;dir"], {
     cwd: dir, windowsHide: true, timeout: 45000,
   });
   assert.match(semiStdout, /Next with tabretake render and these arguments:/);

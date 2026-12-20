@@ -1342,7 +1342,7 @@ test("capture replays range via pointer/keyboard, ignores canceled pickers, and 
         assert.equal(report.error.recovery, undefined, `${label} must not attach a direct rerun recovery command`);
         assert.match(report.error.hint || "", /Manual step required:/);
         assert.match(report.error.hint || "", /--allow-upload/);
-        assert.doesNotMatch(report.error.hint || "", /Retry:\s*tabretake run/i);
+        assert.doesNotMatch(report.error.hint || "", /Retry(?: with|:)\s*tabretake run\b/i);
         return true;
       },
     );
@@ -1360,7 +1360,7 @@ test("capture replays range via pointer/keyboard, ignores canceled pickers, and 
       assert.equal(error.code, "CAPTURE_INCOMPLETE");
       assert.equal(error.stage, "capture");
       assert.equal(error.recovery, undefined, "capture --run must not attach a direct rerun recovery command");
-      assert.doesNotMatch(error.hint || "", /Retry:\s*tabretake run/i);
+      assert.doesNotMatch(error.hint || "", /Retry(?: with|:)\s*tabretake run\b/i);
       assert.match(error.hint || "", /Story saved:/);
       assert.match(error.hint || "", /--allow-upload/);
       return true;
@@ -2364,12 +2364,15 @@ test("capture locates controls by true accessible name or stable unique identity
   assert.equal(addRes.story.steps[0].role, "button");
   assert.equal(addRes.story.steps[0].name, "Add");
   const addPath = path.join(dir, "add-strict.json");
-  await writeFile(addPath, JSON.stringify({ ...addRes.story, initialWait: 0, tail: 50, steps: [{ ...addRes.story.steps[0], timeout: 250 }] }));
+  const addStory = { ...addRes.story, initialWait: 0, tail: 50 };
+  await writeFile(addPath, JSON.stringify(addStory));
   hits.length = 0;
   await executeRecord({ config: addPath, headless: true, out: path.join(dir, "out-add-ok") }, { command: "preview" });
   assert.deepEqual(hits, ["add"]);
 
   hideExactAdd = true;
+  // Only the missing-target case needs a short locator timeout.
+  await writeFile(addPath, JSON.stringify({ ...addStory, steps: [{ ...addStory.steps[0], timeout: 250 }] }));
   hits.length = 0;
   await assert.rejects(
     executeRecord({ config: addPath, headless: true, out: path.join(dir, "out-add-miss") }, { command: "preview" }),
@@ -2462,7 +2465,7 @@ test("captureToFile checks extraOutputs conflicts for login state directory, ren
       console.error = origErr;
     }
     assert.ok(JSON.parse(await readFile(draftOut, "utf8")).steps[0].strictTarget === true);
-    assert.equal(logged.some(([, line]) => /Next:\s*tabretake run/i.test(line)), false, "incomplete draft must not print Next:");
+    assert.equal(logged.some(([, line]) => /Next(?: with|:)\s*tabretake run\b/i.test(line)), false, "incomplete draft must not print Next:");
     assert.equal(logged.some(([ch, line]) => ch === "err" && /manual completion|incomplete/i.test(line)), true);
   } finally {
     if (origIsTTY) Object.defineProperty(process.stdin, "isTTY", origIsTTY);
@@ -2515,7 +2518,7 @@ test("runCapturedStory blocks incomplete stories before replay and only offers r
         "recovery must mark actionsExecuted or actionsMayHaveExecuted",
       );
       assert.equal(error.recovery?.storyPath, afterMutatePath);
-      assert.doesNotMatch(error.hint || "", /Retry:\s*tabretake run/i);
+      assert.doesNotMatch(error.hint || "", /Retry(?: with|:)\s*tabretake run\b/i);
       assert.match(error.hint || "", /Story saved:/);
       return true;
     },
@@ -2540,7 +2543,7 @@ test("runCapturedStory blocks incomplete stories before replay and only offers r
         assert.equal(error.stage, "capture");
         assert.equal(error.step?.index, 0);
         assert.equal(error.recovery, undefined);
-        assert.doesNotMatch(error.hint || "", /Retry:\s*tabretake run/i);
+        assert.doesNotMatch(error.hint || "", /Retry(?: with|:)\s*tabretake run\b/i);
         return true;
       },
     );
@@ -2568,7 +2571,9 @@ test("runCapturedStory blocks incomplete stories before replay and only offers r
       assert.equal(error.recovery?.command, "run");
       assert.ok(Array.isArray(error.recovery?.args));
       assert.equal(error.recovery?.storyPath, safeFailPath);
-      assert.match(error.hint || "", /Retry:\s*tabretake run/i);
+      assert.deepEqual(error.recovery.args.slice(0, 2), ["--config", safeFailPath]);
+      // Windows short paths (RUNNER~1) use the shell-safe JSON argument form.
+      assert.match(error.hint || "", /Retry(?: with|:)\s*tabretake run\b/i);
       assert.match(error.hint || "", /Story saved:/);
       return true;
     },
@@ -2611,7 +2616,7 @@ test("runCapturedStory blocks incomplete stories before replay and only offers r
   assert.equal(jsonReport.ok, true);
   assert.equal(jsonReport.incomplete, true);
   assert.equal(jsonReport.manualStepCount, 1);
-  assert.equal(stderrLines.some((line) => /Next:\s*tabretake run/i.test(line)), false);
+  assert.equal(stderrLines.some((line) => /Next(?: with|:)\s*tabretake run\b/i.test(line)), false);
   assert.equal(stderrLines.some((line) => /manual completion/i.test(line)), true);
 
   // 5. Pre-browser errors carrying error.step (UPLOAD_FILE_MISSING, OUTPUT_CONFLICT on screenshot) stay retryable
