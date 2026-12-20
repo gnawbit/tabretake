@@ -370,7 +370,9 @@ export async function executeRecord(values, { command = "record", reporter = cre
           step: { index, action: step.action, path: `/steps/${index}` },
           ...(navigationError && error.status ? { status: error.status } : {}),
           diagnostics: diag.diagnostics,
-          hint: diag.hint,
+          hint: error.clickAttempted
+            ? "The click may already have taken effect. Check the app state before repeating it. " + diag.hint
+            : diag.hint,
         });
       }
     }

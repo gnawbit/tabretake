@@ -496,25 +496,14 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
   } else {
     await locator.click({ trial: true, position, timeout: remaining() });
   }
-  let point;
-  // Recheck actionability at the actual click; never click an overlay by position.
+  // Retry only trial checks. Moving onto the target can start a hover animation.
+  let force = false;
   try {
-    // A disabled or covered control can move while we wait. Measure again
-    // before the actual click, which may navigate away or remove the node.
-    if (hasOrigin) await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
-    point = await measureTarget(locator, position, remaining);
-    await page.waitForTimeout(Math.min(40, remaining() / 4));
-    await performClick({ timeout: Math.min(remaining(), 1500) });
+    await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
   } catch (error) {
-    const unstableOnly = error?.name === "TimeoutError" && /element is not stable/i.test(String(error.message || ""));
-    if (!unstableOnly) {
-      if (error?.name === "TimeoutError" && remaining() > 0) {
-        await locator.click({ trial: true, position, timeout: remaining() });
-        point = await measureTarget(locator, position, remaining);
-        await performClick({ timeout: remaining() });
-      } else {
-        throw error;
-      }
+    if (error?.name !== "TimeoutError") throw error;
+    if (!/element is not stable/i.test(String(error.message || ""))) {
+      await locator.click({ trial: true, position, timeout: remaining() });
     } else {
       // Hovering can trigger an infinite CSS animation (e.g. shake/pulse on :hover);
       // Check the requested click point before bypassing the stability check.
@@ -527,12 +516,22 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
         const x = pos ? pos.x + parseFloat(style.borderLeftWidth) : r.width / 2;
         const y = pos ? pos.y + parseFloat(style.borderTopWidth) : r.height / 2;
         const top = doc.elementFromPoint(r.left + x, r.top + y);
-        return Boolean(top && (el === top || el.contains(top) || top.contains(el)));
+        return Boolean(top && el.contains(top));
       }, position).catch(() => false);
       if (!safe) throw error;
-      point = await measureTarget(locator, position, remaining);
-      await performClick({ force: true, timeout: remaining() });
+      force = true;
     }
+  }
+  if (!force) await page.waitForTimeout(Math.min(40, remaining() / 4));
+  const point = await measureTarget(locator, position, remaining);
+  // A click can time out while waiting for navigation after the server has
+  // accepted the submission. Give it the remaining budget and dispatch once.
+  const timeoutMs = remaining();
+  try {
+    await performClick({ force, timeout: timeoutMs });
+  } catch (error) {
+    if (error?.name === "TimeoutError") error.clickAttempted = true;
+    throw error;
   }
   await page.waitForTimeout(pause);
 

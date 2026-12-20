@@ -80,6 +80,44 @@ test("clicks approach from the drag endpoint before reaching the target", async 
   assert.ok(points.at(-1)[1] - points[0][1] >= 200);
 });
 
+test("slow form navigation cannot submit again when the next page has the same button", async t => {
+  let saves = 0;
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    const reply = () => res.end('<form method="post" action="/save"><button>Save</button></form>');
+    if (req.method === "POST" && ++saves === 1) setTimeout(reply, 2100);
+    else reply();
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await moveAndClick(page, page.locator("button"), 0, 10000);
+  assert.equal(new URL(page.url()).pathname, "/save");
+  assert.equal(saves, 1);
+});
+
+test("a timeout after dispatch is never retried as a click or forced double click", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent("<button>Save</button>");
+  for (const clickCount of [1, 2]) {
+    const button = page.locator("button");
+    const method = clickCount === 1 ? "click" : "dblclick";
+    const perform = button[method].bind(button);
+    let attempts = 0;
+    button[method] = async opts => {
+      if (opts.trial) return perform(opts);
+      attempts++;
+      throw Object.assign(new Error(clickCount === 1 ? "navigation timeout" : "element is not stable"),
+        { name: "TimeoutError" });
+    };
+    await assert.rejects(moveAndClick(page, button, 0, 5000, { clickCount }), { name: "TimeoutError" });
+    assert.equal(attempts, 1);
+  }
+});
+
 test("an unstable hover fallback measures the final position before navigation", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
