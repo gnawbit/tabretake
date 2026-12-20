@@ -150,6 +150,43 @@ test("a hover animation starting after a successful stability check still receiv
   assert.equal(await page.evaluate(() => window.hits), 1);
 });
 
+test("moving iframe controls receive the requested clicks without a dwell between press and release", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<iframe style="width:640px;height:140px"></iframe>');
+  const frame = page.frames()[1];
+  await frame.setContent(`<style>
+    @keyframes slide { to { transform: translateX(400px) } }
+    button { width:32px; height:32px; animation:slide 1s linear infinite alternate }
+  </style><button>+</button>
+  <script>
+    window.hits = [];
+    for (const type of ["click", "dblclick"]) document.querySelector("button")
+      .addEventListener(type, e => window.hits.push([e.type, e.detail, e.isTrusted]));
+  </script>`);
+  const button = frame.locator("button");
+  await moveAndClick(page, button, 0, 5000);
+  assert.deepEqual(await frame.evaluate(() => window.hits), [["click", 1, true]]);
+  await moveAndClick(page, button, 0, 5000, { clickCount: 2 });
+  assert.deepEqual(await frame.evaluate(() => window.hits.slice(1)), [
+    ["click", 1, true], ["click", 2, true], ["dblclick", 2, true],
+  ]);
+});
+
+test("a moving button lost on pointerdown fails without retrying or reporting a successful click", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<style>
+    @keyframes pulse { to { transform: translateX(2px) } }
+    button:hover { animation:pulse 0.5s linear infinite }
+  </style><button onpointerdown="this.remove()">Save</button>
+  <script>window.presses = 0; onpointerdown = () => window.presses++;</script>`);
+  await assert.rejects(moveAndClick(page, page.locator("button"), 0, 3000), {
+    code: "STEP_FAILED", clickAttempted: true, actionMayHaveExecuted: true,
+  });
+  assert.equal(await page.evaluate(() => window.presses), 1);
+});
+
 test("unstable controls cannot bypass a disabled parent or an overlay at the click point", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());

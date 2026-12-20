@@ -615,9 +615,9 @@ async function approachTarget(page, locator, position, remaining, { onMove, rese
 
 async function inspectInnerTarget(
   locator,
-  { position, requireEnabled = true, checkStability = true, scrollIfNeeded = true, requireHoverAnimation = false, timeout } = {},
+  { position, requireEnabled = true, checkStability = true, scrollIfNeeded = true, requireLoopingMotion = false, timeout } = {},
 ) {
-  return locator.evaluate(async (el, { pos, requireEnabled, checkStability, scrollIfNeeded, requireHoverAnimation }) => {
+  return locator.evaluate(async (el, { pos, requireEnabled, checkStability, scrollIfNeeded, requireLoopingMotion }) => {
     const doc = el.ownerDocument || document;
     const win = doc.defaultView || window;
     const nextAncestor = (node) =>
@@ -707,9 +707,9 @@ async function inspectInnerTarget(
     };
 
     if (!el.isConnected) return { ok: false, reason: "detached" };
-    if (requireHoverAnimation) {
-      // Qualify :hover so non-links also match in quirks mode.
-      const moving = el.matches(":scope:hover") && el.getAnimations().some((animation) =>
+    if (requireLoopingMotion) {
+      // A looping control may already have moved out from under the pointer.
+      const moving = el.getAnimations().some((animation) =>
         animation.playState === "running" &&
         animation.effect?.getTiming().iterations === Infinity &&
         animation.effect.getKeyframes().some((frame) =>
@@ -809,7 +809,7 @@ async function inspectInnerTarget(
       };
     }
     return { ...secondHit, scrolled };
-  }, { pos: position, requireEnabled, checkStability, scrollIfNeeded, requireHoverAnimation }, { timeout });
+  }, { pos: position, requireEnabled, checkStability, scrollIfNeeded, requireLoopingMotion }, { timeout });
 }
 
 async function verifyAncestorFrames(page, locator, innerLocalPoint, { scrollIfNeeded = true, timeout } = {}) {
@@ -1081,7 +1081,7 @@ async function waitForActionable(
 async function verifyTargetPointForForce(
   page,
   locator,
-  { position, requireHoverAnimation = false, remaining } = {},
+  { position, requireLoopingMotion = false, remaining } = {},
 ) {
   const verifyOnce = async (scrollIfNeeded) => {
     const inner = await inspectInnerTarget(locator, {
@@ -1089,7 +1089,7 @@ async function verifyTargetPointForForce(
       requireEnabled: true,
       checkStability: false,
       scrollIfNeeded,
-      requireHoverAnimation,
+      requireLoopingMotion,
       timeout: Math.max(1, remaining.ms()),
     });
     if (!inner?.ok) return { ok: false, reason: inner?.reason || "unverifiable" };
@@ -1138,22 +1138,52 @@ async function verifyTargetPointForForce(
   }
 }
 
-async function dispatchVerifiedMouseClick(page, point, { isDouble = false } = {}) {
-  if (isDouble) {
-    await page.mouse.dblclick(point.x, point.y, { delay: 50 });
-    return;
-  }
-  await page.mouse.move(point.x, point.y);
-  let isDown = false;
+async function clickMovingTarget(page, locator, { position, remaining, isDouble }) {
+  // Observe the original element before taking the final coordinates. A successful
+  // mouse command alone can mean the release landed on the page behind it.
+  const observer = await locator.evaluateHandle((el, double) => {
+    let clicks = 0;
+    let doubled = false;
+    const observe = (event) => {
+      if (!event.isTrusted) return;
+      if (event.type === "click") clicks++;
+      else doubled = true;
+    };
+    el.addEventListener("click", observe, true);
+    if (double) el.addEventListener("dblclick", observe, true);
+    return () => {
+      el.removeEventListener("click", observe, true);
+      el.removeEventListener("dblclick", observe, true);
+      return double ? clicks === 2 && doubled : clicks === 1;
+    };
+  }, isDouble, { timeout: remaining() });
+  let confirmed;
+  let point;
   try {
-    await page.mouse.down();
-    isDown = true;
-    await page.waitForTimeout(70);
-    await page.mouse.up();
-    isDown = false;
+    const check = await verifyTargetPointForForce(page, locator, { position, remaining });
+    if (!check.ok) {
+      throw new errors.TimeoutError(`Timed out waiting for actionable target (${check.reason}).`);
+    }
+    point = check.point;
+    // Send press and release together so a small moving target cannot drift
+    // away during the normal presentation delay.
+    await page.mouse.click(point.x, point.y, { clickCount: isDouble ? 2 : 1 });
+  } catch (error) {
+    if (point) {
+      error.clickAttempted = true;
+      error.actionMayHaveExecuted = true;
+    }
+    throw error;
   } finally {
-    if (isDown) await page.mouse.up().catch(() => {});
+    confirmed = await observer.evaluate(finish => finish()).catch(() => false);
+    await observer.dispose().catch(() => {});
   }
+  if (!confirmed) {
+    throw commandError("STEP_FAILED", "Could not confirm the click on the moving target. Check the page before retrying.", {
+      safeMessage: true, clickAttempted: true, actionMayHaveExecuted: true,
+    });
+  }
+  return point;
 }
 
 export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1, position } = {}) {
@@ -1180,7 +1210,7 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
         }
       }
 
-      let movingOnHover = false;
+      let loopingMotion = false;
       if (!unstable) {
         await approachTarget(page, locator, position, remaining, {
           onMove: () => { pointerInteracted = true; },
@@ -1188,13 +1218,13 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
         });
         const settle = remaining.ms() > 300 ? Math.min(40, remaining.ms() / 8) : 0;
         if (settle > 0) await page.waitForTimeout(settle);
-        const hoverCheck = await verifyTargetPointForForce(page, locator, {
+        const motionCheck = await verifyTargetPointForForce(page, locator, {
           position,
-          requireHoverAnimation: true,
+          requireLoopingMotion: true,
           remaining,
         });
-        movingOnHover = hoverCheck.ok;
-        if (!movingOnHover) {
+        loopingMotion = motionCheck.ok;
+        if (!loopingMotion) {
           try {
             await waitForActionable(page, locator, {
               position,
@@ -1228,21 +1258,8 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
       }
 
       let point;
-      if (movingOnHover || unstable) {
-        const finalCheck = await verifyTargetPointForForce(page, locator, { position, remaining });
-        if (!finalCheck.ok) {
-          throw new errors.TimeoutError(`Timed out waiting for actionable target (${finalCheck.reason}).`);
-        }
-        point = finalCheck.point;
-        try {
-          await dispatchVerifiedMouseClick(page, point, { isDouble });
-        } catch (error) {
-          if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
-            if (!isStrictModeViolation(error)) error.clickAttempted = true;
-            error.actionMayHaveExecuted = true;
-          }
-          throw error;
-        }
+      if (loopingMotion || unstable) {
+        point = await clickMovingTarget(page, locator, { position, remaining, isDouble });
       } else {
         point = await measureTarget(locator, position, remaining);
         // A click can time out while waiting for navigation after the server has
