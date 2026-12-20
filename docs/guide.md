@@ -4,6 +4,8 @@
 
 [Install](#install) · [Agent setup](#agent-setup) · [Quickstart](#quickstart) · [Publish a GIF](#publish-a-readme-gif) · [Story file](#the-story-file) · [Commands](#commands) · [Login](#login-and-protected-pages) · [Existing recordings](#use-an-existing-screen-recording) · [FAQ](#faq)
 
+<a name="guide-install"></a>
+
 ## Install
 
 Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.2.
@@ -11,6 +13,8 @@ Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
 ```
+
+<a name="guide-browser-setup"></a>
 
 ### Browser setup
 
@@ -350,6 +354,8 @@ For an existing timeline, `render --config demo/record.json --poster-at 4.5`
 overrides that setting without recording again. Times are seconds into the
 trimmed output, starting at zero, and must be shorter than the video.
 
+<a name="guide-themes"></a>
+
 ### Theme presets & vertical branding
 
 Choose a `brand.preset` (`midnight`, `daylight`, `paper`, `slate` or `glass`). Explicit `brand.background` and `brand.accent` override preset colors. The CLI option `--preset <name>` takes precedence over those settings. Set `brand.frame` to `"auto"` (default), `"browser"`, `"phone"` (portrait bezel) or `"none"`.
@@ -377,6 +383,8 @@ margins. Each line shrinks only as needed, down to 28 px for titles, 20 px for
 subtitles and calls to action, or 18 px for badges. Smaller explicit sizes stay
 unchanged. If a line still cannot fit, shorten the named field or split the title
 and render again. The previous export stays intact.
+
+<a name="guide-portrait"></a>
 
 ### Fullscreen portrait video
 
@@ -444,6 +452,8 @@ To set portrait magnification, use `--vertical-zoom`, `vertical.zoom` in the
 story, or an explicit `--zoom`, in that order of precedence. Review enlarged
 shots for context near the edges. `FOCUS_TARGET_CROPPED` identifies the layout
 and event time when a measured target still extends outside the intended shot.
+
+<a name="guide-commands"></a>
 
 ## Commands
 
@@ -524,6 +534,8 @@ Use an absolute state path when changing working directories. Sign in directly
 on the target site. The browser reuses the saved cookies for matching sites.
 Keep login state out of Git and never select it for upload.
 
+<a name="guide-how-it-works"></a>
+
 ## How it works
 
 <img src="architecture.svg" alt="Story JSON goes into Playwright recording, then a timestamped event timeline and webm go into sharp + ffmpeg, producing MP4, GIF and poster" width="100%">
@@ -554,6 +566,8 @@ tabretake demo --story readme --port 0 --out demo-readme
 tabretake demo --story onboarding --port 0 --out demo-onboarding
 tabretake demo --story release --port 0 --out demo-release
 ```
+
+<a name="guide-existing-recording"></a>
 
 ## Use an existing screen recording
 
@@ -629,6 +643,8 @@ installed, run `doctor` to see what is missing.
 **Can I use the output commercially?**
 Yes. The code is MIT. Make sure the page you record and the fonts/assets in it
 are yours or licensed.
+
+<a name="guide-roadmap"></a>
 
 ## Roadmap
 

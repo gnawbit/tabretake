@@ -12,7 +12,7 @@
 
 <a name="install"></a><a name="try-the-bundled-demo"></a>
 
-With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#install) · <a name="browser-setup"></a>[Browser setup](docs/guide.md#browser-setup)
+With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#guide-install) · <a name="browser-setup"></a>[Browser setup](docs/guide.md#guide-browser-setup)
 
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
@@ -80,12 +80,12 @@ TabRetake records and renders locally on Windows, macOS and Linux. Export silent
 | Goal | Guide |
 |---|---|
 | Fit a GIF into your README | [Size limits, review frames and embed code](docs/guide.md#publish-a-readme-gif) |
-| Show a mobile flow | <a name="fullscreen-portrait-video"></a>[Fullscreen portrait video, captions and end cards](docs/guide.md#fullscreen-portrait-video) |
-| Direct attention to a result | [Focus, zoom and `captionDuration`](docs/guide.md#preview-and-focus) · <a name="theme-presets--vertical-branding"></a>[Themes and frames](docs/guide.md#theme-presets--vertical-branding) |
+| Show a mobile flow | <a name="fullscreen-portrait-video"></a>[Fullscreen portrait video, captions and end cards](docs/guide.md#guide-portrait) |
+| Direct attention to a result | [Focus, zoom and `captionDuration`](docs/guide.md#preview-and-focus) · <a name="theme-presets--vertical-branding"></a>[Themes and frames](docs/guide.md#guide-themes) |
 | Reuse a workflow | [Variables](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
-| Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#use-an-existing-screen-recording) |
+| Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#guide-existing-recording) |
 
-<a name="commands"></a>[CLI reference](docs/guide.md#commands) · <a name="how-it-works"></a>[How it works](docs/guide.md#how-it-works) · [FAQ](docs/guide.md#faq) · <a name="roadmap"></a>[Roadmap](docs/guide.md#roadmap)
+<a name="commands"></a>[CLI reference](docs/guide.md#guide-commands) · <a name="how-it-works"></a>[How it works](docs/guide.md#guide-how-it-works) · [FAQ](docs/guide.md#faq) · <a name="roadmap"></a>[Roadmap](docs/guide.md#guide-roadmap)
 
 [Contribute](CONTRIBUTING.md) · [npm](https://www.npmjs.com/package/@gnawbit/tabretake) · [CI](https://github.com/gnawbit/tabretake/actions/workflows/ci.yml) · [Project page](https://gnawbit.github.io/tabretake/) · [MIT](LICENSE)
 

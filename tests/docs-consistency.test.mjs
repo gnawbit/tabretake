@@ -39,9 +39,15 @@ for (const [file, fragments] of Object.entries({
   ],
 })) {
   test(`${file} keeps published anchors unique and reachable`, async () => {
-    const anchors = markdownAnchors(await readFile(path.join(root, file), "utf8"));
+    const content = await readFile(path.join(root, file), "utf8");
+    const anchors = markdownAnchors(content);
     assert.deepEqual(fragments.filter(id => anchors.filter(anchor => anchor === id).length !== 1), [],
       "Missing or duplicate README anchors");
+
+    // GitHub can skip scrolling between file views if the hash stays the same.
+    const guideLinks = extractRelativeTargets(content).filter(link => /(?:^|\/)guide(?:\.zh-CN)?\.md#/.test(link));
+    assert.deepEqual(guideLinks.filter(link => anchors.includes(decodeURIComponent(link.split("#")[1]))), [],
+      "Use a distinct guide anchor when linking from a README with the same fragment");
   });
 }
 

@@ -4,6 +4,8 @@
 
 [安装](#安装) · [配置编程助手](#配置编程助手) · [快速开始](#快速开始) · [发布动图](#发布-readme-动图) · [故事文件](#故事文件) · [命令](#命令) · [登录](#登录和受保护页面) · [已有录屏](#用已有录屏) · [常见问题](#常见问题)
 
+<a name="guide-install"></a>
+
 ## 安装
 
 推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.2。
@@ -11,6 +13,8 @@
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
 ```
+
+<a name="guide-browser-setup"></a>
 
 ### 浏览器设置
 
@@ -338,6 +342,8 @@ demo/
 `render --config demo/record.json --poster-at 4.5` 覆盖，无需重新录制。
 时间从裁剪后成片的第 0 秒开始，必须小于视频时长。
 
+<a name="guide-themes"></a>
+
 ### 主题预设与竖屏品牌配置
 
 用 `brand.preset` 选择主题（`midnight`、`daylight`、`paper`、`slate`、`glass`）。`brand.background` 和 `brand.accent` 可覆盖预设颜色。命令行的 `--preset <name>` 优先于这些配置。`brand.frame` 支持 `"auto"`（默认）、`"browser"`、`"phone"`（竖屏手机边框）或 `"none"`。
@@ -362,6 +368,8 @@ demo/
 `titleLines` 最多两行，`watermark: false` 可移除 TabRetake 水印。单引号和百分号直接写入文案即可。
 竖屏文字左右各留 40 像素，超宽时逐行缩小。标题最低缩至 28 像素，副标题和行动按钮 20 像素，标签 18 像素。
 手动设置更小的字号时保留原值。仍放不下时，工具会保留上次成片。按报错指出的字段缩短文案或拆分标题后重新渲染即可。
+
+<a name="guide-portrait"></a>
 
 ### 全屏竖屏视频
 
@@ -413,6 +421,8 @@ demo/
 导出竖屏时，如果原录像是竖向，或页面的 CSS 宽度不超过成片内容区宽度，普通操作默认保持全景倍率。需要特写时使用 `focus`。
 可按 `--vertical-zoom`、故事中的 `vertical.zoom`、显式 `--zoom` 的优先顺序覆盖竖屏倍率。
 请检查放大后的画面边缘是否保留了所需信息。若测得的目标超出预定取景范围，`FOCUS_TARGET_CROPPED` 会指出画幅和事件时间。
+
+<a name="guide-commands"></a>
 
 ## 命令
 
@@ -487,6 +497,8 @@ tabretake record --config demo.json --storage-state auth.json
 
 切换工作目录时请使用登录态文件的绝对路径。请在目标网站直接登录，浏览器会为匹配的网站复用已保存的 Cookie。不要将登录态提交到 Git 或用于上传演示。
 
+<a name="guide-how-it-works"></a>
+
 ## 工作原理
 
 <img src="architecture.svg" alt="故事文件进入 Playwright 录制，生成事件时间线和 webm，再由 sharp + ffmpeg 渲染成 MP4、GIF 和封面" width="100%">
@@ -515,6 +527,8 @@ tabretake demo --story readme --port 0 --out demo-readme
 tabretake demo --story onboarding --port 0 --out demo-onboarding
 tabretake demo --story release --port 0 --out demo-release
 ```
+
+<a name="guide-existing-recording"></a>
 
 ## 用已有录屏
 
@@ -584,6 +598,8 @@ Linux 用 Noto Sans CJK。`doctor` 会检查。
 
 **输出可以商用吗？**
 可以。代码是 MIT。确保你录的页面、字体和素材是你自己的或已授权。
+
+<a name="guide-roadmap"></a>
 
 ## 路线图
 
