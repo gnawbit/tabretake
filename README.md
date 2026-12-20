@@ -43,7 +43,7 @@ Start your app and replace the URL below. Run this in a fresh directory with dis
 tabretake capture --url http://localhost:3000 --out demo.json --run --readme --vertical
 ```
 
-Walk through the task and click **Save & Finish**. TabRetake saves the steps in `demo.json` and exports to `demo/`. Check the GIF for private content, then [adapt the embed code](docs/guide.md#publish-a-readme-gif) to your README’s location.
+Walk through the task and click **Save & Finish**. TabRetake saves the steps in `demo.json` and exports to `demo/`. If the draft contains manual placeholders (such as file uploads, native date/time pickers or unresolved iframes) or unresolved/positional list selectors, replay stops with `CAPTURE_INCOMPLETE` so you can finish `demo.json` first. Check the GIF for private content, then [adapt the embed code](docs/guide.md#publish-a-readme-gif) to your README’s location.
 
 Tried this on your own app? [Tell us what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
 

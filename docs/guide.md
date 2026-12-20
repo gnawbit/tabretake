@@ -150,7 +150,7 @@ tabretake run --config demo.json --readme --vertical
 
 This updates the files in `demo/`. To keep both takes, add `--out take-2`. [Share what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
 
-`last-success.json` lists the files from the completed export. If a retake fails during rendering, the previous export stays in place. The retry hint points to the new recording's separate timeline. Correct any invalid options and render it there without repeating browser actions.
+`last-success.json` lists the files from the completed export. If a retake fails during rendering, the previous export stays in place. When the new recording's timeline and video are both complete (and no rollback or cleanup error already returned recovery details), `error.recovery` provides a render-only `command: "render"` and `outputDir`—picking a fresh recovery subdirectory when rendering directly into the take directory would conflict (such as under `--readme`)—so you can fix render options and render without repeating browser actions, leaving the original `--out` unchanged unless you pass `--out`. If the timeline or video is incomplete, or browser actions may already have run without a complete recording, inspect the reported directory and check or reset app state instead of rerunning `run`. See [Diagnostics and command options](#diagnostics-and-command-options) for save, rollback and cleanup errors.
 
 ### Publish a README GIF
 
@@ -230,12 +230,14 @@ tabretake init --url http://localhost:3000 --auto --preset daylight --out demo-a
 tabretake run --config demo-auto.json --vertical --scale 2
 ```
 
-During interactive capture you can click, type, select an option or pin the closing shot. Password values are omitted. If `capture --run` fails, follow the retry hint or `error.recovery` in JSON. A completed recording can be rendered again from its saved timeline.
+During interactive capture you can click, type, select an option or pin the closing shot. Password values are omitted. Unsupported native pickers (`color`, `date`, `time`, `datetime-local`, `month`, `week`), file inputs, unresolved iframe interactions (when an iframe selector cannot be resolved reliably, times out, or detaches), or controls without a stable `within` selector save manual placeholders (`Manual step required:` or `within: null`) into the draft story so replay never falls back to a wrong top-document element. Without `--run`, capture keeps the draft, marks `incomplete: true` in JSON, and omits the `Next:` command. `capture --run`, `preview`, `record` and `run` reject incomplete stories—including `strictTarget` steps with positional `nth` selectors and legacy unscoped list/table positional selectors (`li`/`tr :nth-of-type`)—before execution with `CAPTURE_INCOMPLETE` and no rerun command; edit the story first (for an unresolved iframe placeholder, add a stable `frame` selector and restore the action, or switch to a screen recording with `tabretake mark` if the iframe is cross-origin or unresolvable).
+
+If `capture --run` fails before side effects, `error.recovery` may include a safe `command` and `args`. Once browser actions have run or may have run (`actionsExecuted: true` or `actionsMayHaveExecuted: true`), never copy or blindly repeat a `run` command—check or reset app state before any manual browser replay; `error.recovery` can still provide a render-only `command: "render"` and `args` when both a saved `record.json` timeline and video are complete (and no rollback or cleanup error took precedence).
 
 Default captions use the control label in its original language. Unlabeled actions have no automatic caption. Edit `caption` in the story to describe what changed.
 
 Clicks and double-clicks on a canvas or directly on an SVG drawing surface preserve their `position` in CSS pixels from the target's padding box. Canvas strokes and native HTML drops within the same document become `drag` steps. Follow a board move or save with `waitFor` to verify the result on replay.
-`init --auto` scans your target page, filters out controls it flags as destructive or unusable, and suggests steps based on prominent forms and buttons.
+`init --auto` scans your target page, skips destructive, unusable and unsupported native picker inputs (`color`, `date`, `time`, `datetime-local`, `month`, `week`), and suggests steps based on prominent supported forms and buttons.
 `run` validates, records, and renders in a single command (or accepts an existing `marks` or `record.json` config). You can also run `record` and `render` separately, or use `plan --url <url>` to inspect up to 300 visible controls (including ARIA/HTML `label` and native select `options`).
 `name` remains the HTML attribute and `selector` is the suggested CSS locator; this is a DOM inventory rather than a full accessibility tree.
 
@@ -484,7 +486,7 @@ and event time when a measured target still extends outside the intended shot.
 | `tabretake --version` | Print the installed CLI version |
 | `tabretake capabilities --json` | List supported commands, flags and JSON support |
 | `tabretake doctor [--json]` | Check Node, Chromium, ffmpeg, fonts |
-| `tabretake setup [--with-deps] [--proxy <url>]` | Install the Chromium version used by this CLI |
+| `tabretake setup [--with-deps] [--proxy <url>] [--json]` | Install the Chromium version used by this CLI |
 | `tabretake init --url <url> [--auto] [--preset <name>]` | Create an editable story file (`--auto` scans controls; `--preset` sets theme) |
 | `tabretake capture --url <url> [--out demo.json] [--run]` | Record your real browser clicks/inputs into the story file named by `--out` |
 | `tabretake validate --config demo.json [--json]` | Validate a story, marks or recorded timeline without recording |
@@ -515,17 +517,28 @@ Before recording, run `validate --config demo.json --json` against the packaged
 For editor completion, add `"$schema": "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json"`
 to your config.
 
-`init`, `capture`, `plan`, `preview`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr).
+`setup`, `init`, `capture`, `plan`, `preview`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr; `capabilities`, `doctor` and `validate` also support `--json`). JSON error reports include `error.stage`, `error.published` and `error.timeoutMs` when applicable.
 Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs.
-For browser step failures, check `error.diagnostics` for the locator, page, viewport and any saved `snapshotPath` or `screenshotPath`. Upload approval and file checks run before navigation and produce no browser snapshots.
+For browser step failures, check `error.diagnostics` for the locator, page, viewport and saved `snapshotPath` / `screenshotPath` (`preview` and `record` save under `<out>/diagnostics/`, while `run` may save under a separate take directory—always follow the returned paths). Upload approval and file checks run before navigation and produce no browser snapshots.
 The snapshot omits accessibility link destinations and strips credentials, queries and fragments from HTTP(S) URLs in page text. Review both files before sharing since they can still include app content.
 Run manual `--login` in an interactive terminal without `--json`, then reuse `--storage-state` in automation.
+
+Key preflight, save and publish error codes:
+
+- `CAPTURE_INCOMPLETE`: story has `within: null`, `Manual step required:` placeholders (file upload, unsupported native picker, or unresolved iframe), positional `nth` selectors on `strictTarget`, or legacy unscoped list/table positional selectors (`li`/`tr :nth-of-type`); edit the story before replaying (no rerun command). For unresolved iframe placeholders, do not strip `within: null` to run against the top document—set a stable `frame` and restore the action, or use a recording with `mark`.
+- `OUTPUT_CONFLICT`: preflight stopped before opening the browser or login because outputs collide with inputs, directories, non-directory parent paths, aliases or each other (for example `plan --login --out auth.json`).
+- `OUTPUT_BUSY`: another publish holds `.tabretake-publish.lock` (or its reclaim lock); wait for it or remove the lock only after confirming no TabRetake process is running. If hit during `record` save (`stage: "save"`, `actionsExecuted: true`), never replay browser actions; when a render-only `command: "render"` is present, running it writes directly into the isolated `error.recovery.outputDir`, while writing into the original `targetOutputDir` requires waiting for the lock to clear and passing `--out`.
+- `RECORD_SAVE_FAILED`: browser actions already ran (`stage: "save"`, `actionsExecuted: true`), but saving or publishing failed; never rerun `run`. Preserved paths (`stageDir`, `screenshots`, `backupDir`/`files`, `partialStageFiles`) are included only when actually present, and `targetOutputDir` records the originally requested destination when distinct or unrecoverable; `outputDir` (the isolated recovery directory) and a render-only `command: "render"` are returned only when both `record.json` and the video are complete (do not assume every failure includes `outputDir` or `screenshots`).
+- `PUBLISH_ROLLBACK_FAILED`: render publish failed and rollback did not finish cleanly; do not rerun or replay browser actions. Inspect `error.recovery.outputDir`, `stageDir`, `files` and any `backupDir`, and restore preserved backups into `error.recovery.outputDir` manually.
+- `OUTPUT_CLEANUP_FAILED`: sets `error.published: true`—new outputs are already published in `error.recovery.outputDir`; manually remove `error.recovery.leftoverPaths` before the next run and do not rerun.
+- `INVALID_VIDEO_OFFSET`: `record.json` `videoOffset` is negative, past video duration, or leaves no source frame; lower `videoOffset` or re-record.
 
 ```bash
 --browser auto          # auto (bundled Chromium or local Chrome/Edge), chromium, chrome, msedge
 --preset glass          # midnight (default), daylight, paper, slate, glass
 --login                 # open a visible browser, log in once
 --storage-state auth.json
+--save-state auth.json  # custom output path for --login (plan, record, run, preview, capture)
 --proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1 (default), 2 (HiDPI Retina recording for crisp zooms) or 3 (phone viewport at full portrait size)
@@ -544,9 +557,12 @@ Run manual `--login` in an interactive terminal without `--json`, then reuse `--
 tabretake record --config demo.json --login
 ```
 
-A visible browser opens. Log in manually in an interactive terminal. The session
-is saved to `auth.json` locally and used for this recording. On later runs, or
-after logging in with `plan --login`, pass it explicitly:
+A visible browser opens. Log in manually in an interactive terminal. By default the session
+is saved to `auth.json` locally and used for this run; pass `--save-state <file>` on
+`plan`, `record`, `run`, `preview` or `capture` to write to another file path. Preflight
+checks reject paths that collide with `--out`, directories, input files or link aliases
+(`OUTPUT_CONFLICT`) before opening the login browser. On later runs, or after logging in
+with `plan --login`, pass the state file explicitly:
 
 ```bash
 tabretake record --config demo.json --storage-state auth.json

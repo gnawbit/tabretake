@@ -1,6 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseCommand, parseHttpUrl } from "./lib/options.mjs";
+import { isUnsupportedNativeInput, normalizeInputType } from "./lib/native-controls.mjs";
+import { preflightOutputConflicts } from "./lib/output-paths.mjs";
 import { createReporter } from "./lib/report.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 import { extractPlan } from "./plan.mjs";
@@ -28,25 +30,24 @@ const AUTO_INPUT_VALUES = {
   url: "https://example.com",
   number: "42",
   tel: "13800138000",
-  date: "2026-11-28",
 };
 
 function sampleValueForInput(el) {
-  return AUTO_INPUT_VALUES[String(el.type || "").toLowerCase()] || "Test drive";
+  return AUTO_INPUT_VALUES[normalizeInputType(el.type)] || "Test drive";
 }
 
 const SKIP_INPUT_TYPES = new Set([
-  "password", "hidden", "checkbox", "radio", "range", "file", "color", "image", "reset",
+  "password", "hidden", "checkbox", "radio", "range", "file", "image", "reset",
 ]);
 
 const BUTTON_INPUT_TYPES = new Set(["submit", "button"]);
 
-function buildAutoSteps(elements) {
+export function buildAutoSteps(elements) {
   const steps = [{ action: "wait", ms: 600 }];
   const interactive = (elements || [])
     .filter((el) => {
-      const elType = String(el.type || "").toLowerCase();
-      if (SKIP_INPUT_TYPES.has(elType)) return false;
+      const elType = normalizeInputType(el.type);
+      if (isUnsupportedNativeInput(el) || SKIP_INPUT_TYPES.has(elType)) return false;
       const hints = el._hints || {};
       if (hints.isDestructive || hints.emptyHref || hints.externalHref || hints.disabled || hints.hiddenContainer || hints.covered) {
         return false;
@@ -56,14 +57,14 @@ function buildAutoSteps(elements) {
     .map((el, index) => ({ el, index, score: scoreElement(el) }));
 
   const isTextInput = (el) => {
-    const elType = String(el.type || "").toLowerCase();
-    return (el.tag === "input" && !SKIP_INPUT_TYPES.has(elType) && !BUTTON_INPUT_TYPES.has(elType)) ||
+    const elType = normalizeInputType(el.type);
+    return (el.tag === "input" && !isUnsupportedNativeInput(el) && !SKIP_INPUT_TYPES.has(elType) && !BUTTON_INPUT_TYPES.has(elType)) ||
       el.tag === "textarea" || el.role === "textbox";
   };
   const isSelect = (el) => el.tag === "select" && Array.isArray(el.options) &&
     el.options.some((o) => !o.disabled && o.value !== "");
   const isButton = (el) => {
-    const elType = String(el.type || "").toLowerCase();
+    const elType = normalizeInputType(el.type);
     return el.tag === "button" || el.tag === "a" || el.role === "button" || el.role === "link" ||
       (el.tag === "input" && BUTTON_INPUT_TYPES.has(elType));
   };
@@ -107,7 +108,7 @@ function buildAutoSteps(elements) {
   }
 
   const hasSubmitControl = chosen.some(({ el }) => {
-    const elType = String(el.type || "").toLowerCase();
+    const elType = normalizeInputType(el.type);
     return el.tag === "button" || el.role === "button" ||
       (el.tag === "input" && BUTTON_INPUT_TYPES.has(elType)) ||
       (el.tag === "a" && Boolean(el._hints?.isPrimary));
@@ -167,6 +168,21 @@ export async function init(argv) {
   const reporter = createReporter("init", values.json);
 
   const url = parseHttpUrl(values.url);
+  const theme = resolveTheme({}, values.preset);
+  const outPath = path.resolve(values.out);
+  await preflightOutputConflicts({
+    outDir: path.dirname(outPath),
+    extraOutputs: [{ path: outPath, label: "the story file" }],
+    writesRecord: false,
+    writesRender: false,
+  });
+  const existing = await lstat(outPath).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (existing) {
+    throw new Error("Story file already exists; edit it or choose a different --out path");
+  }
 
   let steps = [{ action: "wait", ms: 1500 }];
   if (values.auto) {
@@ -180,7 +196,6 @@ export async function init(argv) {
     }
   }
 
-  const theme = resolveTheme({}, values.preset);
   const story = {
     url: url.href,
     displayUrl: url.host,
@@ -190,7 +205,6 @@ export async function init(argv) {
     brand: { preset: theme.preset, background: theme.background, accent: theme.accent },
     steps,
   };
-  const outPath = path.resolve(values.out);
   await mkdir(path.dirname(outPath), { recursive: true });
   try {
     await writeFile(outPath, JSON.stringify(story, null, 2) + "\n", { flag: "wx" });

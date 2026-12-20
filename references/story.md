@@ -9,8 +9,25 @@ tree. Use the supplied `selector` when the intended locator is uncertain.
 For repeated list controls, scope the action to a single item, for example
 `{ "action": "click", "within": "[data-id='alpha']", "role": "button", "name": "Open" }`.
 Replay requires exactly one visible item and control. A capture with no stable
-item identity saves `within: null`; provide a stable selector before replaying.
-For older captures that identify a list row only by its position, recapture that step.
+item identity saves `within: null`; unsupported native pickers (`color`, `date`,
+`time`, `datetime-local`, `month`, `week`), file inputs, and unresolved iframe
+interactions (when an iframe selector cannot be resolved reliably, times out, or
+detaches during capture) save `focus` placeholders (`within: null`,
+`matchText: "Manual step required: ..."`). For an unresolved iframe placeholder
+(`Manual step required: iframe ...`), capture intentionally avoids falling back
+to a top-document selector so replay cannot act on the wrong element; never
+remove `within: null` to replay it without a verified `frame`—either set a
+stable `frame` selector (or nested selector array) and restore the intended
+step, or use a screen recording with `tabretake mark` when the iframe is
+cross-origin or unresolvable. `preview`, `record`, `run` and `capture --run`
+reject any `within: null`, `Manual step required:` placeholder,
+`strictTarget: true` step with positional `nth` selectors, or legacy unscoped
+list/table positional selector (`li`/`tr :nth-of-type`) before execution with
+`CAPTURE_INCOMPLETE` and no rerun command. Edit those steps manually before
+replaying; `init --auto` also skips unsupported native picker inputs instead of
+generating `type` steps. For older captures that identify a list row only by its
+position, replace the selector with a stable `within` item selector or recapture
+that step.
 
 ```json
 {
@@ -82,14 +99,22 @@ and focus targets explicit pauses. `focus` frames the target without clicking it
 add another focus step after the layout changes. Use `preview --config story.json`
 to execute steps before recording. Preview performs actual app changes, so reset
 demo data before a retake. It preserves recordings and writes explicit screenshots.
-Use rendered output to check camera framing. Give captions time to be read; they
-begin after the interaction and replace the previous caption. An action's `pause`
-provides reading time after its caption starts; saved timelines keep their
+Use rendered output to check camera framing. Give captions time to be read; each
+new caption replaces the previous one. Captions on `click`, `dblclick`, `select`
+and `hover` start up to 0.6 seconds before completion (limited to half
+`captionDuration` and never before the step starts); other browser actions show
+their caption when the action completes. Describe results on a `focus` step after
+`waitFor`. An action's `pause` provides reading time; saved timelines keep their
 original timestamps.
 Set `zoom: false` to reset the camera. Fullscreen portrait still crops other aspect ratios. Avoid
 recording a blank initial load or ending on an unfinished dialog.
 
 To improve blurry output when zooming, record with `"scale": 2` (or `--scale 2`) for HiDPI 2x capture or use `--scale 3` for a 360×640 phone viewport. To capture an editable story by clicking through the app interactively, run `tabretake capture --url <url> --out story.json`.
 If text does not fit, shorten the caption or split it across meaningful steps.
-If a selector fails, inspect the reported step and refresh the page plan rather
-than guessing at selectors or increasing every timeout.
+If a step fails, inspect `error.diagnostics.snapshotPath` and `screenshotPath`
+(under `<out>/diagnostics/` for `preview`/`record`, or a separate take directory
+for `run`) and refresh the page plan rather than guessing at selectors or
+increasing every timeout. If `error.recovery` reports `actionsExecuted: true` or
+`actionsMayHaveExecuted: true`, do not copy or repeat a `run` command without
+checking or resetting app state; only a render-only `command: "render"` (when
+both `record.json` and the video are complete) can safely reuse the recording.

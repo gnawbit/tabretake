@@ -13,8 +13,8 @@ Usage:
   tabretake validate --config demo.json [--json]
   tabretake init    --url <url> [--out demo.json] [--auto] [--preset <name>]
   tabretake capture --url <url> [--out demo.json] [--run] [--vertical] [--preset <name>]
-  tabretake plan    --url <url> [--out plan.json] [--login] [--storage-state auth.json]
-  tabretake record  --config demo.json [--out demo] [--login] [--storage-state auth.json]
+  tabretake plan    --url <url> [--out plan.json] [--login] [--storage-state auth.json] [--save-state auth.json]
+  tabretake record  --config demo.json [--out demo] [--login] [--storage-state auth.json] [--save-state auth.json]
   tabretake preview --config demo.json [--headless] [--json]
   tabretake render  --config demo.json [--out demo] [--video recording.mp4] [--vertical] [--no-gif] [--preset <name>]
   tabretake run     --config demo.json [--out demo] [--vertical] [--preset <name>]
@@ -31,9 +31,10 @@ Examples:
   tabretake record --config examples/story.json --out demo
 
 Options:
-  --json              Machine-readable results (init, capture, plan, record, preview, render, run, mark, validate, doctor, capabilities).
+  --json              Machine-readable results (setup, init, capture, plan, record, preview, render, run, mark, validate, doctor, capabilities).
   --login             Open a visible browser so you can log in once.
   --storage-state     Reuse a saved Playwright storage state (cookies/localStorage).
+  --save-state        Where --login saves the Playwright storage state (default auth.json).
   --proxy             Proxy server, e.g. http://127.0.0.1:8080
   --viewport          Viewport, e.g. 1440x810 (default from config)
   --scale             Device pixel scale: 1 (default), 2 (HiDPI), or 3 (360x640 to 1080x1920).

@@ -163,7 +163,7 @@ tabretake run --config demo.json --readme --vertical
 
 重拍会更新 `demo/` 中的成片。想保留前后两个版本，可在命令末尾加 `--out take-2`。[反馈你录了什么、是否成功，或卡在哪一步](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
 
-`last-success.json` 列出最近一次成功导出的文件。重拍若在渲染时失败，上一版成片和录像仍在原处。重试提示会给出本轮录像单独保存的时间线，修正参数后可直接在那里渲染，无需再次操作网页。
+`last-success.json` 列出最近一次成功导出的文件。重拍若在渲染时失败，上一版成片仍保留在原处。仅当本轮录像的时间线与视频文件均完整（且不存在回滚或清理失败的恢复信息）时，`error.recovery` 才会提供只用录屏的 `command: "render"` 和 `outputDir`（直接写入暂存目录会冲突时，例如 `--readme` 场景，会自动使用独立恢复子目录），供你修正渲染参数后直接渲染而无需再次操作网页，原 `--out` 保持不变除非显式传 `--out`。若时间线或视频不完整，或浏览器动作可能已执行但无完整录像，请检查提示目录并核对或重置应用状态，不要直接重跑 `run`。保存、回滚与清理错误的处理见[诊断与命令行选项](#诊断与命令行选项)。
 
 ### 发布 README 动图
 
@@ -243,12 +243,14 @@ tabretake init --url http://localhost:3000 --auto --preset daylight --out demo-a
 tabretake run --config demo-auto.json --vertical --scale 2
 ```
 
-交互式捕获支持点击、输入、选择选项，也可以给收尾画面打点。密码框的值会自动略过。若 `capture --run` 失败，按终端提示或 JSON 的 `error.recovery` 重试。已录制完成时，可直接从保存的时间线重新渲染。
+交互式捕获支持点击、输入、选择选项，也可以给收尾画面打点。密码框的值会自动略过。遇到不支持的原生选择器（`color`、`date`、`time`、`datetime-local`、`month`、`week`）、文件上传、无法可靠解析的 iframe 交互（iframe 选择器解析失败、超时或已卸载），或缺少稳定 `within` 的重复控件时，草稿会保留手工占位步骤（`Manual step required:` 或 `within: null`），避免重放误落到顶层文档控件。不带 `--run` 时，捕获保留草稿并在 JSON 标记 `incomplete: true`，不输出 `Next:` 命令。`capture --run`、`preview`、`record` 和 `run` 都会在执行前以 `CAPTURE_INCOMPLETE` 拒绝未完成故事（含带位置 `nth` 选择器的 `strictTarget` 步骤，以及旧版未设 `within` 的列表/表格位置选择器 `li`/`tr :nth-of-type`）且不提供重跑命令，需先手工编辑故事（对未解析 iframe 占位步骤，可稳定定位时补齐 `frame` 并还原动作，无法定位的跨域或动态 iframe 改用已有录屏配合 `tabretake mark`）。
+
+若 `capture --run` 在产生副作用之前失败，`error.recovery` 可能提供可安全重试的 `command` 和 `args`。一旦浏览器动作已执行或可能已执行（`actionsExecuted: true` 或 `actionsMayHaveExecuted: true`），禁止照抄或盲目重跑整段 `run` 命令，须先检查或重置应用状态再考虑手动重放；仅当保存的 `record.json` 和录像文件均完整（且未被回滚或清理恢复信息取代）时，`error.recovery` 仍可能包含只用已有录屏的 `command: "render"` 和 `args`。
 
 默认字幕使用控件原有的语言和标签，无标签的操作留空。想说明操作结果时，可以直接编辑故事里的 `caption`。
 
 单击或双击 canvas 画布、直接点在 SVG 绘图面上时，会保留 `position`，单位为 CSS 像素，原点是目标内边距框的左上角。画布笔划和同一文档内的原生 HTML 拖放会记录为 `drag` 步骤。移动看板卡片或保存表单后，加上 `waitFor` 验证重放结果。
-`init --auto` 会自动扫描目标网页，过滤被识别为空链接或危险操作的控件，优先根据主区域的表单和按钮生成候选步骤。
+`init --auto` 会扫描目标网页，跳过危险、不可用及不支持的原生选择器输入（`color`、`date`、`time`、`datetime-local`、`month`、`week`），优先根据受支持的主区域表单和按钮生成候选步骤。
 `run` 将校验、录制与渲染合并为一条命令（同样支持直接传入 `marks` 或 `record.json`）。你也可以继续分别调用 `record` 和 `render`，或用 `tabretake plan --url <url>` 查看最多 300 个可见控件（含 ARIA/HTML `label` 与原生 `<select>` `options`）。
 `name` 仍是 HTML 属性，`selector` 是建议使用的 CSS 定位器。这是 DOM 清单，不是完整的无障碍树。
 
@@ -469,7 +471,7 @@ demo/
 | `tabretake --version` | 输出已安装 CLI 的版本 |
 | `tabretake capabilities --json` | 查询支持的命令、参数及 JSON 输出 |
 | `tabretake doctor [--json]` | 检查 Node、Chromium、ffmpeg、字体 |
-| `tabretake setup [--with-deps] [--proxy <url>]` | 安装与当前 CLI 匹配的 Chromium |
+| `tabretake setup [--with-deps] [--proxy <url>] [--json]` | 安装与当前 CLI 匹配的 Chromium |
 | `tabretake init --url <url> [--auto] [--preset <name>]` | 创建可编辑的故事文件（`--auto` 自动生成步骤，`--preset` 设置主题） |
 | `tabretake capture --url <url> [--out demo.json] [--run]` | 打开浏览器亲自点一遍流程，生成 `--out` 指定的可编辑故事文件 |
 | `tabretake validate --config demo.json [--json]` | 预检故事、录屏标记或录制时间线 |
@@ -498,16 +500,27 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 （`record` 与 `render` 在改写输出前也会自动校验）。编辑器补全可在配置中加入
 `"$schema": "https://raw.githubusercontent.com/gnawbit/tabretake/main/schemas/story.schema.json"`。
 
-`init`、`capture`、`plan`、`preview`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr）。
-导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。浏览器操作失败时，可在 `--json` 的 `error.diagnostics` 中查看定位信息、页面和视口，以及已保存的快照和截图路径 `snapshotPath`、`screenshotPath`。上传授权与文件检查在访问网页前完成，失败时没有浏览器快照。
+`setup`、`init`、`capture`、`plan`、`preview`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr；`capabilities`、`doctor`、`validate` 同样支持 `--json`）。适用时，JSON 错误报告会透传 `error.stage`、`error.published` 和 `error.timeoutMs`。
+导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。浏览器操作失败时，可在 `--json` 的 `error.diagnostics` 中查看定位信息、页面和视口，以及实际保存路径 `snapshotPath`、`screenshotPath`（`preview` 和 `record` 写入 `<out>/diagnostics/`，`run` 可能写入独立暂存目录，始终以返回路径为准）。上传授权与文件检查在访问网页前完成，失败时没有浏览器快照。
 文本快照省略可访问性树的链接地址，并剔除页面文本中 HTTP(S) 地址的凭据、查询参数和片段。两个文件仍可能包含页面内容，公开分享前都应检查。
 手动 `--login` 需在交互终端运行且不带 `--json`，自动调用使用 `--storage-state`。
+
+关键预检、保存与发布错误码：
+
+- `CAPTURE_INCOMPLETE`：故事包含 `within: null`、`Manual step required:` 占位步骤（文件上传、不支持的原生选择器或未解析 iframe）、`strictTarget` 上的位置 `nth` 选择器，或旧版无 `within` 的列表/表格位置选择器（`li`/`tr :nth-of-type`）；编辑补齐后再重放（不提供重跑命令）。遇到未解析 iframe 占位步骤时，切勿仅移除 `within: null` 退回顶层文档重放，应补齐稳定 `frame` 还原步骤或改用已有录屏配合 `mark`。
+- `OUTPUT_CONFLICT`：预检在打开浏览器或登录前拦截了输出路径与输入文件、目录、非目录父路径、链接别名或彼此的冲突（例如 `plan --login --out auth.json`）。
+- `OUTPUT_BUSY`：另一个发布进程持有 `.tabretake-publish.lock`（或回收锁）；等待对方结束，或仅在确认无 TabRetake 进程运行后手动清理锁文件。若在 `record` 保存阶段触发（`stage: "save"`、`actionsExecuted: true`），勿重放浏览器步骤；附带只用录屏的 `command: "render"` 时可直接写到隔离恢复目录 `error.recovery.outputDir`，要写入原目标目录（`targetOutputDir`）须等锁释放后再显式传 `--out`。
+- `RECORD_SAVE_FAILED`：浏览器动作已执行（`stage: "save"`、`actionsExecuted: true`），但保存或发布录制产物失败；禁止重跑 `run`。`stageDir`、`screenshots`、`backupDir`/`files` 仅按实际存在返回，原请求目标见 `targetOutputDir`；仅当 `record.json` 与视频均完整可恢复时才提供只用录屏的 `command: "render"` 与隔离恢复目录 `outputDir`（不要假定失败必有 `outputDir` 或截图）。
+- `PUBLISH_ROLLBACK_FAILED`：渲染发布失败且回滚未完全完成；切勿重跑或重放浏览器动作。请按 `error.recovery.outputDir`、`stageDir`、`files` 与任何保留的 `backupDir` 手工核对，并将备份恢复回 `error.recovery.outputDir`。
+- `OUTPUT_CLEANUP_FAILED`：带 `error.published: true`，新成片已发布到 `error.recovery.outputDir`；只需手动删除 `error.recovery.leftoverPaths`，不要重跑。
+- `INVALID_VIDEO_OFFSET`：`record.json` 中的 `videoOffset` 为负、超出视频时长或落在最后一帧之后无可用源帧；调小 `videoOffset` 或重新录制。
 
 ```bash
 --browser auto          # auto（固定 Chromium 或自动回退本机 Chrome/Edge）、chromium、chrome、msedge
 --preset glass          # 主题预设：midnight（默认）、daylight、paper、slate、glass
 --login                 # 打开有头浏览器，手动登录一次
 --storage-state auth.json
+--save-state auth.json  # 自定义 --login 保存路径（plan、record、run、preview、capture）
 --proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1（默认）、2（2x Retina 高清录制，放大不发虚）或 3（手机视口直接输出全尺寸竖屏）
@@ -526,8 +539,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 tabretake record --config demo.json --login
 ```
 
-请在可交互终端运行。浏览器打开后手动登录，登录态保存在本地 `auth.json`，
-供本次录制使用。后续运行，或先用 `plan --login` 登录后，必须显式传入：
+请在可交互终端运行。浏览器打开后手动登录，登录态默认保存在本地 `auth.json` 并供本次使用；在 `plan`、`record`、`run`、`preview` 或 `capture` 中可通过 `--save-state <文件>` 指定其他保存路径。预检会在打开登录浏览器前拦截与 `--out`、目录、输入文件或链接别名的冲突（`OUTPUT_CONFLICT`）。后续运行，或先用 `plan --login` 登录后，必须显式传入：
 
 ```bash
 tabretake record --config demo.json --storage-state auth.json

@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { parseCommand, parseViewport } from "./lib/options.mjs";
+import { parseCommand, parseHttpUrl, parseViewport } from "./lib/options.mjs";
 import { launchBrowser, loginAndSave, newContext } from "./lib/browser.mjs";
+import { preflightOutputConflicts } from "./lib/output-paths.mjs";
 import { createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { navigate } from "./lib/navigation.mjs";
 
@@ -165,11 +166,12 @@ export async function extractPlan(url, {
   browser: browserMode,
   includeHints = false,
 } = {}) {
+  const parsedUrl = parseHttpUrl(url, "Missing --url");
   const browser = await launchBrowser({ headless, proxy, browser: browserMode });
   try {
     const context = await newContext(browser, { viewport, storageState });
     const page = await context.newPage();
-    await navigate(page, url);
+    await navigate(page, parsedUrl.href);
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(800);
     const title = await page.title();
@@ -181,25 +183,52 @@ export async function extractPlan(url, {
   }
 }
 
-export async function plan(argv) {
+export async function plan(argv, deps = {}) {
   const { values } = parseCommand("plan", argv);
   requireInteractiveLogin(values);
   const reporter = createReporter("plan", values.json);
 
-  if (!values.url) throw new Error("Missing --url");
+  const parsedUrl = parseHttpUrl(values.url, "Missing --url");
 
   const viewport = parseViewport(values.viewport);
   const outPath = path.resolve(values.out);
   const outDir = path.dirname(outPath);
+  const screenshotPath = path.join(outDir, "plan.png");
+  const storageStatePath = !values.login && values["storage-state"]
+    ? path.resolve(values["storage-state"])
+    : null;
+  const saveStatePath = values.login
+    ? path.resolve(values["save-state"] || "auth.json")
+    : null;
 
-  await mkdir(outDir, { recursive: true });
+  const extraOutputs = [
+    { path: outPath, label: "the plan file" },
+    { path: screenshotPath, label: "the plan screenshot" },
+    ...(saveStatePath ? [{ path: saveStatePath, label: "login state file" }] : []),
+  ];
 
+  await preflightOutputConflicts({
+    outDir,
+    inputs: storageStatePath ? [{ path: storageStatePath, label: "storage-state input" }] : [],
+    extraOutputs,
+    writesRecord: false,
+    writesRender: false,
+  });
+
+  const login = deps.loginAndSave ?? loginAndSave;
+  const launch = deps.launchBrowser ?? launchBrowser;
   let storageState = values["storage-state"];
   if (values.login) {
-    storageState = await loginAndSave(values.url, { proxy: values.proxy, viewport, browser: values.browser });
+    await mkdir(path.dirname(saveStatePath), { recursive: true });
+    storageState = await login(parsedUrl.href, {
+      proxy: values.proxy,
+      viewport,
+      browser: values.browser,
+      statePath: saveStatePath,
+    });
   }
 
-  const browser = await launchBrowser({
+  const browser = await launch({
     headless: values.headless || !values.login,
     proxy: values.proxy,
     browser: values.browser,
@@ -210,11 +239,11 @@ export async function plan(argv) {
     const context = await newContext(browser, { viewport, storageState });
     const page = await context.newPage();
 
-    await navigate(page, values.url);
+    await navigate(page, parsedUrl.href);
     await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(800);
 
-    const screenshotPath = path.join(outDir, "plan.png");
+    await mkdir(outDir, { recursive: true });
     await page.screenshot({ path: screenshotPath });
 
     const title = await page.title();

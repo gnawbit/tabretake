@@ -51,7 +51,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill t
 tabretake capture --url http://localhost:3000 --out demo.json --run --readme --vertical
 ```
 
-在浏览器里完成操作，点击 **Save & Finish**。TabRetake 会把步骤保存到 `demo.json`，把成片写入 `demo/`。确认动图中没有隐私信息后，按 README 所在目录[调整嵌入代码中的路径](guide.zh-CN.md#发布-readme-动图)。
+在浏览器里完成操作，点击 **Save & Finish**。TabRetake 会把步骤保存到 `demo.json`，把成片写入 `demo/`。如果草稿包含手工占位步骤（如文件上传、原生日期/时间选择器或未解析的 iframe）或未解析/按位置匹配的列表选择器，重放会先以 `CAPTURE_INCOMPLETE` 停止，供你补齐 `demo.json` 后再运行。确认动图中没有隐私信息后，按 README 所在目录[调整嵌入代码中的路径](guide.zh-CN.md#发布-readme-动图)。
 
 在自己的项目上试过了？[告诉我们效果如何，或在哪一步遇到了困难](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
 

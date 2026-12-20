@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { commandOptions } from "../scripts/lib/options.mjs";
 
+const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 function stripFencedCodeBlocks(markdown) {
@@ -170,4 +174,157 @@ test("no secondary root README file exists so npm packs only English README.md",
   assert.ok(!pkg.files.some((entry) => /^README\./i.test(entry) && entry !== "README.md"));
   const rootReadmes = readdirSync(root).filter((name) => /^readme(?:\.|$)/i.test(name));
   assert.deepEqual(rootReadmes, ["README.md"]);
+});
+
+test("CLI help stays aligned with commandOptions (--json and --save-state)", async () => {
+  const { stdout: help } = await exec(process.execPath, [path.join(root, "bin/tabretake.mjs"), "--help"], {
+    cwd: root, windowsHide: true,
+  });
+  const jsonOptionLine = help.split(/\r?\n/).find((line) => /^\s*--json\s+/.test(line));
+  assert.ok(jsonOptionLine, "HELP must document --json");
+  const match = /\(([^)]+)\)/.exec(jsonOptionLine);
+  assert.ok(match, "HELP --json line must list supported commands in parentheses");
+  const listed = match[1].split(",").map((name) => name.trim()).filter(Boolean).sort();
+  const actual = Object.entries(commandOptions)
+    .filter(([, opts]) => Boolean(opts.json))
+    .map(([name]) => name)
+    .sort();
+  assert.deepEqual(listed, actual, "HELP --json command list must match commandOptions");
+  assert.match(help, /tabretake setup[^\r\n]*--json/);
+  assert.match(help, /tabretake plan[^\r\n]*--save-state/);
+  assert.match(help, /^\s*--save-state\s+/m);
+  for (const command of ["plan", "record", "run", "preview", "capture"]) {
+    assert.equal(commandOptions[command]["save-state"]?.type, "string", `${command} must accept --save-state`);
+  }
+});
+
+test("public docs stay aligned with recovery boundaries, error codes, placeholders, and caption timing", async () => {
+  const [readmeEn, readmeZh, guideEn, guideZh, skill, storyRef, renderRef] = await Promise.all([
+    readFile(path.join(root, "README.md"), "utf8"),
+    readFile(path.join(root, "docs/README.zh-CN.md"), "utf8"),
+    readFile(path.join(root, "docs/guide.md"), "utf8"),
+    readFile(path.join(root, "docs/guide.zh-CN.md"), "utf8"),
+    readFile(path.join(root, "SKILL.md"), "utf8"),
+    readFile(path.join(root, "references/story.md"), "utf8"),
+    readFile(path.join(root, "references/rendering.md"), "utf8"),
+  ]);
+
+  const recoveryCodes = [
+    "CAPTURE_INCOMPLETE",
+    "OUTPUT_CONFLICT",
+    "OUTPUT_BUSY",
+    "RECORD_SAVE_FAILED",
+    "PUBLISH_ROLLBACK_FAILED",
+    "OUTPUT_CLEANUP_FAILED",
+    "INVALID_VIDEO_OFFSET",
+  ];
+
+  // Both READMEs note incomplete capture preflight (including unresolved iframes) concisely.
+  for (const [name, content] of [["README.md", readmeEn], ["docs/README.zh-CN.md", readmeZh]]) {
+    assert.ok(content.includes("CAPTURE_INCOMPLETE"), `${name} must mention CAPTURE_INCOMPLETE`);
+    assert.match(content, /unresolved iframes|未解析的 iframe/i, `${name} must mention unresolved iframe placeholders`);
+  }
+
+  // Guides, SKILL, and story reference document unresolved iframe placeholders and safe handling (frame or mark, never blind top-doc fallback).
+  for (const [name, content] of [
+    ["SKILL.md", skill],
+    ["references/story.md", storyRef],
+    ["docs/guide.md", guideEn],
+  ]) {
+    assert.match(content, /unresolved iframe/i, `${name} must document unresolved iframe placeholders`);
+    assert.match(content, /top[- ]document/i, `${name} must warn against falling back to the top document for unresolved iframes`);
+  }
+  assert.match(guideZh, /未解析.*iframe/i, "docs/guide.zh-CN.md must document unresolved iframe placeholders");
+  assert.match(guideZh, /顶层文档/, "docs/guide.zh-CN.md must warn against falling back to the top document for unresolved iframes");
+
+  // Guides and SKILL cover setup --json, --save-state, all recovery codes, and safe non-rerun guidance.
+  for (const [name, content] of [
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["SKILL.md", skill],
+  ]) {
+    assert.ok(content.includes("--save-state"), `${name} must document --save-state`);
+    assert.match(content, /setup[^\r\n]*--json|`setup`[^\r\n]*--json/, `${name} must document setup --json`);
+    for (const code of recoveryCodes) {
+      assert.ok(content.includes(code), `${name} must document ${code}`);
+    }
+    assert.ok(content.includes("actionsExecuted"), `${name} must document actionsExecuted recovery semantics`);
+    assert.ok(content.includes("actionsMayHaveExecuted"), `${name} must document actionsMayHaveExecuted recovery semantics`);
+    assert.match(content, /published.*true|`error\.published`/i, `${name} must explain OUTPUT_CLEANUP_FAILED published state`);
+    assert.ok(content.includes("Manual step required:"), `${name} must document Manual step required: placeholders`);
+  }
+
+  // Never encourage blindly copying error.recovery.command on arbitrary failures,
+  // and never claim actionsExecuted:true always omits command/args (render-only recovery can still apply).
+  assert.doesNotMatch(
+    skill,
+    /On failure,\s*use `error\.recovery\.command` and `error\.recovery\.args`/i,
+    "SKILL.md must not instruct unconditional replay of error.recovery.command",
+  );
+  for (const [name, content] of [
+    ["SKILL.md", skill],
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["references/story.md", storyRef],
+  ]) {
+    assert.doesNotMatch(
+      content,
+      /omits\s+`command`\/`args`\s+and\s+sets\s+`actionsExecuted: true`|不含\s+`command`\/`args`，而是标记\s+`actionsExecuted: true`/i,
+      `${name} must not claim actionsExecuted:true always omits command/args`,
+    );
+    assert.match(
+      content,
+      /`li`\/`tr :nth-of-type`/,
+      `${name} must document legacy unscoped li/tr positional selector preflight`,
+    );
+  }
+
+  // Rollback failures must never advise retrying/rerunning and must point to outputDir + stageDir.
+  for (const [name, content] of [
+    ["SKILL.md", skill],
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["references/rendering.md", renderRef],
+  ]) {
+    const rollbackIdx = content.indexOf("PUBLISH_ROLLBACK_FAILED");
+    assert.ok(rollbackIdx >= 0, `${name} must mention PUBLISH_ROLLBACK_FAILED`);
+    const snippet = content.slice(rollbackIdx, rollbackIdx + 320);
+    assert.doesNotMatch(snippet, /before\s+retrying/i, `${name} PUBLISH_ROLLBACK_FAILED must not suggest retrying`);
+    assert.ok(snippet.includes("outputDir"), `${name} PUBLISH_ROLLBACK_FAILED must reference outputDir`);
+    assert.ok(snippet.includes("stageDir"), `${name} PUBLISH_ROLLBACK_FAILED must reference stageDir`);
+    assert.ok(content.includes("targetOutputDir"), `${name} must document targetOutputDir for save-stage recovery`);
+    assert.match(content, /--readme[\s\S]{0,120}(?:recovery subdirectory|独立恢复子目录)|(?:recovery subdirectory|独立恢复子目录)[\s\S]{0,120}--readme/i, `${name} must document isolated recovery outputDir for --readme conflicts`);
+  }
+
+  // references/story.md matches captions.mjs timing (up to 0.6s lead) and preflight contract.
+  assert.doesNotMatch(
+    storyRef,
+    /they\s+begin\s+after\s+the\s+interaction/i,
+    "references/story.md must not claim all captions begin after the interaction",
+  );
+  assert.match(storyRef, /0\.6 seconds before completion/i);
+  assert.ok(storyRef.includes("CAPTURE_INCOMPLETE"));
+  assert.ok(storyRef.includes("Manual step required:"));
+  assert.ok(storyRef.includes("actionsExecuted"));
+  assert.match(storyRef, /command:\s*"render"/);
+
+  // references/rendering.md documents videoOffset and publish recovery codes.
+  for (const code of ["INVALID_VIDEO_OFFSET", "OUTPUT_CLEANUP_FAILED", "PUBLISH_ROLLBACK_FAILED", "OUTPUT_BUSY", "RECORD_SAVE_FAILED"]) {
+    assert.ok(renderRef.includes(code), `references/rendering.md must document ${code}`);
+  }
+
+  // Keep guide headings unique to prevent duplicate sections.
+  for (const [name, content] of [["docs/guide.md", guideEn], ["docs/guide.zh-CN.md", guideZh]]) {
+    const headings = [...stripFencedCodeBlocks(content).matchAll(/^#{2,3} +(.+)$/gm)].map((m) => m[1].trim());
+    const dupes = headings.filter((h, i) => headings.indexOf(h) !== i);
+    assert.deepEqual(dupes, [], `${name} must not have duplicate section headings`);
+  }
+
+  // Guard against re-introducing duplicate parent-dir checks in plan.mjs or duplicate JSON serialization in setup.mjs.
+  const [planSrc, setupSrc] = await Promise.all([
+    readFile(path.join(root, "scripts/plan.mjs"), "utf8"),
+    readFile(path.join(root, "scripts/setup.mjs"), "utf8"),
+  ]);
+  assert.equal(planSrc.includes("assertParentDirsUsable"), false, "plan.mjs must rely on preflightOutputConflicts without duplicating parent checks");
+  assert.equal(setupSrc.includes("JSON.stringify"), false, "setup.mjs must use createReporter instead of duplicating JSON serialization");
 });

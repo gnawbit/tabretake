@@ -43,6 +43,7 @@ test("version and capabilities work outside the checkout", async () => {
   assert.equal(result.schemaVersion, 1);
   assert.equal(result.commands.setup.json, true);
   assert.equal(result.commands.setup.options.proxy.type, "string");
+  assert.equal(result.commands.plan.options["save-state"].type, "string");
   assert.equal(result.commands.doctor.json, true);
   assert.equal(result.commands.record.json, true);
   assert.equal(result.commands.record.options.scale.type, "string");
@@ -220,6 +221,98 @@ test("setup forwards proxy and --with-deps and classifies network/permission fai
       return true;
     },
   );
+});
+
+test("setup --json emits a single JSON report on stdout and streams progress to stderr via the real CLI", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-setup-json-cli-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const hookPath = path.join(dir, "setup-cli-hook.mjs");
+  const runnerPath = path.join(dir, "setup-cli-runner.mjs");
+  const cliUrl = pathToFileURL(path.join(root, "bin/tabretake.mjs")).href;
+
+  await writeFile(hookPath, `
+    let mode = "ok";
+    export function initialize(data) { mode = data.mode; }
+    export async function load(url, context, nextLoad) {
+      const result = await nextLoad(url, context);
+      if (url.endsWith("/scripts/setup.mjs")) {
+        const src = typeof result.source === "string" ? result.source : Buffer.from(result.source).toString("utf8");
+        const stub = [
+          'import { EventEmitter as __EE } from "node:events";',
+          'import { PassThrough as __PT } from "node:stream";',
+          'const __fakeSpawn = () => {',
+          '  const child = new __EE();',
+          '  child.stdout = new __PT();',
+          '  child.stderr = new __PT();',
+          '  queueMicrotask(() => {',
+          mode === "ok"
+            ? '    child.stdout.end(' + JSON.stringify("Downloading Chromium...\\n") + '); child.stderr.end(); child.emit("close", 0, null);'
+            : '    child.stdout.end(); child.stderr.end(' + JSON.stringify("Request to https://user:secret@cdn.playwright.dev/ failed: connect ETIMEDOUT\\n") + '); child.emit("close", 1, null);',
+          '  });',
+          '  return child;',
+          '};',
+        ].join("\\n");
+        const patched = stub + "\\n" + src
+          .replace("spawn = nodeSpawn,", "spawn = __fakeSpawn,")
+          .replace(
+            'checkBrowser = async () => (await import("./lib/browser.mjs")).verifyBrowser("chromium"),',
+            "checkBrowser = async () => {},",
+          );
+        return { ...result, source: patched };
+      }
+      return result;
+    }
+  `);
+
+  await writeFile(runnerPath, `
+    import { register } from "node:module";
+    const [mode, ...cliArgs] = process.argv.slice(2);
+    register(${JSON.stringify(pathToFileURL(hookPath).href)}, { data: { mode } });
+    process.argv = [process.execPath, ${JSON.stringify(path.join(root, "bin/tabretake.mjs"))}, ...cliArgs];
+    await import(${JSON.stringify(cliUrl)});
+  `);
+
+  // 1) Real CLI setup --with-deps --json success path (via createReporter, no duplicate serializer).
+  const okRes = await exec(process.execPath, [runnerPath, "ok", "setup", "--with-deps", "--json"], {
+    cwd: dir, windowsHide: true, timeout: 30000,
+  });
+  const okReport = JSON.parse(okRes.stdout.trim());
+  assert.equal(okReport.ok, true);
+  assert.equal(okReport.command, "setup");
+  assert.equal(okReport.version, version);
+  assert.equal(okReport.schemaVersion, 1);
+  assert.equal(okReport.withDeps, true);
+  assert.deepEqual(okReport.artifacts, []);
+  assert.match(okRes.stderr, /Downloading Chromium/);
+  assert.match(okRes.stderr, /Chromium is ready/);
+
+  // 2) Real CLI setup --json failure path redacts credentials and returns JSON error on stdout.
+  await assert.rejects(
+    exec(process.execPath, [runnerPath, "fail", "setup", "--json"], {
+      cwd: dir, windowsHide: true, timeout: 30000,
+    }),
+    (error) => {
+      assert.equal(error.code, 1);
+      const report = JSON.parse(error.stdout.trim());
+      assert.equal(report.ok, false);
+      assert.equal(report.command, "setup");
+      assert.equal(report.error.code, "CHROMIUM_SETUP_FAILED");
+      assert.doesNotMatch(error.stdout + error.stderr, /secret/);
+      return true;
+    },
+  );
+
+  // 3) Real CLI setup --proxy "   " --json rejects before spawn.
+  await assert.rejects(run(["setup", "--proxy", "   ", "--json"]), (error) => {
+    assert.equal(error.code, 1);
+    assert.equal(error.stderr, "");
+    const report = JSON.parse(error.stdout);
+    assert.equal(report.ok, false);
+    assert.equal(report.command, "setup");
+    assert.equal(report.error.code, "INVALID_CONFIG");
+    return true;
+  });
 });
 
 test("font discovery honors WINDIR on Windows and fc-match fallback on Linux", () => {

@@ -39,6 +39,29 @@ the pointer fades after 860 ms of inactivity and stays visible during a drag.
 Rendering a recorded browser flow takes its `record.json` timeline instead.
 For style edits, update that file's nested `config`; changing only the original
 story will not update a saved timeline. Re-record for changed browser actions.
+`videoOffset` in `record.json` must be at least 0, less than the video duration,
+and leave at least one source frame; otherwise `render` fails with
+`INVALID_VIDEO_OFFSET` (lower `videoOffset` or re-record). After a `run` or
+`capture --run` render failure without rollback or cleanup recovery, a
+render-only `command: "render"` is emitted only when both `record.json` and the
+video are complete; it writes recovered outputs to `error.recovery.outputDir`
+(using a fresh recovery subdirectory when rendering into the take directory
+would conflict, such as under `--readme`) unless `--out` is passed. A `RECORD_SAVE_FAILED` or save-stage `OUTPUT_BUSY` error can also include a
+render-only `command: "render"` and isolated `outputDir` alongside
+`actionsExecuted: true` only when the preserved timeline and video are complete
+(the originally requested destination is reported in `targetOutputDir`;
+`stageDir`, `screenshots`, and `backupDir`/`files` are returned only when
+actually present). Under save-stage `OUTPUT_BUSY`, running that `render` command
+writes directly into the isolated `outputDir` without replaying browser actions;
+writing into `targetOutputDir` requires waiting for the lock to clear and
+passing `--out`. If
+publish returns `OUTPUT_CLEANUP_FAILED` (`published: true`), new outputs are
+already in place—only remove `error.recovery.leftoverPaths` and do not rerun. If
+it returns `PUBLISH_ROLLBACK_FAILED`, do not rerun or replay browser actions;
+inspect `error.recovery.outputDir`, `stageDir`, `files` and any `backupDir`, and
+restore preserved backups into `error.recovery.outputDir` manually. `OUTPUT_BUSY`
+means another publish holds the lock; wait or remove it only when no TabRetake
+process is running.
 After a redesign, review `brand.accent` and `brand.background` in the story.
 These colors stay fixed when the app changes. Re-record to update click ripple colors.
 
