@@ -58,7 +58,7 @@ test("an agent can plan, initialize, record, render and recover through JSON", {
   assert.ok(rendered.artifacts.every((a) => a.kind !== "gif"), "do not report stale output from earlier runs");
 
   for (const [step, code] of [
-    [{ action: "type", selector: "#missing", value: "private-typed-value" }, "TARGET_NOT_FOUND"],
+    [{ action: "type", selector: "#missing", value: "private-typed-value", timeout: 180 }, "TARGET_NOT_FOUND"],
     [{ action: "waitFor", selector: "#missing", timeout: 20 }, "STEP_TIMEOUT"],
   ]) {
     story.steps = [{ action: "wait", ms: 10 }, step];

@@ -204,7 +204,7 @@ test("preview executes the story and preserves existing recordings, including on
   assert.equal(clicks, 1);
   assert.deepEqual(await readdir(out), ["raw"]);
   assert.equal(await readFile(path.join(out, "raw/keep.webm"), "utf8"), "existing recording");
-  story.steps.push({action:"focus",selector:"#missing"});
+  story.steps.push({action:"focus",selector:"#missing",timeout:180});
   await writeFile(config, JSON.stringify(story));
   await assert.rejects(run("preview"), (error) => {
     const report = parseCliJson(error.stdout, "preview failure");

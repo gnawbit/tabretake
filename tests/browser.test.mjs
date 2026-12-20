@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "../scripts/lib/result-focus.mjs";
 import {
-  clickAndType, dragBy, findSystemBrowser, hover, installCursor, launchBrowser, moveAndClick, openRecordedPage, resolveLocator, selectOption,
+  clickAndType, dragBy, findFirstMatchingLocator, findSystemBrowser, hover, installCursor, launchBrowser, moveAndClick, openRecordedPage, resolveLocator, selectOption,
 } from "../scripts/lib/browser.mjs";
 
 let browser;
@@ -624,4 +624,169 @@ test("installCursor follows the pointer into a cross-origin iframe and hides the
   await page.waitForTimeout(150);
   assert.equal(await topOpacity(), "1", "the top cursor returns when the pointer leaves the iframe");
   assert.equal((await childCursor()).opacity, "0", "the iframe cursor hides again");
+});
+
+test("resolveLocator waits for late-mounted and revealed targets while preserving priority and error codes", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html>
+    <div id="mount"></div>
+    <button id="reveal" hidden>Reveal me</button>
+    <div id="priority"></div>
+    <script>
+      setTimeout(() => {
+        const btn = document.createElement("button");
+        btn.id = "late";
+        btn.textContent = "Late button";
+        document.getElementById("mount").append(btn);
+      }, 220);
+      setTimeout(() => {
+        document.getElementById("reveal").hidden = false;
+      }, 220);
+      setTimeout(() => {
+        document.getElementById("priority").innerHTML =
+          '<button id="partial">Clear completed</button><a id="exact" href="#completed">Completed</a>';
+      }, 220);
+    </script>`);
+
+  const late = await resolveLocator(page, { selector: "#late" }, { timeout: 2000 });
+  assert.equal(await late.getAttribute("id"), "late");
+
+  const revealed = await resolveLocator(page, { selector: "#reveal" }, { timeout: 2000 });
+  assert.equal(await revealed.getAttribute("id"), "reveal");
+
+  const exactLink = await resolveLocator(page, { text: "Completed" }, { timeout: 2000 });
+  assert.equal(await exactLink.getAttribute("id"), "exact");
+
+  const start = Date.now();
+  await assert.rejects(
+    resolveLocator(page, { selector: "#never-appears" }, { timeout: 200 }),
+    { code: "TARGET_NOT_FOUND" },
+  );
+  const elapsed = Date.now() - start;
+  assert.ok(elapsed >= 160 && elapsed < 1500, `expected bounded wait around 200ms, got ${elapsed}ms`);
+});
+
+test("resolveLocator waits for within async empty list, stops fast on real ambiguity, and keeps diagnostic lookups instant", async (t) => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html>
+    <ul id="rows"></ul>
+    <script>
+      setTimeout(() => {
+        document.getElementById("rows").innerHTML =
+          '<li><span>Beta</span><button data-item="Beta">Open</button></li>' +
+          '<li><span>Alpha</span><button data-item="Alpha">Open</button></li>';
+      }, 250);
+    </script>`);
+
+  const alphaBtn = await resolveLocator(
+    page,
+    { within: 'li:has-text("Alpha")', selector: "button" },
+    { timeout: 2000 },
+  );
+  assert.equal(await alphaBtn.getAttribute("data-item"), "Alpha");
+
+  // Duplicate matching items -> real ambiguity must stop immediately without consuming timeout.
+  await page.evaluate(() => {
+    document.getElementById("rows").innerHTML =
+      '<li><span>Alpha</span><button>Open</button></li>' +
+      '<li><span>Alpha</span><button>Open</button></li>';
+  });
+  let start = Date.now();
+  await assert.rejects(
+    resolveLocator(page, { within: 'li:has-text("Alpha")', selector: "button" }, { timeout: 5000 }),
+    { code: "TARGET_AMBIGUOUS" },
+  );
+  assert.ok(Date.now() - start < 1500, "duplicate within items must fail immediately without waiting for timeout");
+
+  // Single matching item with duplicate visible controls -> real ambiguity must stop immediately.
+  await page.evaluate(() => {
+    document.getElementById("rows").innerHTML =
+      '<li><span>Alpha</span><button>Open</button><button>Open</button></li>';
+  });
+  start = Date.now();
+  await assert.rejects(
+    resolveLocator(page, { within: 'li:has-text("Alpha")', selector: "button" }, { timeout: 5000 }),
+    { code: "TARGET_AMBIGUOUS" },
+  );
+  assert.ok(Date.now() - start < 1500, "duplicate controls inside within item must fail immediately");
+
+  // Diagnostic helper must never wait on step.timeout when within has 0 matches.
+  start = Date.now();
+  const diag = await findFirstMatchingLocator(page, {
+    within: 'li:has-text("Missing")',
+    selector: "button",
+    timeout: 5000,
+  });
+  assert.equal(diag, null);
+  assert.ok(Date.now() - start < 1000, "diagnostic lookup must not wait for step.timeout");
+});
+
+test("selectOption waits for async options by value or label and blocks covered selects safely", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html>
+    <select id="plan" style="position:absolute;left:40px;top:40px;width:160px;height:36px">
+      <option value="loading">Loading...</option>
+    </select>
+    <div id="overlay" onclick="window.overlayHits = (window.overlayHits || 0) + 1"
+      style="position:fixed;inset:0;background:rgba(0,0,0,0.2);z-index:10"></div>
+    <script>
+      window.overlayHits = 0;
+    </script>`);
+
+  const select = page.locator("#plan");
+
+  // Permanently covered select must reject with TimeoutError and never mutate value or click overlay.
+  await page.evaluate(() => {
+    const opt = document.createElement("option");
+    opt.value = "pro";
+    opt.textContent = "Pro Plan";
+    document.getElementById("plan").append(opt);
+  });
+  await assert.rejects(selectOption(page, select, "pro", 0, 220), { name: "TimeoutError" });
+  assert.equal(await select.inputValue(), "loading", "covered select must not change value");
+  assert.equal(await page.evaluate(() => window.overlayHits), 0, "covered select must not click overlay");
+
+  // Temporarily covered + shifted select + async option by value and label.
+  await page.evaluate(() => {
+    const el = document.getElementById("plan");
+    el.innerHTML = '<option value="loading">Loading...</option>';
+    setTimeout(() => {
+      document.getElementById("overlay")?.remove();
+      el.style.left = "300px";
+    }, 240);
+    setTimeout(() => {
+      const a = document.createElement("option");
+      a.value = "team";
+      a.textContent = "  Team Plan  ";
+      const b = document.createElement("option");
+      b.value = "enterprise";
+      b.textContent = "Enterprise";
+      el.append(a, b);
+    }, 420);
+  });
+
+  const point = await selectOption(page, select, "Team Plan", 0, 3000);
+  assert.equal(await select.inputValue(), "team");
+  assert.equal(point.x, 380, "selectOption should measure the final position after overlay clears");
+  assert.equal(await page.evaluate(() => window.overlayHits), 0);
+
+  // Async option by value.
+  await page.evaluate(() => {
+    setTimeout(() => {
+      const c = document.createElement("option");
+      c.value = "custom-val";
+      c.textContent = "Custom Label";
+      document.getElementById("plan").append(c);
+    }, 220);
+  });
+  await selectOption(page, select, "custom-val", 0, 2000);
+  assert.equal(await select.inputValue(), "custom-val");
+
+  // Missing option after timeout still reports TARGET_NOT_FOUND.
+  await assert.rejects(selectOption(page, select, "does-not-exist", 0, 200), {
+    code: "TARGET_NOT_FOUND",
+  });
 });

@@ -51,6 +51,9 @@ test("capture binds repeated controls to the item across reordering and fails cl
   assert.deepEqual(hits, ["Alpha"]);
   for (const replacement of [["Beta"], ["Alpha", "Alpha"]]) {
     rows = replacement;
+    if (replacement.length === 1) story.steps[0].timeout = 180;
+    else delete story.steps[0].timeout;
+    await save();
     await assert.rejects(replay, { code: "TARGET_AMBIGUOUS" });
   }
   story.steps = [{ action: "click", selector: "body > main > ul > li:nth-of-type(1) > button" }];

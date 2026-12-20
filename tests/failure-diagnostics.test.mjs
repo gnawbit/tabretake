@@ -93,7 +93,7 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
     {
       name: "missing",
       path: "/missing?token=secret-query-token",
-      step: { action: "click", selector: "#does-not-exist", pause: 0 },
+      step: { action: "click", selector: "#does-not-exist", timeout: 180, pause: 0 },
       expectedCode: "TARGET_NOT_FOUND",
       checkDiag: (d) => {
         assert.deepEqual(d.locator, { selector: "#does-not-exist" });
@@ -104,7 +104,7 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
     {
       name: "hidden-target",
       path: "/hidden?token=secret-query-token",
-      step: { action: "click", selector: "#hidden-btn", pause: 0 },
+      step: { action: "click", selector: "#hidden-btn", timeout: 180, pause: 0 },
       expectedCode: "TARGET_NOT_FOUND",
       checkDiag: (d) => {
         assert.deepEqual(d.locator, { selector: "#hidden-btn" });

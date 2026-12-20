@@ -33,6 +33,16 @@ function visibleBounds(box, viewport) {
   if (width > 0 && height > 0) return { x, y, width, height };
 }
 
+function createStepBudget(step) {
+  const timeout = Number(step.timeout ?? 20000);
+  const deadline = Date.now() + timeout;
+  return () => {
+    const ms = deadline - Date.now();
+    if (ms <= 0) throw Object.assign(new Error(`Timed out waiting for ${step.action} step.`), { name: "TimeoutError" });
+    return ms;
+  };
+}
+
 // Playwright reports element bounds in main-frame coordinates, even for
 // nested frames. Sample focus before Enter can remove the current editor.
 async function keyboardFocusPoint(page, viewport) {
@@ -183,54 +193,60 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "click": {
-            resolvedLocator = await resolveLocator(page, step);
-            const point = await moveAndClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000), { position: step.position });
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
+            const point = await moveAndClick(page, resolvedLocator, 0, remaining(), { position: step.position });
             pushEvent("click", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
           }
 
           case "dblclick": {
-            resolvedLocator = await resolveLocator(page, step);
-            const point = await moveAndDblClick(page, resolvedLocator, 0, Number(step.timeout ?? 20000), step.position);
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
+            const point = await moveAndDblClick(page, resolvedLocator, 0, remaining(), step.position);
             pushEvent("dblclick", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
           }
 
           case "type": {
-            resolvedLocator = await resolveLocator(page, step);
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const value = String(step.value ?? step.text ?? "");
-            const point = await clickAndType(page, resolvedLocator, value, 0, Number(step.timeout ?? 20000));
+            const point = await clickAndType(page, resolvedLocator, value, 0, remaining());
             pushEvent("type", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 400));
             break;
           }
 
           case "select": {
-            resolvedLocator = await resolveLocator(page, step);
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const value = String(step.value ?? step.text ?? "");
-            const point = await selectOption(page, resolvedLocator, value, 0, Number(step.timeout ?? 20000));
+            const point = await selectOption(page, resolvedLocator, value, 0, remaining());
             pushEvent("select", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
           }
 
           case "hover": {
-            resolvedLocator = await resolveLocator(page, step);
-            const point = await hover(page, resolvedLocator, 0, Number(step.timeout ?? 20000));
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
+            const point = await hover(page, resolvedLocator, 0, remaining());
             pushEvent("hover", point, { label: step.text || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
           }
 
           case "focus": {
-            resolvedLocator = await resolveLocator(page, step);
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             // A focus shot only needs visible geometry. Animated targets can
             // keep moving indefinitely without ever becoming click-stable.
             await resolvedLocator.evaluate(el => el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }),
-              undefined, { timeout: Number(step.timeout ?? 20000) });
-            const box = await resolvedLocator.boundingBox();
+              undefined, { timeout: remaining() });
+            const box = await resolvedLocator.boundingBox({ timeout: remaining() });
             if (!box || box.width <= 0 || box.height <= 0) {
               throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.");
             }
@@ -246,7 +262,8 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "drag": {
-            resolvedLocator = await resolveLocator(page, step);
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await dragBy(
               page,
               resolvedLocator,
@@ -254,7 +271,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               Number(step.dy || 0),
               Number(step.steps || 24),
               0,
-              Number(step.timeout ?? 20000),
+              remaining(),
               { from: step.from, waypoints: step.waypoints },
             );
             pushEvent("drag", point, { label: step.selector || "" });
@@ -288,12 +305,15 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
           case "waitFor": {
             const scope = resolveScope(page, step.frame);
-            const waitTimeout = Number(step.timeout || 20000);
+            const waitTimeout = Number(step.timeout ?? 20000);
             if (step.url) {
               await page.waitForURL(step.url, { timeout: waitTimeout });
             } else {
-              const target = step.matchText ? buildLocatorCandidates(page, step)[0].filter({ visible: true })
-                : step.selector ? scope.locator(step.selector) : scope.getByText(step.text, { exact: false });
+              const target = (step.matchText
+                ? buildLocatorCandidates(page, step)[0]
+                : step.selector
+                  ? scope.locator(step.selector)
+                  : scope.getByText(step.text, { exact: false })).filter({ visible: true });
               if (step.matchText) resolvedLocator = target.first();
               await target.first().waitFor({ state: "visible", timeout: waitTimeout });
               if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
@@ -306,12 +326,12 @@ export async function executeRecord(values, { command = "record", reporter = cre
             // The target is the visible control people click (button, drop zone or a visible
             // file input). Clicking it opens the native file chooser, which is answered with
             // the story's file, so the recording shows the real interaction.
-            resolvedLocator = await resolveLocator(page, step);
+            const remaining = createStepBudget(step);
+            resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const file = uploads.get(step.file);
-            const timeout = Number(step.timeout ?? 20000);
-            const chooser = page.waitForEvent("filechooser", { timeout });
+            const chooser = page.waitForEvent("filechooser", { timeout: remaining() });
             chooser.catch(() => {});
-            const point = await moveAndClick(page, resolvedLocator, 0, timeout, { position: step.position });
+            const point = await moveAndClick(page, resolvedLocator, 0, remaining(), { position: step.position });
             let fileChooser;
             try {
               fileChooser = await chooser;

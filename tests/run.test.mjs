@@ -101,7 +101,7 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
     viewport: { width: 320, height: 180 },
     initialWait: 0,
     tail: 250,
-    steps: [{ action: "click", selector: "#missing", pause: 200 }],
+    steps: [{ action: "click", selector: "#missing", pause: 200, timeout: 180 }],
   };
   await writeFile(storyPath, JSON.stringify(story));
   await assert.rejects(reopen, (error) => {
@@ -119,6 +119,7 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   assert.equal(await readFile(path.join(out, "record.json"), "utf8"), "old take");
 
   story.steps[0].selector = "#add";
+  delete story.steps[0].timeout;
   await writeFile(storyPath, JSON.stringify(story));
   let retry;
   await assert.rejects(reopen, (error) => {

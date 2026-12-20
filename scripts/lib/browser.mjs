@@ -381,8 +381,12 @@ export function buildLocatorCandidates(page, step) {
   return candidates;
 }
 
+async function sleep(ms) {
+  if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function findFirstMatchingLocator(page, step) {
-  if ("within" in step) return resolveLocator(page, step).catch(() => null);
+  if ("within" in step) return resolveLocator(page, step, { timeout: 0 }).catch(() => null);
   for (const locator of buildLocatorCandidates(page, step)) {
     try {
       if ((await locator.count()) > 0) return locator.first();
@@ -393,33 +397,59 @@ export async function findFirstMatchingLocator(page, step) {
   return null;
 }
 
-export async function resolveLocator(page, step) {
+export async function resolveLocator(page, step, { timeout } = {}) {
+  const budget = Math.max(0, Number(timeout ?? step.timeout ?? 0));
+  const deadline = Date.now() + budget;
+
   if ("within" in step) {
     const fail = () => commandError("TARGET_AMBIGUOUS", "Cannot identify one list item and control. Set within to a stable item selector and check the control inside it.");
     if (!step.within) throw fail();
-    const item = resolveScope(page, step.frame).locator(step.within).filter({ visible: true });
-    if (await item.count() !== 1) throw fail();
+    const scope = resolveScope(page, step.frame);
+    const item = scope.locator(step.within).filter({ visible: true });
     let control = step.selector === ":scope" ? item : step.selector ? item.locator(step.selector)
       : item.getByRole(step.role, { name: step.name || step.text, exact: true });
-    if (step.matchText) control = control.filter({ has: resolveScope(page, step.frame).getByText(step.matchText, { exact: true }) });
+    if (step.matchText) control = control.filter({ has: scope.getByText(step.matchText, { exact: true }) });
     const visible = control.filter({ visible: true });
-    if (await visible.count() !== 1) throw fail();
-    return visible;
+
+    for (let attempt = 0; ; attempt += 1) {
+      let itemCount = 0;
+      try {
+        itemCount = await item.count();
+      } catch {
+        itemCount = 0;
+      }
+      if (itemCount > 1) throw fail();
+      if (itemCount === 1) {
+        let visibleCount = 0;
+        try {
+          visibleCount = await visible.count();
+        } catch {
+          visibleCount = 0;
+        }
+        if (visibleCount > 1) throw fail();
+        if (visibleCount === 1) return visible;
+      }
+      const left = deadline - Date.now();
+      if (left <= 0 || page.isClosed?.()) throw fail();
+      await sleep(Math.min(left, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
+    }
   }
   // Older captures have no item identity to check after rows are reordered.
   if (/(?:^|>\s*)(?:li|tr)(?:\.[\w-]+)*:nth-of-type\(\d+\)/i.test(step.selector || "")) {
     throw commandError("TARGET_AMBIGUOUS", "This story identifies a list item by its position. Recapture the step or specify within and a control relative to it.");
   }
-  for (const locator of buildLocatorCandidates(page, step)) {
-    try {
-      const count = await locator.count();
-      for (let i = 0; i < count; i += 1) {
-        const item = locator.nth(i);
-        if (await item.isVisible().catch(() => false)) return item;
+  const candidates = buildLocatorCandidates(page, step).map((locator) => locator.filter({ visible: true }));
+  for (let attempt = 0; ; attempt += 1) {
+    for (const visible of candidates) {
+      try {
+        if ((await visible.count()) > 0) return visible.first();
+      } catch {
+        // try the next candidate
       }
-    } catch {
-      // try the next candidate
     }
+    const left = deadline - Date.now();
+    if (left <= 0 || page.isClosed?.()) break;
+    await sleep(Math.min(left, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
   }
 
   throw Object.assign(new Error("Could not find a visible element for this step."), { code: "TARGET_NOT_FOUND" });
@@ -427,11 +457,13 @@ export async function resolveLocator(page, step) {
 
 function createDeadline(timeout, kind) {
   const deadline = Date.now() + timeout;
-  return () => {
+  const remaining = () => {
     const ms = deadline - Date.now();
     if (ms <= 0) throw new errors.TimeoutError(`Timed out waiting for an actionable ${kind} target.`);
     return ms;
   };
+  remaining.ms = () => Math.max(0, deadline - Date.now());
+  return remaining;
 }
 
 // Playwright positions use the padding box. The mouse and timeline use the main viewport.
@@ -569,7 +601,7 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
       const x = box.width * fx, y = box.height * fy;
       if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
     }
-  });
+  }, undefined, { timeout: remaining() });
   await approachTarget(page, locator, position, remaining);
   await locator.click({ position, trial: true, timeout: remaining() });
   const point = await measureTarget(locator, position, remaining);
@@ -613,27 +645,60 @@ export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600,
   return { x: endX, y: endY };
 }
 
+async function waitForSelectOption(page, locator, target, remaining) {
+  for (let attempt = 0; ; attempt += 1) {
+    const left = remaining.ms();
+    if (left <= 0) return null;
+    let matched = null;
+    try {
+      matched = await locator.evaluate((el, raw) => {
+        if (el.tagName !== "SELECT") return null;
+        const all = [...el.options];
+        const opts = all.filter((o) => !o.matches(":disabled"));
+        const byValue = opts.find((o) => o.value === raw);
+        if (byValue) return { value: byValue.value };
+        const byLabel = opts.find((o) => (o.label || o.textContent || "").trim() === raw);
+        if (byLabel) {
+          const uniqueValue = all.filter((o) => o.value === byLabel.value).length === 1;
+          return uniqueValue ? { value: byLabel.value } : { label: byLabel.label };
+        }
+        return null;
+      }, target, { timeout: Math.min(left, 1000) });
+    } catch {
+      matched = null;
+    }
+    if (matched) return { option: matched, waited: attempt > 0 };
+    const after = remaining.ms();
+    if (after <= 0 || page.isClosed?.()) return null;
+    await sleep(Math.min(after, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
+  }
+}
+
 export async function selectOption(page, locator, value, pause = 500, timeout = 20000) {
   const remaining = createDeadline(timeout, "select");
-  await locator.waitFor({ state: "visible", timeout: remaining() });
-  const point = await approachTarget(page, locator, undefined, remaining);
-  await page.waitForTimeout(100);
+  const hasOrigin = pointerPositions.has(page);
+  if (hasOrigin) {
+    await locator.waitFor({ state: "visible", timeout: remaining() });
+    await approachTarget(page, locator, undefined, remaining);
+  }
+  await locator.click({ trial: true, timeout: remaining() });
 
   const target = String(value ?? "");
-  const matched = await locator.evaluate((el, raw) => {
-    if (el.tagName !== "SELECT") return null;
-    const opts = [...el.options];
-    const byValue = opts.find((o) => o.value === raw);
-    if (byValue) return { value: byValue.value };
-    const byLabel = opts.find((o) => (o.label || o.textContent || "").trim() === raw);
-    if (byLabel) return { value: byLabel.value };
-    return null;
-  }, target);
-
+  const matched = await waitForSelectOption(page, locator, target, remaining);
   if (!matched) {
     throw Object.assign(new Error("Could not find a matching option for select step."), { code: "TARGET_NOT_FOUND" });
   }
-  await locator.selectOption(matched, { timeout: remaining() });
+
+  if (matched.waited) {
+    await locator.click({ trial: true, timeout: remaining() });
+  }
+  const prePoint = await measureTarget(locator, undefined, remaining);
+  await approach(page, prePoint.x, prePoint.y, remaining);
+  await page.waitForTimeout(Math.min(100, remaining() / 2));
+  await locator.click({ trial: true, timeout: remaining() });
+  const point = await measureTarget(locator, undefined, remaining);
+  await locator.selectOption(matched.option, { timeout: remaining() });
+  pointerPositions.set(page, point);
   await page.waitForTimeout(pause);
   return point;
 }

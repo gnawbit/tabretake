@@ -200,3 +200,272 @@ test("record clicks buttons that start an infinite CSS animation on hover", { ti
   assert.equal(result.ok, true);
   assert.equal(result.eventCount, 1);
 });
+
+test("record shares timeout across late target resolution, async within lists, and avoids duplicate submits", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-replay-item1-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const hits = [];
+  let posts = 0;
+  let gatedClicks = 0;
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (url.pathname === "/open") {
+      hits.push(url.searchParams.get("item"));
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.pathname === "/gated") {
+      gatedClicks += 1;
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.pathname === "/submit") {
+      posts += 1;
+      setTimeout(() => res.end("<!doctype html><h1>Submitted</h1>"), 1200);
+      return;
+    }
+    if (url.pathname === "/budget") {
+      res.end(`<!doctype html>
+        <button id="start">Start</button>
+        <div id="host"></div>
+        <script>
+          document.getElementById("start").addEventListener("click", () => {
+            setTimeout(() => {
+              document.getElementById("host").innerHTML =
+                '<button id="late-gated" disabled onclick="fetch(\\'/gated\\',{keepalive:true})">Save</button>';
+            }, 350);
+            setTimeout(() => {
+              const btn = document.getElementById("late-gated");
+              if (btn) btn.disabled = false;
+            }, 850);
+          });
+        </script>`);
+      return;
+    }
+    res.end(`<!doctype html>
+      <button id="load">Load workspace</button>
+      <ul id="list"></ul>
+      <div id="actions"></div>
+      <script>
+        document.getElementById("load").addEventListener("click", () => {
+          setTimeout(() => {
+            document.getElementById("list").innerHTML =
+              '<li><span>Beta</span><button onclick="fetch(\\'/open?item=Beta\\')">Open</button></li>' +
+              '<li><span>Alpha</span><button onclick="fetch(\\'/open?item=Alpha\\')">Open</button></li>';
+          }, 300);
+          setTimeout(() => {
+            document.getElementById("actions").innerHTML =
+              '<form method="post" action="/submit"><button id="late-submit">Submit</button></form>';
+          }, 350);
+        });
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // Happy path: trigger async empty list with within + late-mounted submit button + slow POST (no duplicate submit).
+  const okStory = path.join(dir, "ok.json");
+  const okOut = path.join(dir, "out-ok");
+  await writeFile(okStory, JSON.stringify({
+    url: `${baseUrl}/`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "click", selector: "#load", pause: 0 },
+      { action: "click", within: 'li:has-text("Alpha")', selector: "button", timeout: 3000, pause: 0 },
+      { action: "click", selector: "#late-submit", timeout: 5000, pause: 0 },
+      { action: "waitFor", text: "Submitted", timeout: 3000, pause: 0 },
+    ],
+  }));
+  const { stdout } = await exec(process.execPath, [cli, "record", "--config", okStory, "--out", okOut, "--json"], {
+    windowsHide: true, timeout: CLI_TIMEOUT,
+  });
+  const okRes = parseCliJson(stdout, "late async record");
+  assert.equal(okRes.ok, true);
+  assert.deepEqual(hits, ["Alpha"]);
+  assert.equal(posts, 1, "slow POST must be submitted exactly once");
+
+  // Shared timeout budget: target mounts at 350ms disabled and enables at 850ms.
+  // With a shared 600ms step timeout, it must time out instead of getting a fresh 600ms for actionability.
+  const budgetStory = path.join(dir, "budget.json");
+  const budgetOut = path.join(dir, "out-budget");
+  await writeFile(budgetStory, JSON.stringify({
+    url: `${baseUrl}/budget`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "click", selector: "#start", pause: 0 },
+      { action: "click", selector: "#late-gated", timeout: 600, pause: 0 },
+    ],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", budgetStory, "--out", budgetOut, "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "shared budget timeout", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "STEP_TIMEOUT");
+      return true;
+    },
+  );
+  assert.equal(gatedClicks, 0, "timed-out shared budget step must never click the target");
+});
+
+test("record waitFor matches first visible copy when hidden duplicates precede it", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-waitfor-visible-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (req.url === "/only-hidden") {
+      res.end('<!doctype html><div class="toast" style="display:none">Done</div>');
+      return;
+    }
+    res.end(`<!doctype html>
+      <div class="toast" style="display:none">Old hidden toast</div>
+      <div id="live-toast" class="toast" hidden>Saved toast</div>
+      <span style="display:none">Operation complete</span>
+      <p id="live-text" hidden>Operation complete</p>
+      <script>
+        setTimeout(() => {
+          document.getElementById("live-toast").hidden = false;
+          document.getElementById("live-text").hidden = false;
+        }, 250);
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const okFile = path.join(dir, "waitfor-ok.json");
+  await writeFile(okFile, JSON.stringify({
+    url: `${baseUrl}/`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "waitFor", selector: ".toast", timeout: 2500, pause: 0 },
+      { action: "waitFor", text: "Operation complete", timeout: 2500, pause: 0 },
+    ],
+  }));
+  const { stdout } = await exec(process.execPath, [cli, "record", "--config", okFile, "--out", path.join(dir, "ok"), "--json"], {
+    windowsHide: true, timeout: CLI_TIMEOUT,
+  });
+  assert.equal(parseCliJson(stdout, "waitFor first visible").ok, true);
+
+  const failFile = path.join(dir, "waitfor-fail.json");
+  await writeFile(failFile, JSON.stringify({
+    url: `${baseUrl}/only-hidden`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "waitFor", selector: ".toast", timeout: 200, pause: 0 }],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", failFile, "--out", path.join(dir, "fail"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "waitFor hidden only", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "STEP_TIMEOUT");
+      assert.equal(report.error.diagnostics.resolved?.visible, false);
+      return true;
+    },
+  );
+});
+
+test("record handles async select options and rejects covered selects with STEP_TIMEOUT", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-select-async-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const events = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (url.pathname === "/state") {
+      events.push(Object.fromEntries(url.searchParams));
+      res.writeHead(204).end();
+      return;
+    }
+    const covered = url.pathname === "/covered";
+    res.end(`<!doctype html>
+      ${covered ? "" : '<button id="load-opts">Load plans</button>'}
+      <select id="plan" style="position:absolute;left:40px;top:60px;width:160px;height:36px"
+        onchange="fetch('/state?kind=change&val=' + encodeURIComponent(this.value), { keepalive: true })">
+        <option value="init">Loading...</option>
+      </select>
+      ${covered ? '<div id="overlay" onclick="fetch(\'/state?kind=overlay\', { keepalive: true })" style="position:fixed;inset:0;background:rgba(0,0,0,0.25);z-index:10">Blocking</div>' : ""}
+      <script>
+        const sel = document.getElementById("plan");
+        ${covered ? `
+          const o = document.createElement("option");
+          o.value = "pro";
+          o.textContent = "Pro Plan";
+          sel.append(o);
+        ` : `
+          document.getElementById("load-opts").addEventListener("click", () => {
+            setTimeout(() => {
+              const a = document.createElement("option");
+              a.value = "pro";
+              a.textContent = "Pro Plan";
+              const b = document.createElement("option");
+              b.value = "team";
+              b.textContent = "Team Plan";
+              sel.append(a, b);
+            }, 700);
+          });
+        `}
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const asyncFile = path.join(dir, "async.json");
+  await writeFile(asyncFile, JSON.stringify({
+    url: `${baseUrl}/async`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "click", selector: "#load-opts", pause: 0 },
+      { action: "select", selector: "#plan", value: "Pro Plan", timeout: 3000, pause: 0 },
+      { action: "select", selector: "#plan", value: "team", timeout: 3000, pause: 0 },
+    ],
+  }));
+  const { stdout } = await exec(process.execPath, [cli, "record", "--config", asyncFile, "--out", path.join(dir, "async"), "--json"], {
+    windowsHide: true, timeout: CLI_TIMEOUT,
+  });
+  assert.equal(parseCliJson(stdout, "async select").ok, true);
+  assert.deepEqual(events, [
+    { kind: "change", val: "pro" },
+    { kind: "change", val: "team" },
+  ]);
+
+  events.length = 0;
+  const coveredFile = path.join(dir, "covered.json");
+  await writeFile(coveredFile, JSON.stringify({
+    url: `${baseUrl}/covered`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "select", selector: "#plan", value: "pro", timeout: 200, pause: 0 }],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", coveredFile, "--out", path.join(dir, "covered"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "covered select", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "STEP_TIMEOUT");
+      assert.equal(report.error.diagnostics.coveredBy?.selector, "#overlay");
+      return true;
+    },
+  );
+  assert.deepEqual(events, [], "covered select must not trigger change or click overlay");
+});
