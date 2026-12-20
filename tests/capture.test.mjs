@@ -3285,6 +3285,26 @@ test("capture blocks popup tabs without hanging on primary close, keeps verified
   assert.equal(immediateClose.story.steps[0].frame, "#child");
   assert.equal(immediateClose.story.steps[0].name, "Child Act");
 
+  // A closing page can reject frameElement evaluation before Playwright
+  // marks the frame detached. Use only the verified click-time snapshot.
+  const closeDuringLookup = await runCaptureSession({
+    url: `${base}/close-after-iframe`,
+    headless: true,
+    onReady: async ({ page }) => {
+      const child = page.frames().find(frame => frame !== page.mainFrame());
+      const closed = page.waitForEvent("close");
+      child.frameElement = async () => {
+        await closed;
+        throw new Error("Target page, context or browser has been closed");
+      };
+      await page.frameLocator("#child").locator("#child-act").click();
+      await page.close();
+    },
+  });
+  assert.deepEqual(closeDuringLookup.story.steps.map(({ action, frame, name }) => [action, frame, name]), [
+    ["click", "#child", "Child Act"],
+  ]);
+
   // P2-2: out-of-bounds dblclick on documentElement causes zero ReferenceError pageerrors
   const pageErrors = [];
   await runCaptureSession({

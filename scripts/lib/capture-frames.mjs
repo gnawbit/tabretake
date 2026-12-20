@@ -52,7 +52,8 @@ export async function resolveFrameChainLive(frame, mainFrame) {
         sawDetached = true;
       }
     } catch (error) {
-      if (current.isDetached?.() || DETACHED_ERROR_RE.test(String(error?.message || error || ""))) {
+      // The page can close before Playwright marks its child frames detached.
+      if (current.page().isClosed() || current.isDetached?.() || DETACHED_ERROR_RE.test(String(error?.message || error || ""))) {
         sawDetached = true;
       }
       selector = "";
