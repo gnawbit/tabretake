@@ -47,10 +47,12 @@ export async function watchStatus(page) {
 }
 
 export async function uniqueWaitBounds(locator) {
-  // Playwright's strict locator rejects multiple visible matches. Unlike
-  // waitFor's first(), a camera shot must not silently choose between them.
-  const target = await locator.filter({ visible: true }).elementHandle({ timeout: 100 });
+  // waitFor already succeeded. Snapshot the current matches without polling
+  // for a missing result or timing out a queued query on a busy renderer.
+  const matches = await locator.filter({ visible: true }).elementHandles();
   try {
+    if (matches.length !== 1) return;
+    const [target] = matches;
     const visible = await target.evaluate(el => {
       if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
       const { x, y, width, height } = el.getBoundingClientRect();
@@ -59,7 +61,7 @@ export async function uniqueWaitBounds(locator) {
     // The DOM hit test is local to the frame. Playwright supplies page coordinates.
     if (visible) return await target.boundingBox();
   } finally {
-    await target.dispose();
+    await Promise.all(matches.map(handle => handle.dispose()));
   }
 }
 

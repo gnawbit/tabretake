@@ -43,6 +43,24 @@ test("automatic results respect manual framing, short tails and uncertain announ
   assert.equal(await recordTail(page, 0, Date.now(), page.viewportSize(), async () => ({ ...box, y: 5000 })), undefined);
 });
 
+test("a busy page does not lose a unique result or wait for a missing one", async t => {
+  const page = await browser.newPage();
+  t.after(() => page.close());
+  await page.setContent('<output>Saved</output>');
+  const target = page.locator("output");
+  // A long task can delay the query even though the result is already visible.
+  const busy = page.evaluate(() => {
+    const end = performance.now() + 250;
+    while (performance.now() < end) {}
+  });
+  const [, box] = await Promise.all([busy, uniqueWaitBounds(target)]);
+  assert.ok(box.width > 0);
+  await page.evaluate(() => document.body.append(document.querySelector("output").cloneNode(true)));
+  assert.equal(await uniqueWaitBounds(target), undefined);
+  await page.evaluate(() => document.body.replaceChildren());
+  assert.equal(await uniqueWaitBounds(target), undefined);
+});
+
 test("automatic result shots skip covered or transparent wait targets", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
