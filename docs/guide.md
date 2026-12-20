@@ -341,7 +341,7 @@ Actions: `wait`, `goto`, `click`, `dblclick`, `type`, `select`, `hover`, `focus`
 For actions such as `click`, use `selector`, `role` + `name` (or `text`), `name`, or `text`. For a target inside an iframe, set `frame` to the iframe selector or an array of selectors for nested frames.
 TabRetake tries an explicit `selector` first. Name matching tries exact button and link names, then partial names, then plain text. An explicit `role` limits name matching to that role, with exact names first.
 
-By default, TabRetake takes the first visible match. Narrow the scope when labels repeat. Steps with `within` require exactly one visible list item and one visible control inside it. Otherwise replay stops with `TARGET_AMBIGUOUS`.
+By default, TabRetake takes the first visible match. Narrow the scope when labels repeat. Steps with `within` require exactly one visible list item and one visible control inside it. Steps with `strictTarget: true` require one visible exact match without partial fallback or positional `nth` selectors. Ambiguity in either mode stops replay with `TARGET_AMBIGUOUS`. `type` checks that the target keeps focus before each character and fails with `STEP_FAILED` if focus moves elsewhere.
 
 Tips:
 

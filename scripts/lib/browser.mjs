@@ -350,7 +350,67 @@ export function resolveScope(page, frame) {
   return frames.reduce((scope, selector) => scope.frameLocator(selector), page);
 }
 
+function stripSelectorStrings(selector) {
+  return String(selector || "").replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+}
+
+function hasPositionalNthSelector(selector) {
+  const stripped = stripSelectorStrings(selector);
+  return (
+    /:(?:nth-child|nth-of-type|nth-last-child|nth-last-of-type|nth-match)\s*\(/i.test(stripped) ||
+    /(?:^|>>)\s*nth\s*=/i.test(stripped)
+  );
+}
+
+function strictTargetAmbiguousError(
+  message = "Multiple visible targets match this strictTarget step. Narrow the locator or add a stable within item selector.",
+) {
+  return commandError("TARGET_AMBIGUOUS", message);
+}
+
+function isStrictModeViolation(error) {
+  return /strict mode violation/i.test(String(error?.message || error || ""));
+}
+
+async function runWithStrictGuard(fn) {
+  try {
+    return await fn();
+  } catch (error) {
+    if (isStrictModeViolation(error)) throw strictTargetAmbiguousError();
+    throw error;
+  }
+}
+
+function buildStrictLocatorCandidates(page, step) {
+  const scope = resolveScope(page, step.frame);
+  if (step.matchText) {
+    const visibleText = scope.getByText(step.matchText, { exact: true }).filter({ visible: true });
+    return [scope.locator(step.selector).filter({ has: visibleText })];
+  }
+  if (step.selector) {
+    return [scope.locator(step.selector)];
+  }
+  if (step.role) {
+    const label = step.name || step.text;
+    return [label ? scope.getByRole(step.role, { name: label, exact: true }) : scope.getByRole(step.role)];
+  }
+  if (step.name || step.text) {
+    const names = [...new Set([step.name, step.text].filter(Boolean))];
+    const controlLocators = names.flatMap((name) => [
+      scope.getByRole("button", { name, exact: true }),
+      scope.getByRole("link", { name, exact: true }),
+    ]);
+    const controls = controlLocators.reduce((acc, cur) => (acc ? acc.or(cur) : cur), null);
+    const texts = names
+      .map((name) => scope.getByText(name, { exact: true }))
+      .reduce((acc, cur) => (acc ? acc.or(cur) : cur), null);
+    return [controls, texts].filter(Boolean);
+  }
+  return [];
+}
+
 export function buildLocatorCandidates(page, step) {
+  if (step.strictTarget) return buildStrictLocatorCandidates(page, step);
   const scope = resolveScope(page, step.frame);
   if (step.matchText) {
     const visibleText = scope.getByText(step.matchText, { exact: true }).filter({ visible: true });
@@ -387,6 +447,23 @@ async function sleep(ms) {
 
 export async function findFirstMatchingLocator(page, step) {
   if ("within" in step) return resolveLocator(page, step, { timeout: 0 }).catch(() => null);
+  if (step.strictTarget) {
+    if (hasPositionalNthSelector(step.selector)) return null;
+    for (const locator of buildStrictLocatorCandidates(page, step)) {
+      try {
+        const visible = locator.filter({ visible: true });
+        const visibleCount = await visible.count();
+        if (visibleCount > 1) return null;
+        if (visibleCount === 1) return visible;
+        const totalCount = await locator.count();
+        if (totalCount === 1) return locator;
+        if (totalCount > 1) return null;
+      } catch {
+        // try the next candidate
+      }
+    }
+    return null;
+  }
   for (const locator of buildLocatorCandidates(page, step)) {
     try {
       if ((await locator.count()) > 0) return locator.first();
@@ -404,6 +481,9 @@ export async function resolveLocator(page, step, { timeout } = {}) {
   if ("within" in step) {
     const fail = () => commandError("TARGET_AMBIGUOUS", "Cannot identify one list item and control. Set within to a stable item selector and check the control inside it.");
     if (!step.within) throw fail();
+    if (step.strictTarget && (hasPositionalNthSelector(step.within) || hasPositionalNthSelector(step.selector))) {
+      throw fail();
+    }
     const scope = resolveScope(page, step.frame);
     const item = scope.locator(step.within).filter({ visible: true });
     let control = step.selector === ":scope" ? item : step.selector ? item.locator(step.selector)
@@ -437,6 +517,30 @@ export async function resolveLocator(page, step, { timeout } = {}) {
   // Older captures have no item identity to check after rows are reordered.
   if (/(?:^|>\s*)(?:li|tr)(?:\.[\w-]+)*:nth-of-type\(\d+\)/i.test(step.selector || "")) {
     throw commandError("TARGET_AMBIGUOUS", "This story identifies a list item by its position. Recapture the step or specify within and a control relative to it.");
+  }
+  if (step.strictTarget) {
+    if (hasPositionalNthSelector(step.selector)) {
+      throw strictTargetAmbiguousError(
+        "This strictTarget step uses a positional selector. Use an exact accessible name, a stable selector, or within.",
+      );
+    }
+    const candidates = buildStrictLocatorCandidates(page, step).map((locator) => locator.filter({ visible: true }));
+    for (let attempt = 0; ; attempt += 1) {
+      for (const visible of candidates) {
+        let count = 0;
+        try {
+          count = await visible.count();
+        } catch {
+          count = 0;
+        }
+        if (count > 1) throw strictTargetAmbiguousError();
+        if (count === 1) return visible;
+      }
+      const left = deadline - Date.now();
+      if (left <= 0 || page.isClosed?.()) break;
+      await sleep(Math.min(left, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
+    }
+    throw Object.assign(new Error("Could not find a visible element for this step."), { code: "TARGET_NOT_FOUND" });
   }
   const candidates = buildLocatorCandidates(page, step).map((locator) => locator.filter({ visible: true }));
   for (let attempt = 0; ; attempt += 1) {
@@ -534,115 +638,352 @@ async function canClickMovingTarget(locator, position, unstable, timeout) {
     const y = pos ? pos.y + parseFloat(style.borderTopWidth) : r.height / 2;
     const top = el.ownerDocument.elementFromPoint(r.left + x, r.top + y);
     return Boolean(top && el.contains(top));
-  }, { pos: position, unstable }, { timeout }).catch(() => false);
+  }, { pos: position, unstable }, { timeout }).catch((error) => {
+    if (isStrictModeViolation(error)) throw strictTargetAmbiguousError();
+    return false;
+  });
 }
 
 export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1, position } = {}) {
-  const isDouble = clickCount === 2;
-  const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
-  const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, position, ...opts }) : locator.click({ delay: 70, position, ...opts }));
+  return runWithStrictGuard(async () => {
+    const isDouble = clickCount === 2;
+    const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
+    const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, position, ...opts }) : locator.click({ delay: 70, position, ...opts }));
 
-  // With no previous pointer position there is no path to animate. Let
-  // Playwright wait for the initial target before moving the pointer.
-  const hasOrigin = pointerPositions.has(page);
-  if (hasOrigin) {
-    await locator.waitFor({ state: "visible", timeout: remaining() });
-    await approachTarget(page, locator, position, remaining);
-  } else {
-    await locator.click({ trial: true, position, timeout: remaining() });
-  }
-  // Retry only trial checks. Moving onto the target can start a hover animation.
-  let unstable;
-  try {
-    await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
-  } catch (error) {
-    if (error?.name !== "TimeoutError") throw error;
-    if (!/element is not stable/i.test(String(error.message || ""))) {
-      await locator.click({ trial: true, position, timeout: remaining() });
+    // With no previous pointer position there is no path to animate. Let
+    // Playwright wait for the initial target before moving the pointer.
+    const hasOrigin = pointerPositions.has(page);
+    if (hasOrigin) {
+      await locator.waitFor({ state: "visible", timeout: remaining() });
+      await approachTarget(page, locator, position, remaining);
     } else {
-      unstable = error;
+      await locator.click({ trial: true, position, timeout: remaining() });
     }
-  }
-  if (!unstable) await page.waitForTimeout(Math.min(40, remaining() / 4));
-  const force = await canClickMovingTarget(locator, position, Boolean(unstable), remaining());
-  if (unstable && !force) throw unstable;
-  const point = await measureTarget(locator, position, remaining);
-  // A click can time out while waiting for navigation after the server has
-  // accepted the submission. Give it the remaining budget and dispatch once.
-  const timeoutMs = remaining();
-  try {
-    await performClick({ force, timeout: timeoutMs });
-  } catch (error) {
-    if (error?.name === "TimeoutError") error.clickAttempted = true;
-    throw error;
-  }
-  await page.waitForTimeout(pause);
+    // Retry only trial checks. Moving onto the target can start a hover animation.
+    let unstable;
+    try {
+      await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
+    } catch (error) {
+      if (error?.name !== "TimeoutError") throw error;
+      if (!/element is not stable/i.test(String(error.message || ""))) {
+        await locator.click({ trial: true, position, timeout: remaining() });
+      } else {
+        unstable = error;
+      }
+    }
+    if (!unstable) await page.waitForTimeout(Math.min(40, remaining() / 4));
+    const force = await canClickMovingTarget(locator, position, Boolean(unstable), remaining());
+    if (unstable && !force) throw unstable;
+    const point = await measureTarget(locator, position, remaining);
+    // A click can time out while waiting for navigation after the server has
+    // accepted the submission. Give it the remaining budget and dispatch once.
+    const timeoutMs = remaining();
+    try {
+      await performClick({ force, timeout: timeoutMs });
+    } catch (error) {
+      if (error?.name === "TimeoutError") error.clickAttempted = true;
+      throw error;
+    }
+    await page.waitForTimeout(pause);
 
-  pointerPositions.set(page, point);
-  return point;
+    pointerPositions.set(page, point);
+    return point;
+  });
 }
 
 export function moveAndDblClick(page, locator, pause = 700, timeout = 20000, position) {
   return moveAndClick(page, locator, pause, timeout, { clickCount: 2, position });
 }
 
-export async function clickAndType(page, locator, text, pause = 500, timeout = 20000) {
-  const remaining = createDeadline(timeout, "input");
+const TYPE_CHAR_DELAY_MS = 45;
+const US_ASCII_KEY_CHAR = /^[\x20-\x7e\r\n]$/;
 
-  // A floating label can cover the center of its own input. Aim at exposed
-  // padding if available and keep Playwright's normal actionability checks.
-  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
-  const position = await locator.evaluate(el => {
-    const box = el.getBoundingClientRect();
-    const hit = (x, y) => el.ownerDocument.elementFromPoint(box.left + x, box.top + y);
-    if (hit(box.width / 2, box.height / 2)?.closest("label")?.control !== el) return;
-    const style = getComputedStyle(el);
-    for (const [fx, fy] of [[0.5, 0.8], [0.8, 0.5], [0.2, 0.5], [0.5, 0.2]]) {
-      const x = box.width * fx, y = box.height * fy;
-      if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
+function typeFocusLostError() {
+  return commandError("STEP_FAILED", "Type target lost focus before typing finished.");
+}
+
+async function isTypeTargetFocused(page, targetFrame, controlHandle) {
+  if (page.isClosed?.() || targetFrame.isDetached?.()) return false;
+  try {
+    let frame = page.mainFrame();
+    while (frame && frame !== targetFrame) {
+      const handle = await frame.evaluateHandle(() => {
+        let el = document.activeElement;
+        while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+        return el === document.body || el === document.documentElement ? null : el;
+      });
+      try {
+        const element = handle.asElement();
+        if (!element) return false;
+        const nextFrame = await element.contentFrame();
+        if (!nextFrame) return false;
+        frame = nextFrame;
+      } finally {
+        await handle.dispose().catch(() => {});
+      }
     }
-  }, undefined, { timeout: remaining() });
-  await approachTarget(page, locator, position, remaining);
-  await locator.click({ position, trial: true, timeout: remaining() });
-  const point = await measureTarget(locator, position, remaining);
-  pointerPositions.set(page, point);
-  await locator.click({ position, timeout: remaining() });
-  await page.waitForTimeout(80);
+    if (frame !== targetFrame) return false;
 
-  await locator.fill("", { timeout: remaining() });
-  await page.keyboard.type(text, { delay: 45 });
-  await page.waitForTimeout(pause);
+    return await controlHandle.evaluate((el) => {
+      if (!el.isConnected) return false;
+      if (el.matches?.(":disabled") || el.readOnly) return false;
+      if (el.closest?.('[aria-disabled="true" i]')) return false;
+      if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA" && !el.isContentEditable) return false;
+      const doc = el.ownerDocument;
+      let active = doc.activeElement;
+      while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+      if (!active) return false;
+      if (active === el) return true;
+      if (active === doc.body || active === doc.documentElement) return false;
+      return Boolean(el.isContentEditable) && el.contains(active) && Boolean(active.isContentEditable);
+    });
+  } catch {
+    return false;
+  }
+}
 
-  return point;
+async function installTypeGuards(page, targetFrame, controlHandle) {
+  const targetGuard = await controlHandle.evaluateHandle((el) => {
+    let blocked = false;
+    let targetReceivedInput = false;
+
+    const isExpectedTarget = (event) => {
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      const raw = path[0] || event.target;
+      const target = raw?.nodeType === 1 ? raw : raw?.parentElement;
+      if (!target) return false;
+      if (target === el) return true;
+      return Boolean(el.isContentEditable) && el.contains(target) && Boolean(target.isContentEditable);
+    };
+
+    const onBeforeInput = (event) => {
+      if (isExpectedTarget(event)) {
+        targetReceivedInput = true;
+        return;
+      }
+      blocked = true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    const onKeyPress = (event) => {
+      if (isExpectedTarget(event)) return;
+      blocked = true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    const onKeyUp = (event) => {
+      if (!blocked || isExpectedTarget(event)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    window.addEventListener("beforeinput", onBeforeInput, true);
+    window.addEventListener("keypress", onKeyPress, true);
+    window.addEventListener("keyup", onKeyUp, true);
+
+    return {
+      beginChar() {
+        targetReceivedInput = false;
+      },
+      read() {
+        return { blocked, targetReceivedInput };
+      },
+      dispose() {
+        window.removeEventListener("beforeinput", onBeforeInput, true);
+        window.removeEventListener("keypress", onKeyPress, true);
+        window.removeEventListener("keyup", onKeyUp, true);
+      },
+    };
+  });
+
+  const otherGuards = [];
+  try {
+    for (const frame of page.frames()) {
+      if (frame === targetFrame || frame.isDetached?.()) continue;
+      const guard = await frame.evaluateHandle(() => {
+        let blocked = false;
+        const block = (event) => {
+          blocked = true;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        };
+        const onKeyUp = (event) => {
+          if (!blocked) return;
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        };
+        window.addEventListener("beforeinput", block, true);
+        window.addEventListener("keypress", block, true);
+        window.addEventListener("keyup", onKeyUp, true);
+        return {
+          read() {
+            return { blocked };
+          },
+          dispose() {
+            window.removeEventListener("beforeinput", block, true);
+            window.removeEventListener("keypress", block, true);
+            window.removeEventListener("keyup", onKeyUp, true);
+          },
+        };
+      }).catch(() => null);
+      if (guard) otherGuards.push(guard);
+    }
+  } catch (error) {
+    await targetGuard.evaluate((g) => g.dispose()).catch(() => {});
+    await targetGuard.dispose().catch(() => {});
+    for (const guard of otherGuards) {
+      await guard.evaluate((g) => g.dispose()).catch(() => {});
+      await guard.dispose().catch(() => {});
+    }
+    throw error;
+  }
+
+  return {
+    async beginChar() {
+      try {
+        await targetGuard.evaluate((g) => g.beginChar());
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async read() {
+      let targetState;
+      try {
+        targetState = await targetGuard.evaluate((g) => g.read());
+      } catch {
+        return { blocked: false, targetReceivedInput: false, lost: true };
+      }
+      let blocked = Boolean(targetState.blocked);
+      if (!blocked) {
+        for (const guard of otherGuards) {
+          const state = await guard.evaluate((g) => g.read()).catch(() => null);
+          if (state?.blocked) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      return { blocked, targetReceivedInput: Boolean(targetState.targetReceivedInput), lost: false };
+    },
+    async dispose() {
+      await targetGuard.evaluate((g) => g.dispose()).catch(() => {});
+      await targetGuard.dispose().catch(() => {});
+      for (const guard of otherGuards) {
+        await guard.evaluate((g) => g.dispose()).catch(() => {});
+        await guard.dispose().catch(() => {});
+      }
+    },
+  };
+}
+
+export async function clickAndType(page, locator, text, pause = 500, timeout = 20000) {
+  return runWithStrictGuard(async () => {
+    const remaining = createDeadline(timeout, "input");
+
+    // A floating label can cover the center of its own input. Aim at exposed
+    // padding if available and keep Playwright's normal actionability checks.
+    await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
+    const position = await locator.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const hit = (x, y) => el.ownerDocument.elementFromPoint(box.left + x, box.top + y);
+      if (hit(box.width / 2, box.height / 2)?.closest("label")?.control !== el) return;
+      const style = getComputedStyle(el);
+      for (const [fx, fy] of [[0.5, 0.8], [0.8, 0.5], [0.2, 0.5], [0.5, 0.2]]) {
+        const x = box.width * fx, y = box.height * fy;
+        if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
+      }
+    }, undefined, { timeout: remaining() });
+    await approachTarget(page, locator, position, remaining);
+    await locator.click({ position, trial: true, timeout: remaining() });
+    const point = await measureTarget(locator, position, remaining);
+    pointerPositions.set(page, point);
+    await locator.click({ position, timeout: remaining() });
+    await page.waitForTimeout(80);
+
+    await locator.fill("", { timeout: remaining() });
+    const value = String(text ?? "");
+    if (value.length > 0) {
+      const rawHandle = await locator.elementHandle({ timeout: remaining() });
+      if (!rawHandle) throw typeFocusLostError();
+      let controlHandle = null;
+      try {
+        const resolved = await rawHandle.evaluateHandle((el) => (el.tagName === "LABEL" && el.control ? el.control : el));
+        controlHandle = resolved.asElement();
+        if (!controlHandle) {
+          await resolved.dispose().catch(() => {});
+          throw typeFocusLostError();
+        }
+      } finally {
+        await rawHandle.dispose().catch(() => {});
+      }
+      try {
+        const targetFrame = await controlHandle.ownerFrame();
+        if (!targetFrame) throw typeFocusLostError();
+        const guards = await installTypeGuards(page, targetFrame, controlHandle);
+        try {
+          for (const char of value) {
+            if (!(await guards.beginChar())) throw typeFocusLostError();
+            if (US_ASCII_KEY_CHAR.test(char)) {
+              if (!(await isTypeTargetFocused(page, targetFrame, controlHandle))) throw typeFocusLostError();
+              await page.keyboard.type(char, { delay: TYPE_CHAR_DELAY_MS });
+            } else {
+              // Playwright waits before insertText for non-US-layout characters.
+              // Wait first so focus is verified immediately before insertion.
+              await page.waitForTimeout(TYPE_CHAR_DELAY_MS);
+              if (!(await isTypeTargetFocused(page, targetFrame, controlHandle))) throw typeFocusLostError();
+              await page.keyboard.type(char);
+            }
+            const state = await guards.read();
+            if (state.lost || state.blocked) throw typeFocusLostError();
+            if (!state.targetReceivedInput && !(await isTypeTargetFocused(page, targetFrame, controlHandle))) {
+              throw typeFocusLostError();
+            }
+          }
+        } finally {
+          await guards.dispose();
+        }
+      } finally {
+        await controlHandle.dispose().catch(() => {});
+      }
+    }
+    await page.waitForTimeout(pause);
+
+    return point;
+  });
 }
 
 export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600, timeout = 20000, { from, waypoints } = {}) {
-  const remaining = createDeadline(timeout, "drag");
+  return runWithStrictGuard(async () => {
+    const remaining = createDeadline(timeout, "drag");
 
-  await locator.waitFor({ state: "visible", timeout: remaining() });
-  await approachTarget(page, locator, from, remaining);
-  await locator.hover({ trial: true, position: from, timeout: remaining() });
-  const { x, y } = await measureTarget(locator, from, remaining);
-  const endX = x + Number(dx || 0);
-  const endY = y + Number(dy || 0);
+    await locator.waitFor({ state: "visible", timeout: remaining() });
+    await approachTarget(page, locator, from, remaining);
+    await locator.hover({ trial: true, position: from, timeout: remaining() });
+    const { x, y } = await measureTarget(locator, from, remaining);
+    const endX = x + Number(dx || 0);
+    const endY = y + Number(dy || 0);
 
-  await page.mouse.move(x, y);
-  await page.waitForTimeout(100);
-  await page.mouse.down();
-  try {
-    await page.waitForTimeout(80);
-    for (const point of waypoints ?? []) {
-      await page.mouse.move(x + point.x, y + point.y);
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(100);
+    await page.mouse.down();
+    try {
+      await page.waitForTimeout(80);
+      for (const point of waypoints ?? []) {
+        await page.mouse.move(x + point.x, y + point.y);
+      }
+      await page.mouse.move(endX, endY, { steps: waypoints?.length ? 1 : Number(steps || 24) });
+      pointerPositions.set(page, { x: endX, y: endY });
+      await page.waitForTimeout(120);
+    } finally {
+      await page.mouse.up();
     }
-    await page.mouse.move(endX, endY, { steps: waypoints?.length ? 1 : Number(steps || 24) });
-    pointerPositions.set(page, { x: endX, y: endY });
-    await page.waitForTimeout(120);
-  } finally {
-    await page.mouse.up();
-  }
-  await page.waitForTimeout(pause);
+    await page.waitForTimeout(pause);
 
-  return { x: endX, y: endY };
+    return { x: endX, y: endY };
+  });
 }
 
 async function waitForSelectOption(page, locator, target, remaining) {
@@ -664,7 +1005,8 @@ async function waitForSelectOption(page, locator, target, remaining) {
         }
         return null;
       }, target, { timeout: Math.min(left, 1000) });
-    } catch {
+    } catch (error) {
+      if (isStrictModeViolation(error)) throw strictTargetAmbiguousError();
       matched = null;
     }
     if (matched) return { option: matched, waited: attempt > 0 };
@@ -675,42 +1017,46 @@ async function waitForSelectOption(page, locator, target, remaining) {
 }
 
 export async function selectOption(page, locator, value, pause = 500, timeout = 20000) {
-  const remaining = createDeadline(timeout, "select");
-  const hasOrigin = pointerPositions.has(page);
-  if (hasOrigin) {
-    await locator.waitFor({ state: "visible", timeout: remaining() });
-    await approachTarget(page, locator, undefined, remaining);
-  }
-  await locator.click({ trial: true, timeout: remaining() });
-
-  const target = String(value ?? "");
-  const matched = await waitForSelectOption(page, locator, target, remaining);
-  if (!matched) {
-    throw Object.assign(new Error("Could not find a matching option for select step."), { code: "TARGET_NOT_FOUND" });
-  }
-
-  if (matched.waited) {
+  return runWithStrictGuard(async () => {
+    const remaining = createDeadline(timeout, "select");
+    const hasOrigin = pointerPositions.has(page);
+    if (hasOrigin) {
+      await locator.waitFor({ state: "visible", timeout: remaining() });
+      await approachTarget(page, locator, undefined, remaining);
+    }
     await locator.click({ trial: true, timeout: remaining() });
-  }
-  const prePoint = await measureTarget(locator, undefined, remaining);
-  await approach(page, prePoint.x, prePoint.y, remaining);
-  await page.waitForTimeout(Math.min(100, remaining() / 2));
-  await locator.click({ trial: true, timeout: remaining() });
-  const point = await measureTarget(locator, undefined, remaining);
-  await locator.selectOption(matched.option, { timeout: remaining() });
-  pointerPositions.set(page, point);
-  await page.waitForTimeout(pause);
-  return point;
+
+    const target = String(value ?? "");
+    const matched = await waitForSelectOption(page, locator, target, remaining);
+    if (!matched) {
+      throw Object.assign(new Error("Could not find a matching option for select step."), { code: "TARGET_NOT_FOUND" });
+    }
+
+    if (matched.waited) {
+      await locator.click({ trial: true, timeout: remaining() });
+    }
+    const prePoint = await measureTarget(locator, undefined, remaining);
+    await approach(page, prePoint.x, prePoint.y, remaining);
+    await page.waitForTimeout(Math.min(100, remaining() / 2));
+    await locator.click({ trial: true, timeout: remaining() });
+    const point = await measureTarget(locator, undefined, remaining);
+    await locator.selectOption(matched.option, { timeout: remaining() });
+    pointerPositions.set(page, point);
+    await page.waitForTimeout(pause);
+    return point;
+  });
 }
 
 export async function hover(page, locator, pause = 500, timeout = 20000) {
-  const remaining = createDeadline(timeout, "hover");
+  return runWithStrictGuard(async () => {
+    const remaining = createDeadline(timeout, "hover");
 
-  await locator.waitFor({ state: "visible", timeout: remaining() });
-  const point = await approachTarget(page, locator, undefined, remaining);
-  await locator.hover({ timeout: remaining() });
-  await page.waitForTimeout(pause);
-  return point;
+    await locator.waitFor({ state: "visible", timeout: remaining() });
+    const point = await approachTarget(page, locator, undefined, remaining);
+    await locator.hover({ timeout: remaining() });
+    await page.waitForTimeout(pause);
+    return point;
+  });
 }
 
 export async function loginAndSave(url, {

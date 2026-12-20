@@ -207,6 +207,10 @@
           "minLength": 1,
           "description": "Unique containing item selector. Null flags a captured item that needs a stable identity before replay."
         },
+        "strictTarget": {
+          "type": "boolean",
+          "description": "Require one unique visible exact target match and stop with TARGET_AMBIGUOUS on ambiguity instead of falling back to partial matching or the first match."
+        },
         "role": {
           "type": "string",
           "minLength": 1
@@ -300,6 +304,25 @@
           "then": {
             "properties": { "action": { "enum": ["click", "dblclick", "type", "select", "hover", "focus", "drag"] } },
             "anyOf": [{ "required": ["selector"] }, { "required": ["role", "name"] }, { "required": ["role", "text"] }]
+          }
+        },
+        {
+          "if": { "required": ["strictTarget"] },
+          "then": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "click",
+                  "dblclick",
+                  "type",
+                  "select",
+                  "hover",
+                  "focus",
+                  "drag",
+                  "upload"
+                ]
+              }
+            }
           }
         },
         {

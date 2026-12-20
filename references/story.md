@@ -59,8 +59,11 @@ to that role, exact before partial. Without a role, try exact button/link
 candidates, partial button/link candidates, then plain text (exact before
 partial). This keeps noninteractive headings behind controls. Each candidate
 selects its first visible match; hidden exact matches do not block a visible
-partial match. Use a scoped selector when labels repeat or overlap.
-`type` clears the field before typing.
+partial match. Set `strictTarget: true` on targeting steps to require one
+visible exact match without partial fallback or positional `nth` selectors
+(stopping with `TARGET_AMBIGUOUS` on ambiguity). Use a scoped selector when
+labels repeat or overlap. `type` clears the field before typing and stops with
+`STEP_FAILED` if focus leaves the target mid-entry.
 
 A drag starts at the locator's center by default. Use `from: { "x": 30, "y": 40 }`
 for a start measured in CSS pixels from the top-left of the element's padding box.

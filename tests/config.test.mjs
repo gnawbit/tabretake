@@ -148,3 +148,49 @@ test("upload steps need a target and a file; portrait fullscreen and outro valid
   assert.equal(ok(step, { vertical: { outro: { lines: [] } } }), false);
   assert.equal(ok(step, { scale: 3 }), true);
 });
+
+test("strictTarget validates as a boolean on locator steps and saved records only", () => {
+  const base = { url: "https://example.com" };
+  const inspect = (steps) => inspectConfig({ ...base, steps });
+
+  const validSteps = [
+    { action: "click", role: "button", name: "Open", strictTarget: true },
+    { action: "click", role: "button", name: "Open", strictTarget: false },
+    { action: "dblclick", selector: "#row-btn", strictTarget: true },
+    { action: "type", selector: 'input[name="work_email"]', value: "demo@example.test", strictTarget: true },
+    { action: "select", selector: 'select[name="visibility"]', value: "public", strictTarget: true },
+    { action: "hover", text: "Details", strictTarget: true },
+    { action: "focus", selector: "#summary", strictTarget: true },
+    { action: "drag", selector: "#card", dx: 40, dy: 0, strictTarget: true },
+    { action: "upload", selector: "label.drop", file: "orders.csv", strictTarget: true },
+  ];
+  for (const step of validSteps) {
+    assert.equal(inspect([step]).ok, true, JSON.stringify(step));
+  }
+  assert.equal(
+    inspectConfig({ video: "recording.webm", events: [], config: { ...base, steps: [validSteps[0]] } }).ok,
+    true,
+    "saved record timelines must accept strictTarget steps",
+  );
+
+  for (const badValue of ["true", 1, null]) {
+    const res = inspect([{ action: "click", role: "button", name: "Open", strictTarget: badValue }]);
+    assert.equal(res.ok, false, `strictTarget=${JSON.stringify(badValue)} must fail`);
+    assert.ok(res.errors.some((e) => e.path === "/steps/0/strictTarget"), JSON.stringify(res));
+  }
+
+  for (const step of [
+    { action: "wait", ms: 100, strictTarget: true },
+    { action: "goto", url: "https://example.com/next", strictTarget: true },
+    { action: "scroll", y: 200, strictTarget: true },
+    { action: "press", key: "Enter", strictTarget: true },
+    { action: "waitFor", selector: "#ready", strictTarget: true },
+    { action: "screenshot", file: "shot.png", strictTarget: true },
+  ]) {
+    const res = inspect([step]);
+    assert.equal(res.ok, false, `${step.action} must reject strictTarget`);
+    assert.ok(res.errors.some((e) => e.path === "/steps/0/action"), JSON.stringify(res));
+  }
+
+  assert.equal(inspect([{ action: "click", strictTarget: true }]).ok, false, "strictTarget still requires a locator");
+});

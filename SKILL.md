@@ -27,8 +27,8 @@ to 0.6 seconds before completion. Describe the outcome on a later `focus` step.
 Set `captionDuration` on a step, mark or timeline event
 to specify a positive hold in seconds (default 2.8). A new caption or the clip
 end cuts it short. This does not delay the next action. Exported MP4s are silent.
-For repeated controls, keep the captured `within` item selector. If replay reports
-`TARGET_AMBIGUOUS`, identify a unique item and control before repeating the action.
+For repeated controls, keep the captured `within` item selector or `strictTarget: true`.
+If replay reports `TARGET_AMBIGUOUS`, identify a unique visible target or item before repeating the action.
 
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
@@ -196,7 +196,7 @@ partial files. `schemaVersion` identifies the response format, not the CLI relea
 - `UPLOAD_NOT_ALLOWED` or `UPLOAD_FILE_MISSING` stops the run before navigation.
   Check the approved relative path, file and destination. Never grant approval
   automatically. For `UPLOAD_NO_CHOOSER`, verify the control opens a file chooser.
-- `TARGET_NOT_FOUND`, `STEP_TIMEOUT`, `STEP_FAILED`: inspect `error.step.path`,
+- `TARGET_NOT_FOUND`, `TARGET_AMBIGUOUS`, `STEP_TIMEOUT`, `STEP_FAILED`: inspect `error.step.path`,
   its zero-based index, and `error.diagnostics` (`locator`, `resolved`, `coveredBy`,
   sanitized `page`, `viewport`, `snapshotPath`, `screenshotPath`). Use the returned paths
   to find saved diagnostics. A failed `run` may use a separate take directory.

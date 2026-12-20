@@ -469,3 +469,310 @@ test("record handles async select options and rejects covered selects with STEP_
   );
   assert.deepEqual(events, [], "covered select must not trigger change or click overlay");
 });
+
+test("record enforces strictTarget exact matching, rejects prepended and mid-wait duplicates, and keeps legacy stories working", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-strict-target-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const hits = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/hit") {
+      hits.push(url.searchParams.get("which"));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const helper = `<script>function hit(w){fetch('/hit?which='+encodeURIComponent(w),{keepalive:true})}</script>`;
+    if (url.pathname === "/two-rows") {
+      res.end(`<!doctype html>${helper}<ul><li><button onclick="hit('new')">Open</button></li><li><button onclick="hit('original')">Open</button></li></ul>`);
+    } else if (url.pathname === "/late-exact") {
+      res.end(`<!doctype html>${helper}
+        <button id="start" onclick="setTimeout(()=>document.getElementById('target').hidden=false,350)">Start</button>
+        <button onclick="hit('all')">Open all</button>
+        <button id="target" hidden onclick="hit('exact')">Open</button>`);
+    } else if (url.pathname === "/reordered-hidden") {
+      res.end(`<!doctype html>${helper}<ul><li hidden><button onclick="hit('hidden')">Open</button></li><li><button onclick="hit('other')">Other</button></li><li><button onclick="hit('original')">Open</button></li></ul>`);
+    } else if (url.pathname === "/disabled-dup") {
+      res.end(`<!doctype html>${helper}
+        <button id="start">Start</button>
+        <ul id="u"><li><button id="orig" disabled onclick="hit('original')">Open</button></li></ul>
+        <script>
+          document.getElementById('start').addEventListener('click', () => {
+            setTimeout(() => {
+              const li = document.createElement('li');
+              li.innerHTML = '<button onclick="hit(\\'new\\')">Open</button>';
+              document.getElementById('u').prepend(li);
+            }, 250);
+            setTimeout(() => { document.getElementById('orig').disabled = false; }, 750);
+          });
+        </script>`);
+    } else if (url.pathname === "/disabled-reorder") {
+      res.end(`<!doctype html>${helper}
+        <button id="start">Start</button>
+        <ul id="u" style="list-style:none;padding:0;margin:0"><li id="a"><button id="orig" disabled style="height:40px" onclick="hit('original')">Open</button></li><li id="b"><button style="height:80px">Other</button></li></ul>
+        <script>
+          document.getElementById('start').addEventListener('click', () => {
+            setTimeout(() => { document.getElementById('u').append(document.getElementById('a')); }, 180);
+            setTimeout(() => { document.getElementById('orig').disabled = false; }, 420);
+          });
+        </script>`);
+    } else {
+      res.end("<!doctype html>ok");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const runStory = async (name, pathname, steps) => {
+    const file = path.join(dir, `${name}.json`);
+    const out = path.join(dir, name);
+    await writeFile(file, JSON.stringify({
+      url: `${baseUrl}${pathname}`,
+      viewport: { width: 640, height: 480 },
+      initialWait: 0,
+      tail: 50,
+      steps,
+    }));
+    return exec(process.execPath, [cli, "record", "--config", file, "--out", out, "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    });
+  };
+
+  // 1. Prepended duplicate Open row -> TARGET_AMBIGUOUS, diagnostics include strictTarget:true, 0 requests.
+  hits.length = 0;
+  await assert.rejects(
+    runStory("two-rows", "/two-rows", [{ action: "click", role: "button", name: "Open", strictTarget: true, timeout: 2500, pause: 0 }]),
+    (error) => {
+      const report = parseCliJson(error.stdout, "strictTarget two-rows", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "TARGET_AMBIGUOUS");
+      assert.deepEqual(report.error.diagnostics.locator, { strictTarget: true, role: "button", name: "Open" });
+      return true;
+    },
+  );
+  assert.deepEqual(hits, [], "strictTarget ambiguity must produce zero clicks");
+
+  // 2. Open all visible before exact Open -> waits and clicks exact Open once.
+  hits.length = 0;
+  const lateRes = parseCliJson(
+    (await runStory("late-exact", "/late-exact", [
+      { action: "click", selector: "#start", pause: 0 },
+      { action: "click", role: "button", name: "Open", strictTarget: true, timeout: 3000, pause: 50 },
+    ])).stdout,
+    "strictTarget late-exact",
+  );
+  assert.equal(lateRes.ok, true);
+  assert.deepEqual(hits, ["exact"]);
+
+  // 3. Reordered list with hidden duplicate -> clicks original once.
+  hits.length = 0;
+  const hiddenRes = parseCliJson(
+    (await runStory("reordered-hidden", "/reordered-hidden", [{ action: "click", role: "button", name: "Open", strictTarget: true, timeout: 2000, pause: 50 }])).stdout,
+    "strictTarget reordered-hidden",
+  );
+  assert.equal(hiddenRes.ok, true);
+  assert.deepEqual(hits, ["original"]);
+
+  // 4. Duplicate row prepended while original is disabled -> TARGET_AMBIGUOUS, 0 requests.
+  hits.length = 0;
+  await assert.rejects(
+    runStory("disabled-dup", "/disabled-dup", [
+      { action: "click", selector: "#start", pause: 0 },
+      { action: "click", role: "button", name: "Open", strictTarget: true, timeout: 2500, pause: 0 },
+    ]),
+    (error) => {
+      const report = parseCliJson(error.stdout, "strictTarget disabled-dup", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "TARGET_AMBIGUOUS");
+      return true;
+    },
+  );
+  assert.deepEqual(hits, [], "mid-wait duplicate must produce zero clicks");
+
+  // 5. Reordered while disabled (still unique) -> clicks original once.
+  hits.length = 0;
+  const reorderRes = parseCliJson(
+    (await runStory("disabled-reorder", "/disabled-reorder", [
+      { action: "click", selector: "#start", pause: 0 },
+      { action: "click", role: "button", name: "Open", strictTarget: true, timeout: 2500, pause: 50 },
+    ])).stdout,
+    "strictTarget disabled-reorder",
+  );
+  assert.equal(reorderRes.ok, true);
+  assert.deepEqual(hits, ["original"]);
+
+  // 6. Legacy story without strictTarget still works on Open all + hidden Open.
+  hits.length = 0;
+  const legacyRes = parseCliJson(
+    (await runStory("legacy", "/late-exact", [
+      { action: "click", selector: "#start", pause: 0 },
+      { action: "click", role: "button", name: "Open", timeout: 2000, pause: 50 },
+    ])).stdout,
+    "legacy non-strict",
+  );
+  assert.equal(legacyRes.ok, true);
+  assert.deepEqual(hits, ["all"]);
+});
+
+test("record aborts type on focus theft without leaking to other inputs or submitting", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-type-focus-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const submits = [];
+  const otherLeaks = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/save") {
+      submits.push(url.searchParams.get("v"));
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.pathname === "/leak") {
+      otherLeaks.push(url.searchParams.get("v"));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (url.pathname === "/split-main") {
+      res.end(`<!doctype html>
+        <label>Title<input id="title" oninput="if(this.value.length===2)document.querySelector('#other').focus()"></label>
+        <input id="other" oninput="fetch('/leak?v='+encodeURIComponent(this.value),{keepalive:true})">
+        <button id="save" onclick="fetch('/save?v='+encodeURIComponent(document.querySelector('#title').value+'|'+document.querySelector('#other').value),{keepalive:true})">Save</button>`);
+    } else if (url.pathname === "/split-keydown") {
+      res.end(`<!doctype html>
+        <input id="a">
+        <input id="b" oninput="fetch('/leak?v='+encodeURIComponent(this.value),{keepalive:true})">
+        <button id="save" onclick="fetch('/save?v='+encodeURIComponent(document.querySelector('#a').value+'|'+document.querySelector('#b').value),{keepalive:true})">Save</button>
+        <script>document.getElementById('a').onkeydown = (e) => { if (e.key === 'c') document.getElementById('b').focus(); };</script>`);
+    } else if (url.pathname === "/frame-steal") {
+      res.end(`<!doctype html>
+        <input id="inner-title" oninput="if(this.value.length===2)window.top.document.querySelector('#host-other').focus()">
+        <input id="inner-kd">
+        <button id="save" onclick="fetch('/save?v='+encodeURIComponent(document.querySelector('#inner-title').value+'|'+document.querySelector('#inner-kd').value+'|'+window.top.document.querySelector('#host-other').value),{keepalive:true})">Save</button>
+        <script>document.getElementById('inner-kd').onkeydown = (e) => { if (e.key === 'c') window.top.document.querySelector('#host-other').focus(); };</script>`);
+    } else if (url.pathname === "/split-iframe") {
+      res.end(`<!doctype html>
+        <input id="host-other" oninput="fetch('/leak?v='+encodeURIComponent(this.value),{keepalive:true})">
+        <iframe id="embed" src="/frame-steal" style="width:420px;height:140px;border:0"></iframe>`);
+    } else if (url.pathname === "/frame-ok") {
+      res.end(`<!doctype html><input id="inner-ok">`);
+    } else if (url.pathname === "/normal-ok") {
+      res.end(`<!doctype html>
+        <input id="formatted">
+        <input id="month" oninput="if(this.value.length===2)document.querySelector('#year').focus()">
+        <input id="year">
+        <iframe id="embed" src="/frame-ok" style="width:320px;height:80px;border:0"></iframe>
+        <button id="save">Save</button>
+        <script>
+          const f = document.getElementById("formatted");
+          f.addEventListener("input", () => {
+            const d = f.value.replace(/\\D/g, "").slice(0, 6);
+            f.value = d.length > 3 ? d.slice(0, 3) + "-" + d.slice(3) : d;
+          });
+          document.getElementById("save").addEventListener("click", () => {
+            const inner = document.getElementById("embed").contentDocument.getElementById("inner-ok").value;
+            fetch('/save?v=' + encodeURIComponent(f.value + '|' + document.getElementById("month").value + '|' + document.getElementById("year").value + '|' + inner), { keepalive: true });
+          });
+        </script>`);
+    } else {
+      res.end("<!doctype html>ok");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const runStory = async (name, pathname, steps) => {
+    const file = path.join(dir, `${name}.json`);
+    const out = path.join(dir, name);
+    await writeFile(file, JSON.stringify({
+      url: `${baseUrl}${pathname}`,
+      viewport: { width: 640, height: 480 },
+      initialWait: 0,
+      tail: 50,
+      steps,
+    }));
+    return exec(process.execPath, [cli, "record", "--config", file, "--out", out, "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    });
+  };
+
+  // 1. Main page focus steal: fails at step 0, zero leak into #other, zero /save requests.
+  submits.length = 0;
+  otherLeaks.length = 0;
+  await assert.rejects(
+    runStory("split-main", "/split-main", [
+      { action: "type", selector: "#title", value: "abcdef", pause: 50 },
+      { action: "click", selector: "#save", pause: 50 },
+    ]),
+    (error) => {
+      const report = parseCliJson(error.stdout, "type split-main", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "STEP_FAILED");
+      assert.deepEqual(report.error.step, { index: 0, action: "type", path: "/steps/0" });
+      return true;
+    },
+  );
+  assert.deepEqual(otherLeaks, [], "#other must receive zero leaked characters");
+  assert.deepEqual(submits, [], "save button must never be clicked after type focus loss");
+
+  // 1b. Main page keydown focus steal on both 'abc' (final char) and 'abcdef': zero leak into #b, zero /save requests.
+  for (const sample of ["abc", "abcdef"]) {
+    submits.length = 0;
+    otherLeaks.length = 0;
+    await assert.rejects(
+      runStory(`split-keydown-${sample}`, "/split-keydown", [
+        { action: "type", selector: "#a", value: sample, pause: 30 },
+        { action: "click", selector: "#save", pause: 50 },
+      ]),
+      (error) => {
+        const report = parseCliJson(error.stdout, `type keydown ${sample}`, error);
+        assert.equal(report.ok, false);
+        assert.equal(report.error.code, "STEP_FAILED");
+        assert.deepEqual(report.error.step, { index: 0, action: "type", path: "/steps/0" });
+        return true;
+      },
+    );
+    assert.deepEqual(otherLeaks, [], `#b must receive zero leaked characters on keydown steal (${sample})`);
+    assert.deepEqual(submits, [], `save must never run after keydown steal (${sample})`);
+  }
+
+  // 2. Iframe -> host focus steal (oninput and onkeydown on final char): fails at step 0, zero leak into #host-other, zero /save requests.
+  for (const [caseName, selector, sample] of [
+    ["split-iframe", "#inner-title", "abcdef"],
+    ["split-iframe-kd", "#inner-kd", "abc"],
+  ]) {
+    submits.length = 0;
+    otherLeaks.length = 0;
+    await assert.rejects(
+      runStory(caseName, "/split-iframe", [
+        { action: "type", frame: "#embed", selector, value: sample, pause: 50 },
+        { action: "click", frame: "#embed", selector: "#save", pause: 50 },
+      ]),
+      (error) => {
+        const report = parseCliJson(error.stdout, `type ${caseName}`, error);
+        assert.equal(report.ok, false);
+        assert.equal(report.error.code, "STEP_FAILED");
+        assert.deepEqual(report.error.step, { index: 0, action: "type", path: "/steps/0" });
+        return true;
+      },
+    );
+    assert.deepEqual(otherLeaks, [], `#host-other must receive zero leaked characters (${caseName})`);
+    assert.deepEqual(submits, [], `iframe save must never run after type focus loss (${caseName})`);
+  }
+
+  // 3. Normal formatted input + final-char auto-advance + iframe special-character input succeeds and submits once.
+  submits.length = 0;
+  const okRes = parseCliJson(
+    (await runStory("normal-ok", "/normal-ok", [
+      { action: "type", selector: "#formatted", value: "123456", pause: 0 },
+      { action: "type", selector: "#month", value: "12", pause: 0 },
+      { action: "type", selector: "#year", value: "26", pause: 0 },
+      { action: "type", frame: "#embed", selector: "#inner-ok", value: 'A+B "中文" !', pause: 0 },
+      { action: "click", selector: "#save", pause: 50 },
+    ])).stdout,
+    "normal formatted + iframe type",
+  );
+  assert.equal(okRes.ok, true);
+  assert.deepEqual(submits, ['123-456|12|26|A+B "中文" !']);
+});

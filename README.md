@@ -55,7 +55,7 @@ In 2048, **New Game** moved from below the instructions to the right. The same [
 
 [Before](docs/examples/2048/before.mp4) · [After](docs/examples/2048/after.mp4) · [Read the tutorial](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [Reproduce both takes](docs/examples/2048/README.md)
 
-For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Keep the original export by writing to a new directory.
+For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. Keep the original export by writing to a new directory.
 
 ```bash
 tabretake run --config demo.json --readme --vertical --out take-2
