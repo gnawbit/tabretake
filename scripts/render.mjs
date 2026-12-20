@@ -10,7 +10,8 @@ import { buildCameraFilter } from "./lib/camera.mjs";
 import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer, placeFullscreenCaptions } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter } from "./lib/report.mjs";
-import { beginTake, checkTakeInputConflicts, publishTake } from "./lib/take.mjs";
+import { preflightOutputConflicts } from "./lib/output-paths.mjs";
+import { beginTake, publishTake } from "./lib/take.mjs";
 import { hexToRgb, resolveTheme } from "./lib/themes.mjs";
 
 const LAYOUTS = {
@@ -566,9 +567,25 @@ export async function executeRender(values, {
   let videoPath;
   let videoMeta = null;
 
+  const renderPreflight = (targetOutDir, targetInputs) => preflightOutputConflicts({
+    outDir: targetOutDir,
+    inputs: targetInputs,
+    writesRecord: false,
+    writesRender: true,
+    vertical: Boolean(values.vertical),
+    noGif: Boolean(values["no-gif"]),
+    readme: Boolean(values.readme && !values["no-gif"]),
+  });
+
   if (isMarkConfig) {
     videoPath = videoOverride || path.resolve(path.dirname(configPath), raw.video);
     outDir = values.out ? path.resolve(values.out) : path.resolve(raw.out || "demo");
+    if (!takeDir) {
+      await renderPreflight(outDir, [
+        { path: configPath, label: "the config input" },
+        { path: videoPath, label: "the source video input" },
+      ]);
+    }
     videoMeta = await probeVideoMeta(videoPath);
 
     record = {
@@ -585,21 +602,30 @@ export async function executeRender(values, {
     record = raw;
     outDir = values.out ? path.resolve(values.out) : path.dirname(configPath);
     let recordDir = path.dirname(configPath);
+    let extraRecordInput = null;
 
     if (!raw.video) {
       outDir = values.out ? path.resolve(values.out) : path.resolve("demo");
+      if (!takeDir) {
+        await renderPreflight(outDir, [{ path: configPath, label: "the config input" }]);
+      }
       const recordPath = path.join(outDir, "record.json");
       record = assertConfig(await readConfig(recordPath), { kind: "record" });
       recordDir = outDir;
+      extraRecordInput = { path: recordPath, label: "the recorded timeline input" };
     }
 
     videoPath = path.isAbsolute(record.video)
       ? record.video
       : path.resolve(recordDir, record.video);
-  }
 
-  if (!takeDir) {
-    await checkTakeInputConflicts(outDir, [configPath], { writesRecord: false });
+    if (!takeDir) {
+      await renderPreflight(outDir, [
+        { path: configPath, label: "the config input" },
+        ...(extraRecordInput ? [extraRecordInput] : []),
+        { path: videoPath, label: "the source video input" },
+      ]);
+    }
   }
 
   const hostname =

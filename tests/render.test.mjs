@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -439,4 +439,102 @@ test("fullscreen keeps the opening shot and caps the end card on short clips", {
   assert.ok(text.some(value => value > 180), "the end card must contain visible text");
   await render("--no-captions");
   assert.ok((await corner(poster))[0] > 230, "suppressing portrait text must also suppress the outro");
+});
+
+test("render preflights config, source video, alias, and obsolete export conflicts while permitting record.json", { timeout: 120000 }, async (t) => {
+  const { temp, source } = await createRenderFixture(t);
+
+  // 1) Config file named poster.png inside --out rejected before FFmpeg; file preserved & no take dir created.
+  const cfgOut = path.join(temp, "cfg-conflict");
+  await mkdir(cfgOut, { recursive: true });
+  const cfgNamedPoster = path.join(cfgOut, "poster.png");
+  const cfgBody = JSON.stringify({ video: source, marks: [] }, null, 2);
+  await writeFile(cfgNamedPoster, cfgBody);
+  await assert.rejects(
+    exec(process.execPath, [cli, "render", "--config", cfgNamedPoster, "--out", cfgOut, "--no-gif", "--no-captions", "--json"], {
+      windowsHide: true, timeout: 30000,
+    }),
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.code, "OUTPUT_CONFLICT");
+      assert.match(detail.message, /poster\.png/i);
+      return true;
+    },
+  );
+  assert.equal(await readFile(cfgNamedPoster, "utf8"), cfgBody);
+  assert.deepEqual((await readdir(cfgOut)).filter((name) => name.startsWith(".tabretake-")), []);
+
+  // 2) Source video colliding with demo-16x9.mp4 (direct and via directory alias) rejected before FFmpeg; video bytes intact.
+  const vidReal = path.join(temp, "vid-real");
+  const vidAlias = path.join(temp, "vid-alias");
+  await mkdir(vidReal, { recursive: true });
+  await symlink(vidReal, vidAlias, process.platform === "win32" ? "junction" : "dir");
+  const targetVideo = path.join(vidReal, "demo-16x9.mp4");
+  await copyFile(source, targetVideo);
+  const videoBefore = await readFile(targetVideo);
+  const marksFile = path.join(vidReal, "marks.json");
+  await writeFile(marksFile, JSON.stringify({ video: "demo-16x9.mp4", marks: [] }));
+  for (const outArg of [vidReal, vidAlias]) {
+    await assert.rejects(
+      exec(process.execPath, [cli, "render", "--config", marksFile, "--out", outArg, "--no-gif", "--no-captions", "--json"], {
+        windowsHide: true, timeout: 30000,
+      }),
+      (error) => {
+        const detail = JSON.parse(error.stdout).error;
+        assert.equal(detail.code, "OUTPUT_CONFLICT");
+        assert.match(detail.message, /demo-16x9\.mp4/i);
+        return true;
+      },
+    );
+  }
+  assert.equal(videoBefore.equals(await readFile(targetVideo)), true);
+  assert.deepEqual((await readdir(vidReal)).filter((name) => name.startsWith(".tabretake-")), []);
+
+  // 3) Input video that matches an obsolete export owned by previous last-success.json is protected before FFmpeg.
+  const obsOut = path.join(temp, "obs-conflict");
+  await mkdir(obsOut, { recursive: true });
+  const prevVerticalVideo = path.join(obsOut, "demo-9x16.mp4");
+  await copyFile(source, prevVerticalVideo);
+  await writeFile(path.join(obsOut, "last-success.json"), JSON.stringify({
+    artifacts: [{ kind: "video", path: "demo-9x16.mp4", layout: "vertical" }],
+  }));
+  const obsMarks = path.join(obsOut, "marks.json");
+  await writeFile(obsMarks, JSON.stringify({ video: "demo-9x16.mp4", marks: [] }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "render", "--config", obsMarks, "--out", obsOut, "--no-gif", "--no-captions", "--json"], {
+      windowsHide: true, timeout: 30000,
+    }),
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.code, "OUTPUT_CONFLICT");
+      assert.match(detail.message, /demo-9x16\.mp4/i);
+      return true;
+    },
+  );
+  assert.equal(videoBefore.equals(await readFile(prevVerticalVideo)), true);
+
+  // 4) Legitimate render --config <out>/record.json --out <out> and render --config <out>/story.json --out <out> succeed cleanly.
+  const legitOut = path.join(temp, "legit-record");
+  await mkdir(legitOut, { recursive: true });
+  const recordingPath = path.join(legitOut, "recording.webm");
+  await copyFile(source, recordingPath);
+  const recordPath = path.join(legitOut, "record.json");
+  const recordBody = JSON.stringify({ video: "recording.webm", events: [] }, null, 2);
+  await writeFile(recordPath, recordBody);
+  const storyConfigPath = path.join(legitOut, "story.json");
+  await writeFile(storyConfigPath, JSON.stringify({
+    url: "https://example.com",
+    steps: [{ action: "wait", ms: 10 }],
+  }));
+
+  for (const cfg of [recordPath, storyConfigPath]) {
+    const { stdout } = await exec(
+      process.execPath,
+      [cli, "render", "--config", cfg, "--out", legitOut, "--no-gif", "--no-captions", "--json"],
+      { windowsHide: true, timeout: 60000 },
+    );
+    assert.equal(JSON.parse(stdout).ok, true);
+    assert.equal(await readFile(recordPath, "utf8"), recordBody);
+    assert.ok((await stat(path.join(legitOut, "demo-16x9.mp4"))).size > 0);
+  }
 });

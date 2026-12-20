@@ -1,10 +1,12 @@
 import path from "node:path";
 import { lstat, readdir, rmdir } from "node:fs/promises";
+import { preflightOutputConflicts } from "./lib/output-paths.mjs";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
-import { beginTake, checkReadmeOutputs, checkTakeInputConflicts } from "./lib/take.mjs";
+import { beginTake } from "./lib/take.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
+import { isUploadPath } from "./lib/uploads.mjs";
 import { executeRecord } from "./record.mjs";
 import { checkRenderDependencies, executeRender } from "./render.mjs";
 
@@ -27,13 +29,31 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     return { ...rendered.summary, outputPath: rendered.outputPath };
   }
   const out = path.resolve(values.out || raw.out || "demo");
-  const screenshots = raw.steps.filter(step => step.action === "screenshot" && step.file)
-    .map(step => path.join(out, step.file));
-  const inputs = [configPath, ...screenshots];
-  await checkTakeInputConflicts(out, inputs, { writesRecord: true });
-  if (values.readme) {
-    await checkReadmeOutputs(out, values.vertical, inputs);
-  }
+  const uploadInputs = raw.steps
+    .filter((step) => step.action === "upload" && typeof step.file === "string" && isUploadPath(step.file))
+    .map((step) => ({ path: path.resolve(path.dirname(configPath), step.file), label: "upload input" }));
+  const inputs = [
+    { path: configPath, label: "the input story config" },
+    ...uploadInputs,
+    ...(!values.login && values["storage-state"]
+      ? [{ path: path.resolve(values["storage-state"]), label: "storage-state input" }]
+      : []),
+  ];
+  const extraOutputs = values.login
+    ? [{ path: path.resolve(values["save-state"] || "auth.json"), label: "login state file" }]
+    : [];
+  await preflightOutputConflicts({
+    outDir: out,
+    inputs,
+    extraOutputs,
+    steps: raw.steps,
+    writesRecord: true,
+    writesRender: true,
+    vertical: Boolean(values.vertical),
+    noGif: Boolean(values["no-gif"]),
+    readme: Boolean(values.readme && !values["no-gif"]),
+    confineScreenshots: true,
+  });
   try {
     await checkRenderDependencies();
   } catch (error) {

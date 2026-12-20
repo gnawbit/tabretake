@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -297,4 +298,134 @@ test("run supports marks configs directly and validates before running", async (
   assert.equal(result.ok, true);
   assert.equal(result.eventCount, undefined);
   assert.ok(result.artifacts.some((a) => a.kind === "video" && a.layout === "landscape"));
+});
+
+test("post-submit ENOSPC writing temp record.json reports save stage and preserved video without suggesting retry run", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-enospc-save-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const hits = [];
+  const server = createServer((req, res) => {
+    if (req.url.startsWith("/hit?")) {
+      hits.push(req.url.slice(5));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end('<!doctype html><button id="a" onclick="fetch(\'/hit?done\',{keepalive:true})">Save</button>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const storyPath = path.join(dir, "captured.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 200,
+    steps: [{ action: "click", selector: "#a", pause: 100 }],
+  }, null, 2));
+
+  const enospcPreload = `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const origWriteFile = fs.writeFile;
+    fs.writeFile = async (...args) => {
+      if (path.basename(String(args[0])).startsWith(".record.json.")) {
+        throw Object.assign(new Error("simulated disk full"), { code: "ENOSPC" });
+      }
+      return origWriteFile(...args);
+    };
+    syncBuiltinESMExports();
+  `;
+
+  // 1) runCapturedStory (capture --run path) must NOT fall back to stage: "replay" or Retry: tabretake run.
+  const captureOut = path.join(dir, "capture-out");
+  const captureUrl = new URL("../scripts/capture.mjs", import.meta.url).href;
+  const reportUrl = new URL("../scripts/lib/report.mjs", import.meta.url).href;
+  const runner = `
+    import { runCapturedStory } from ${JSON.stringify(captureUrl)};
+    import { errorReport } from ${JSON.stringify(reportUrl)};
+    try {
+      await runCapturedStory({ "media-out": ${JSON.stringify(captureOut)}, "no-gif": true, "no-captions": true }, {
+        reporter: { log() {}, warn() {} },
+        storyPath: ${JSON.stringify(storyPath)},
+      });
+    } catch (error) {
+      console.log(JSON.stringify({
+        code: error.code,
+        stage: error.stage,
+        recovery: error.recovery,
+        hint: error.hint,
+        report: errorReport("capture", error),
+      }));
+      process.exitCode = 1;
+    }
+  `;
+
+  let captureDetail;
+  await assert.rejects(
+    exec(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(enospcPreload)}`,
+      "--input-type=module",
+      "-e", runner,
+    ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+    (error) => {
+      captureDetail = JSON.parse(String(error.stdout).trim());
+      return true;
+    },
+  );
+  assert.deepEqual(hits, ["done"], "browser action actually submitted before ENOSPC");
+  assert.equal(captureDetail.code, "RECORD_SAVE_FAILED");
+  assert.equal(captureDetail.stage, "save");
+  assert.equal(captureDetail.recovery?.actionsExecuted, true);
+  assert.equal(captureDetail.recovery?.command, undefined, "must not suggest replay run command");
+  assert.equal(captureDetail.recovery?.args, undefined);
+  assert.equal(captureDetail.recovery?.storyPath, storyPath);
+  assert.ok(captureDetail.recovery?.stageDir && existsSync(captureDetail.recovery.stageDir));
+  assert.ok(captureDetail.recovery?.videoPath && existsSync(captureDetail.recovery.videoPath));
+  assert.ok((await stat(captureDetail.recovery.videoPath)).size > 100);
+  assert.match(captureDetail.hint, /Browser actions already ran/);
+  assert.ok(captureDetail.hint.includes(captureDetail.recovery.videoPath));
+  assert.ok(captureDetail.hint.includes(JSON.stringify(storyPath)));
+  assert.doesNotMatch(captureDetail.hint, /Retry:|tabretake run|tabretake render/);
+  assert.equal(captureDetail.report.ok, false);
+  assert.equal(captureDetail.report.error.code, "RECORD_SAVE_FAILED");
+  assert.equal(captureDetail.report.error.recovery.command, undefined);
+  assert.equal(captureDetail.report.error.recovery.args, undefined);
+  assert.equal(captureDetail.report.error.recovery.videoPath, captureDetail.recovery.videoPath);
+
+  // 2) CLI `tabretake run` tested in both human-readable and --json modes.
+  for (const mode of ["text", "json"]) {
+    const out = path.join(dir, `cli-run-${mode}`);
+    await assert.rejects(
+      exec(process.execPath, [
+        "--import", `data:text/javascript,${encodeURIComponent(enospcPreload)}`,
+        cli, "run", "--config", storyPath, "--out", out, "--no-gif", "--no-captions",
+        ...(mode === "json" ? ["--json"] : []),
+      ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+      (error) => {
+        assert.equal(error.code, 1);
+        if (mode === "json") {
+          const parsed = JSON.parse(error.stdout);
+          assert.equal(parsed.ok, false);
+          assert.equal(parsed.error.code, "RECORD_SAVE_FAILED");
+          assert.equal(parsed.error.recovery.actionsExecuted, true);
+          assert.equal(parsed.error.recovery.command, undefined);
+          assert.equal(parsed.error.recovery.args, undefined);
+          assert.ok(parsed.error.recovery.videoPath && existsSync(parsed.error.recovery.videoPath));
+          assert.match(parsed.error.hint, /Browser actions already ran/);
+          assert.doesNotMatch(parsed.error.hint, /Retry:|tabretake run|tabretake render/);
+        } else {
+          assert.match(error.stderr, /Error: Failed to save recording outputs: simulated disk full/);
+          assert.match(error.stderr, /Hint: .*Browser actions already ran/);
+          assert.match(error.stderr, /recording\.webm/);
+          assert.doesNotMatch(error.stderr, /Retry:|tabretake run|tabretake render/);
+        }
+        return true;
+      },
+    );
+  }
+  assert.equal(hits.length, 3);
 });

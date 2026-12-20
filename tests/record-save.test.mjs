@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { preflightOutputConflicts } from "../scripts/lib/output-paths.mjs";
 import { acquirePublishLock } from "../scripts/lib/publish-lock.mjs";
 import { createRecordStage, publishRecordStage, stageRecordJsonFile, stageVideoFile } from "../scripts/lib/record-save.mjs";
+import { errorReport } from "../scripts/lib/report.mjs";
 import { executeRecord } from "../scripts/record.mjs";
 
+const exec = promisify(execFile);
+const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
 const silentReporter = { log() {}, warn() {} };
 
 async function startFixtureServer(t) {
@@ -507,14 +514,20 @@ test("failed restore-staged omits false complete-stage recovery and preserves pr
     },
   );
   assert.equal(restoreErr.code, "RECORD_SAVE_FAILED");
-  assert.equal(restoreErr.recovery, undefined, "must not emit render recovery when stage video is missing");
-  assert.doesNotMatch(`${restoreErr.message}\n${restoreErr.hint}`, /Complete new recording preserved/);
+  assert.equal(restoreErr.stage, "save");
+  assert.equal(restoreErr.recovery?.actionsExecuted, true);
+  assert.equal(restoreErr.recovery?.command, undefined, "must not emit render or run recovery command when stage video is missing");
+  assert.equal(restoreErr.recovery?.args, undefined);
+  assert.doesNotMatch(`${restoreErr.message}\n${restoreErr.hint}`, /Complete new recording preserved|tabretake render|tabretake run/);
+  assert.match(restoreErr.hint, /actions already ran/i);
   const stages = (await readdir(outRestoreFail)).filter((name) => name.startsWith(".tabretake-take-"));
   assert.equal(stages.length, 1);
   const stageDir = path.join(outRestoreFail, stages[0]);
+  assert.equal(restoreErr.recovery?.stageDir, stageDir);
   assert.equal(existsSync(path.join(stageDir, "recording.webm")), false);
   const backupDirs = (await readdir(stageDir)).filter((name) => name.startsWith(".previous-"));
   assert.equal(backupDirs.length, 1);
+  assert.equal(restoreErr.recovery?.backupDir, path.join(stageDir, backupDirs[0]));
   assert.ok(`${restoreErr.message}\n${restoreErr.hint}`.includes(path.join(stageDir, backupDirs[0])));
 
   // 2) lock.release() failure must never mask the primary publish error.
@@ -620,4 +633,232 @@ test("leading-slash screenshot paths stay inside outDir matching path.join seman
     executeRecord({ config: conflictStory, out: outDir }, { reporter: silentReporter }),
     { code: "OUTPUT_CONFLICT" },
   );
+});
+
+test("save failures emit accurate save stage, recovery metadata, and render-only recovery when timeline is intact", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-recsave-recovery-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { url, getVisits } = await startFixtureServer(t);
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 80,
+    steps: [
+      { action: "click", selector: "#go", pause: 20 },
+      { action: "screenshot", file: "shot.png" },
+    ],
+  }));
+
+  // 1) ENOSPC writing temp record.json: both human-readable and --json CLI modes report save stage,
+  //    video/stage/screenshot locations, actions already ran, and NO command/args or retry run hint.
+  for (const mode of ["text", "json"]) {
+    const out = path.join(dir, `enospc-${mode}`);
+    const preload = `
+      import fs from "node:fs/promises";
+      import path from "node:path";
+      import { syncBuiltinESMExports } from "node:module";
+      const origWriteFile = fs.writeFile;
+      fs.writeFile = async (...args) => {
+        if (path.basename(String(args[0])).startsWith(".record.json.")) {
+          throw Object.assign(new Error("simulated disk full"), { code: "ENOSPC" });
+        }
+        return origWriteFile(...args);
+      };
+      syncBuiltinESMExports();
+    `;
+    const cliArgs = [
+      "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
+      cli, "record", "--config", storyPath, "--out", out,
+      ...(mode === "json" ? ["--json"] : []),
+    ];
+    await assert.rejects(
+      exec(process.execPath, cliArgs, { cwd: dir, windowsHide: true, timeout: 60000 }),
+      (error) => {
+        assert.equal(error.code, 1);
+        if (mode === "json") {
+          const parsed = JSON.parse(error.stdout);
+          assert.equal(parsed.ok, false);
+          assert.equal(parsed.error.code, "RECORD_SAVE_FAILED");
+          assert.equal(parsed.error.recovery.actionsExecuted, true);
+          assert.equal(parsed.error.recovery.command, undefined);
+          assert.equal(parsed.error.recovery.args, undefined);
+          assert.ok(parsed.error.recovery.stageDir && existsSync(parsed.error.recovery.stageDir));
+          assert.ok(parsed.error.recovery.videoPath && existsSync(parsed.error.recovery.videoPath));
+          assert.equal(parsed.error.recovery.screenshots?.length, 1);
+          assert.ok(existsSync(parsed.error.recovery.screenshots[0]));
+          assert.match(parsed.error.hint, /Browser actions already ran/);
+          assert.ok(parsed.error.hint.includes(parsed.error.recovery.videoPath));
+          assert.doesNotMatch(parsed.error.hint, /Retry:|tabretake run|tabretake render/);
+        } else {
+          assert.match(error.stderr, /Error: Failed to save recording outputs: simulated disk full/);
+          assert.match(error.stderr, /Hint: .*Browser actions already ran/);
+          assert.match(error.stderr, /recording\.webm/);
+          assert.doesNotMatch(error.stderr, /Retry:|tabretake run|tabretake render/);
+        }
+        return true;
+      },
+    );
+  }
+
+  // 2) Complete staged timeline preserved (busy lock): provides render-only recovery command that succeeds without hitting the page again.
+  const outBusy = path.join(dir, "busy-render-recovery");
+  await mkdir(outBusy, { recursive: true });
+  const visitsBefore = getVisits();
+  const lock = await acquirePublishLock(outBusy);
+  let busyErr;
+  try {
+    await assert.rejects(
+      executeRecord({ config: storyPath, out: outBusy }, { reporter: silentReporter }),
+      (error) => {
+        busyErr = error;
+        return true;
+      },
+    );
+  } finally {
+    await lock.release();
+  }
+  assert.equal(getVisits(), visitsBefore + 1);
+  assert.equal(busyErr.code, "OUTPUT_BUSY");
+  assert.equal(busyErr.stage, "save");
+  assert.equal(busyErr.recovery?.actionsExecuted, true);
+  assert.equal(busyErr.recovery?.command, "render");
+  assert.deepEqual(busyErr.recovery?.args, ["--config", busyErr.recovery.recordPath]);
+  assert.ok(existsSync(busyErr.recovery.recordPath));
+  assert.ok(existsSync(busyErr.recovery.videoPath));
+  assert.match(busyErr.hint, /Browser actions already ran/);
+  assert.match(busyErr.hint, /tabretake render --config/);
+  assert.doesNotMatch(busyErr.hint, /tabretake run/);
+  const jsonInfo = errorReport("record", busyErr).error;
+  assert.equal(jsonInfo.recovery.command, "render");
+  assert.equal(jsonInfo.recovery.recordPath, busyErr.recovery.recordPath);
+
+  // Render directly from the preserved staged timeline without touching the server again.
+  const recoveredOut = path.join(dir, "recovered-render");
+  const { stdout } = await exec(
+    process.execPath,
+    [cli, busyErr.recovery.command, ...busyErr.recovery.args, "--out", recoveredOut, "--no-gif", "--no-captions", "--json"],
+    { cwd: dir, windowsHide: true, timeout: 60000 },
+  );
+  assert.equal(JSON.parse(stdout).ok, true);
+  assert.equal(getVisits(), visitsBefore + 1, "render-only recovery must not replay browser actions");
+});
+
+test("record and preview preflight reject duplicate screenshots, input overwrites, and path aliases while respecting mode differences", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-recsave-modes-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { url, getVisits } = await startFixtureServer(t);
+
+  const makeStory = (steps) => JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 40,
+    steps,
+  }, null, 2);
+
+  // 1) Duplicate screenshots (relative & case alias) rejected before browser in both record and preview.
+  const dupStory = path.join(dir, "dup.json");
+  await writeFile(dupStory, makeStory([
+    { action: "click", selector: "#go", pause: 0 },
+    { action: "screenshot", file: "shot.png" },
+    { action: "screenshot", file: "sub/../shot.png" },
+  ]));
+  await assert.rejects(executeRecord({ config: dupStory, out: path.join(dir, "out-dup-rec") }, { reporter: silentReporter }), { code: "OUTPUT_CONFLICT" });
+  await assert.rejects(executeRecord({ config: dupStory, out: path.join(dir, "out-dup-prev"), headless: true }, { command: "preview", reporter: silentReporter }), { code: "OUTPUT_CONFLICT" });
+
+  if (process.platform === "win32" || process.platform === "darwin") {
+    const caseDupStory = path.join(dir, "case-dup.json");
+    await writeFile(caseDupStory, makeStory([
+      { action: "screenshot", file: "Shot.png" },
+      { action: "screenshot", file: "shot.png" },
+    ]));
+    await assert.rejects(executeRecord({ config: caseDupStory, out: path.join(dir, "out-case-dup") }, { reporter: silentReporter }), { code: "OUTPUT_CONFLICT" });
+  }
+
+  // 2) Story named recording.webm via junction/symlink alias rejected in record before browser, but allowed in preview (preview does not write recording.webm).
+  const realOut = path.join(dir, "real-out");
+  const aliasOut = path.join(dir, "alias-out");
+  await mkdir(realOut, { recursive: true });
+  await symlink(realOut, aliasOut, process.platform === "win32" ? "junction" : "dir");
+  const storyNamedVideo = path.join(realOut, "recording.webm");
+  const storyBody = makeStory([{ action: "click", selector: "#go", pause: 0 }]);
+  await writeFile(storyNamedVideo, storyBody);
+  await assert.rejects(executeRecord({ config: storyNamedVideo, out: aliasOut }, { reporter: silentReporter }), { code: "OUTPUT_CONFLICT" });
+  assert.equal(await readFile(storyNamedVideo, "utf8"), storyBody);
+
+  // 3) Preview rejects screenshot overwriting its own config file before browser.
+  const previewShotDir = path.join(dir, "preview-shot");
+  await mkdir(previewShotDir, { recursive: true });
+  const previewConfig = path.join(previewShotDir, "story.png");
+  const previewBody = makeStory([
+    { action: "click", selector: "#go", pause: 0 },
+    { action: "screenshot", file: "story.png" },
+  ]);
+  await writeFile(previewConfig, previewBody);
+  await assert.rejects(
+    executeRecord({ config: previewConfig, out: previewShotDir, headless: true }, { command: "preview", reporter: silentReporter }),
+    { code: "OUTPUT_CONFLICT" },
+  );
+  assert.equal(await readFile(previewConfig, "utf8"), previewBody);
+  assert.equal(getVisits(), 0, "all preflight rejections must occur before opening the browser");
+
+  // 4) Mode differences: preview succeeds with config named recording.webm; standalone record succeeds with screenshot poster.png.
+  await executeRecord({ config: storyNamedVideo, out: aliasOut, headless: true }, { command: "preview", reporter: silentReporter });
+  assert.equal(await readFile(storyNamedVideo, "utf8"), storyBody);
+
+  const posterShotStory = path.join(dir, "poster-shot.json");
+  const posterShotOut = path.join(dir, "poster-shot-out");
+  await writeFile(posterShotStory, makeStory([
+    { action: "click", selector: "#go", pause: 0 },
+    { action: "screenshot", file: "poster.png" },
+  ]));
+  const recResult = await executeRecord({ config: posterShotStory, out: posterShotOut }, { reporter: silentReporter });
+  assert.ok(recResult.summary.artifacts.some((a) => a.kind === "screenshot" && a.path === path.join(posterShotOut, "poster.png")));
+  assert.ok((await stat(path.join(posterShotOut, "poster.png"))).size > 100);
+});
+
+test("preflightOutputConflicts validates extraOutputs against inputs, directories, aliases, screenshots, and obsolete exports", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-extra-outputs-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const outDir = path.join(dir, "out");
+  await mkdir(outDir, { recursive: true });
+  const storyPath = path.join(dir, "story.json");
+  const hardlinkPath = path.join(dir, "story-hardlink.json");
+  await writeFile(storyPath, "{}");
+  await link(storyPath, hardlinkPath);
+
+  const existingDir = path.join(dir, "existing-folder");
+  await mkdir(existingDir, { recursive: true });
+
+  for (const badExtra of [storyPath, hardlinkPath, outDir, dir, existingDir]) {
+    await assert.rejects(
+      preflightOutputConflicts({
+        outDir,
+        inputs: [{ path: storyPath, label: "the input story config" }],
+        extraOutputs: [{ path: badExtra, label: "login state file" }],
+        writesRecord: true,
+        writesRender: true,
+      }),
+      { code: "OUTPUT_CONFLICT" },
+    );
+  }
+
+  // Non-conflicting existing regular auth.json inside or outside outDir is allowed.
+  const externalAuth = path.join(dir, "auth.json");
+  const insideAuth = path.join(outDir, "auth.json");
+  await writeFile(externalAuth, "{}");
+  await writeFile(insideAuth, "{}");
+  for (const okExtra of [externalAuth, insideAuth, path.join(dir, "new-auth.json")]) {
+    await preflightOutputConflicts({
+      outDir,
+      inputs: [{ path: storyPath, label: "the input story config" }],
+      extraOutputs: [{ path: okExtra, label: "login state file" }],
+      writesRecord: true,
+      writesRender: true,
+    });
+  }
 });

@@ -2,12 +2,14 @@ import { mkdir } from "node:fs/promises";
 import { prepareUploads } from "./lib/uploads.mjs";
 import path from "node:path";
 import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
+import { isInsideDir, preflightOutputConflicts, resolveScreenshotPath } from "./lib/output-paths.mjs";
 import {
   assertNoOutputConflicts,
   assertNonEmptyFile,
   buildSaveFailureError,
   createFsOps,
   createRecordStage,
+  existingNonEmptyFiles,
   publishRecordStage,
   stageRecordJsonFile,
   stageVideoFile,
@@ -119,8 +121,31 @@ export async function executeRecord(values, { command = "record", reporter = cre
   const theme = resolveTheme(config.brand, values.preset);
 
   const outDir = path.resolve(values.out || config.out || "demo");
+  const extraInputs = [
+    ...[...uploads.values()].map((file) => ({ path: file, label: "upload input" })),
+    ...(!values.login && values["storage-state"]
+      ? [{ path: path.resolve(values["storage-state"]), label: "storage-state input" }]
+      : []),
+  ];
+  const extraOutputs = values.login
+    ? [{ path: path.resolve(values["save-state"] || "auth.json"), label: "login state file" }]
+    : [];
   if (!preview) {
-    await assertNoOutputConflicts({ configPath, outDir, steps, fs });
+    await assertNoOutputConflicts({ configPath, outDir, steps, inputs: extraInputs, extraOutputs, confineScreenshots, fs });
+  } else {
+    await preflightOutputConflicts({
+      outDir,
+      inputs: [
+        ...(configPath ? [{ path: configPath, label: "the input story config" }] : []),
+        ...extraInputs,
+      ],
+      extraOutputs,
+      steps,
+      writesRecord: false,
+      writesRender: false,
+      confineScreenshots: false,
+      fs,
+    });
   }
 
   let storageState = values["storage-state"];
@@ -145,6 +170,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
   let rawDir = null;
   let rawVideoPath = null;
   let recordingReady = false;
+  let stepsCompleted = false;
   let events = [];
   let videoOffset = 0;
   let timelineDuration = 0;
@@ -372,12 +398,13 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "screenshot": {
+            const fallbackName = `shot-${index + 1}-${Date.now()}.png`;
             if (transactional) {
-              const { staged } = await stage.prepareScreenshot(step.file);
+              const { staged } = await stage.prepareScreenshot(step.file || fallbackName);
               await page.screenshot({ path: staged });
             } else {
-              const file = path.join(outDir, step.file || `shot-${Date.now()}.png`);
-              if (confineScreenshots && !file.startsWith(outDir + path.sep)) throw new Error("A take screenshot must be inside the output directory.");
+              const file = resolveScreenshotPath(outDir, step.file || fallbackName);
+              if (confineScreenshots && !isInsideDir(outDir, file)) throw new Error("A take screenshot must be inside the output directory.");
               await mkdir(path.dirname(file), { recursive: true });
               await page.screenshot({ path: file });
               screenshots.push({ kind: "screenshot", path: file });
@@ -427,24 +454,39 @@ export async function executeRecord(values, { command = "record", reporter = cre
       }
     }
 
-    const focus = await recordTail(page, tail, startedAt, viewport, readResult);
-    if (focus) events.push(focus);
-    timelineDuration = (Date.now() - startedAt) / 1000;
+    stepsCompleted = true;
+    try {
+      const focus = await recordTail(page, tail, startedAt, viewport, readResult);
+      if (focus) events.push(focus);
+      timelineDuration = (Date.now() - startedAt) / 1000;
 
-    const video = page.video();
-    await page.close();
-    await context.close();
+      const video = page.video();
+      await page.close();
+      await context.close();
 
-    if (!preview) {
-      if (!video) throw new Error("Playwright did not produce a video");
-      rawVideoPath = await video.path();
-      recordingReady = true;
+      if (!preview) {
+        if (!video) throw new Error("Playwright did not produce a video");
+        rawVideoPath = await video.path();
+        recordingReady = true;
+      }
+    } catch (error) {
+      if (preview) throw error;
+      const validRaw = rawVideoPath ? (await existingNonEmptyFiles([rawVideoPath], fs))[0] : undefined;
+      const shotCandidates = transactional
+        ? stage.getScreenshots().map((shot) => shot.staged)
+        : screenshots.map((shot) => shot.path);
+      const validShots = await existingNonEmptyFiles(shotCandidates, fs);
+      throw buildSaveFailureError(error, {
+        stageDir: transactional ? stage?.dir : (confineScreenshots ? outDir : undefined),
+        rawVideoPath: validRaw,
+        screenshots: validShots,
+      });
     }
   } finally {
     try {
       await browser.close();
     } finally {
-      if (!recordingReady) {
+      if (!recordingReady && !stepsCompleted) {
         if (stage) await stage.cleanup();
         else if (rawDir) await fs.rm(rawDir, { recursive: true, force: true }).catch(() => {});
       }
@@ -477,13 +519,17 @@ export async function executeRecord(values, { command = "record", reporter = cre
     try {
       await stageVideoFile(rawVideoPath, stage.recordingPath, fs);
     } catch (error) {
-      throw buildSaveFailureError(error, { stageDir: stage.dir, rawVideoPath });
+      const validRaw = (await existingNonEmptyFiles([rawVideoPath], fs))[0];
+      const validShots = await existingNonEmptyFiles(stage.getScreenshots().map((shot) => shot.staged), fs);
+      throw buildSaveFailureError(error, { stageDir: stage.dir, rawVideoPath: validRaw, screenshots: validShots });
     }
     await fs.rm(rawDir, { recursive: true, force: true }).catch(() => {});
     try {
       await stageRecordJsonFile(record, stage.recordPath, fs);
     } catch (error) {
-      throw buildSaveFailureError(error, { stageDir: stage.dir, videoPath: stage.recordingPath });
+      const validVideo = (await existingNonEmptyFiles([stage.recordingPath], fs))[0];
+      const validShots = await existingNonEmptyFiles(stage.getScreenshots().map((shot) => shot.staged), fs);
+      throw buildSaveFailureError(error, { stageDir: stage.dir, videoPath: validVideo, screenshots: validShots });
     }
     const published = await publishRecordStage({ stage, outDir, configPath, fs });
     screenshots = published.screenshots;
@@ -495,13 +541,17 @@ export async function executeRecord(values, { command = "record", reporter = cre
       }
       await stageVideoFile(rawVideoPath, recordingPath, fs);
     } catch (error) {
-      throw buildSaveFailureError(error, { rawVideoPath });
+      const validRaw = (await existingNonEmptyFiles([rawVideoPath], fs))[0];
+      const validShots = await existingNonEmptyFiles(screenshots.map((shot) => shot.path), fs);
+      throw buildSaveFailureError(error, { stageDir: outDir, rawVideoPath: validRaw, screenshots: validShots });
     }
     await fs.rm(rawDir, { recursive: true, force: true }).catch(() => {});
     try {
       await stageRecordJsonFile(record, recordPath, fs);
     } catch (error) {
-      throw buildSaveFailureError(error, { videoPath: recordingPath });
+      const validVideo = (await existingNonEmptyFiles([recordingPath], fs))[0];
+      const validShots = await existingNonEmptyFiles(screenshots.map((shot) => shot.path), fs);
+      throw buildSaveFailureError(error, { stageDir: outDir, videoPath: validVideo, screenshots: validShots });
     }
   }
 

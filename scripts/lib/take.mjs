@@ -1,5 +1,14 @@
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  EXPORT_FILE_RE,
+  MANIFEST_FILE,
+  REVIEW_FILES,
+  normalizeKeyCase,
+  pathsReferToSameFile,
+  preflightOutputConflicts,
+  readPreviousManifest,
+} from "./output-paths.mjs";
 import { acquirePublishLock } from "./publish-lock.mjs";
 import { commandError } from "./report.mjs";
 
@@ -8,48 +17,29 @@ export async function beginTake(outDir) {
   return mkdtemp(path.join(outDir, ".tabretake-take-"));
 }
 
-const exportFile = /^(?:demo-(?:16x9|9x16)\.mp4|demo(?:-9x16)?\.gif|poster(?:-9x16)?\.png)$/;
-const manifest = "last-success.json";
-const reviewFiles = new Set(["review.png", "review-9x16.png", "report.json", "embed.md"]);
+const exportFile = EXPORT_FILE_RE;
+const manifest = MANIFEST_FILE;
+const reviewFiles = REVIEW_FILES;
 
 async function previousTake(outDir) {
-  let previous = [];
-  try {
-    previous = JSON.parse(await readFile(path.join(outDir, manifest), "utf8")).artifacts || [];
-  } catch (error) { if (error.code !== "ENOENT") throw error; }
-  const owned = new Set(previous.filter(item => ["review", "report", "embed"].includes(item.kind)).map(item => item.path));
-  return { previous, owned };
+  return readPreviousManifest(outDir);
 }
 
 function outputConflict(file) {
   return commandError("OUTPUT_CONFLICT", `Refusing to overwrite unrelated ${file}. Choose a different output directory.`);
 }
 
-async function sameOutputPath(dest, input) {
-  const resolvedDest = path.resolve(dest);
-  const resolvedInput = path.resolve(input);
-  if (path.relative(resolvedDest, resolvedInput) === "") return true;
-  const [destStat, inputStat] = await Promise.all([
-    stat(resolvedDest).catch(() => null),
-    stat(resolvedInput).catch(() => null),
-  ]);
-  return Boolean(destStat && inputStat && destStat.dev === inputStat.dev && destStat.ino === inputStat.ino);
-}
-
 // Fail before opening a browser or rendering if an input would be overwritten by take outputs.
-export async function checkTakeInputConflicts(outDir, inputs, { writesRecord = false } = {}) {
-  const reserved = writesRecord ? ["record.json", manifest] : [manifest];
-  for (const file of reserved) {
-    const dest = path.join(outDir, file);
-    for (const input of inputs) {
-      if (input && await sameOutputPath(dest, input)) {
-        throw commandError(
-          "OUTPUT_CONFLICT",
-          `The story or config input uses ${file}, which would be overwritten by this take. Rename it or choose a different --out directory.`,
-        );
-      }
-    }
-  }
+export async function checkTakeInputConflicts(outDir, inputs, options = {}) {
+  await preflightOutputConflicts({
+    outDir,
+    inputs,
+    writesRecord: Boolean(options.writesRecord),
+    writesRender: options.writesRender ?? true,
+    vertical: Boolean(options.vertical),
+    noGif: Boolean(options.noGif),
+    readme: Boolean(options.readme),
+  });
 }
 
 // Fail before repeating app actions. publishTake rechecks ownership under the writer lock.
@@ -59,7 +49,7 @@ export async function checkReadmeOutputs(outDir, vertical, inputs) {
     if (!vertical && file === "review-9x16.png") continue;
     const dest = path.join(outDir, file);
     for (const input of inputs) {
-      if (input && await sameOutputPath(dest, input)) {
+      if (input && await pathsReferToSameFile(dest, input)) {
         throw commandError("OUTPUT_CONFLICT", `The story or a screenshot uses ${file}. Rename it before exporting README assets.`);
       }
     }
@@ -79,8 +69,20 @@ export async function publishTake(stage, outDir, artifacts) {
     }
     return { ...artifact, path: file.split(path.sep).join("/") };
   });
+  const seenArtifactKeys = new Set();
+  for (const entry of entries) {
+    const key = normalizeKeyCase(entry.path);
+    if (seenArtifactKeys.has(key)) {
+      throw commandError(
+        "OUTPUT_CONFLICT",
+        `Multiple take artifacts target the same output path (${entry.path}). Rename conflicting screenshots or outputs.`,
+      );
+    }
+    seenArtifactKeys.add(key);
+  }
   const files = new Set(entries.map(entry => entry.path));
   for (const asset of await readdir(path.join(stage, "assets"))) files.add("assets/" + asset);
+  const fileKeys = new Set([...files].map(normalizeKeyCase));
   await writeFile(path.join(stage, manifest), JSON.stringify({ artifacts: entries }, null, 2) + "\n", { flag: "wx" });
   const lock = await acquirePublishLock(outDir);
   const changes = [];
@@ -89,7 +91,7 @@ export async function publishTake(stage, outDir, artifacts) {
   try {
     const { previous, owned } = await previousTake(outDir);
     const obsolete = previous.map(item => item.path).filter(file =>
-      (exportFile.test(file) || (reviewFiles.has(file) && owned.has(file))) && !files.has(file));
+      (exportFile.test(file) || (reviewFiles.has(file) && owned.has(file))) && !fileKeys.has(normalizeKeyCase(file)));
     backups = await mkdtemp(path.join(stage, ".previous-"));
     for (const file of [...new Set([...files, ...obsolete, manifest])]) {
       const dest = path.join(outDir, file);

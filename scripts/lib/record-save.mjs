@@ -1,100 +1,72 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  isInsideDir,
+  pathsReferToSameFile as comparePathsReferToSameFile,
+  preflightOutputConflicts,
+  resolveCanonicalKey,
+  resolvePathIdentity,
+  samePathIdentity,
+} from "./output-paths.mjs";
 import { acquirePublishLock } from "./publish-lock.mjs";
+import { captureReplayCommand } from "./replay-command.mjs";
 import { commandError } from "./report.mjs";
 import { beginTake } from "./take.mjs";
 
 const defaultFsOps = {
-  copyFile,
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rename,
-  rm,
-  stat,
-  writeFile,
+  copyFile: (...args) => copyFile(...args),
+  lstat: (...args) => lstat(...args),
+  mkdir: (...args) => mkdir(...args),
+  mkdtemp: (...args) => mkdtemp(...args),
+  readFile: (...args) => readFile(...args),
+  realpath: (...args) => realpath(...args),
+  rename: (...args) => rename(...args),
+  rm: (...args) => rm(...args),
+  stat: (...args) => stat(...args),
+  writeFile: (...args) => writeFile(...args),
 };
 
 export function createFsOps(overrides) {
   return overrides ? { ...defaultFsOps, ...overrides } : defaultFsOps;
 }
 
-function isInsideDir(baseDir, targetPath) {
-  const rel = path.relative(baseDir, targetPath);
-  return Boolean(rel) && rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
-}
-
-async function resolveCanonicalKey(targetPath, fs) {
-  const resolved = path.resolve(targetPath);
-  let current = resolved;
-  const tail = [];
-  while (true) {
-    try {
-      const real = await fs.realpath(current);
-      const full = tail.length ? path.join(real, ...tail) : real;
-      return process.platform === "win32" || process.platform === "darwin" ? full.toLowerCase() : full;
-    } catch (error) {
-      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") {
-        return process.platform === "win32" || process.platform === "darwin" ? resolved.toLowerCase() : resolved;
-      }
-      const parent = path.dirname(current);
-      if (parent === current) {
-        return process.platform === "win32" || process.platform === "darwin" ? resolved.toLowerCase() : resolved;
-      }
-      tail.unshift(path.basename(current));
-      current = parent;
-    }
-  }
-}
-
 export async function pathsReferToSameFile(a, b, fs = defaultFsOps) {
-  const [statA, statB] = await Promise.all([
-    fs.stat(a).catch(() => null),
-    fs.stat(b).catch(() => null),
-  ]);
-  if (statA && statB && statA.dev === statB.dev && statA.ino === statB.ino && statA.ino !== 0) {
-    return true;
-  }
-  const [keyA, keyB] = await Promise.all([
-    resolveCanonicalKey(a, fs),
-    resolveCanonicalKey(b, fs),
-  ]);
-  return keyA === keyB;
+  return comparePathsReferToSameFile(a, b, fs);
 }
 
-export async function assertNoOutputConflicts({ configPath, outDir, steps, fs = defaultFsOps }) {
-  const recordPath = path.join(outDir, "record.json");
-  const recordingPath = path.join(outDir, "recording.webm");
-  if (configPath) {
-    if (await pathsReferToSameFile(configPath, recordPath, fs)) {
-      throw commandError("OUTPUT_CONFLICT", "Refusing to overwrite the input story config at record.json.", {
-        hint: "Choose a different --out directory or rename the input story file before recording.",
-      });
-    }
-    if (await pathsReferToSameFile(configPath, recordingPath, fs)) {
-      throw commandError("OUTPUT_CONFLICT", "Refusing to overwrite the input story config at recording.webm.", {
-        hint: "Choose a different --out directory or rename the input story file before recording.",
-      });
-    }
-  }
+export async function assertNoOutputConflicts({
+  configPath,
+  outDir,
+  steps,
+  inputs = [],
+  extraOutputs = [],
+  confineScreenshots = false,
+  fs = defaultFsOps,
+}) {
+  await preflightOutputConflicts({
+    outDir,
+    inputs: [
+      ...(configPath ? [{ path: configPath, label: "the input story config" }] : []),
+      ...inputs,
+    ],
+    extraOutputs,
+    steps,
+    writesRecord: true,
+    writesRender: false,
+    confineScreenshots,
+    fs,
+  });
+}
 
-  for (const step of steps) {
-    if (step.action !== "screenshot" || !step.file) continue;
-    const dest = path.join(outDir, step.file);
-    if (configPath && await pathsReferToSameFile(configPath, dest, fs)) {
-      throw commandError("OUTPUT_CONFLICT", `Screenshot ${step.file} would overwrite the input story config.`, {
-        hint: "Choose a different screenshot path or output directory.",
-      });
-    }
-    if (await pathsReferToSameFile(dest, recordPath, fs) || await pathsReferToSameFile(dest, recordingPath, fs)) {
-      throw commandError("OUTPUT_CONFLICT", `Screenshot ${step.file} conflicts with recording output files.`, {
-        hint: "Choose a screenshot filename other than record.json or recording.webm.",
-      });
-    }
+export async function existingNonEmptyFiles(paths, fs = defaultFsOps) {
+  const existing = [];
+  for (const filePath of paths || []) {
+    if (!filePath) continue;
+    const info = await fs.lstat(filePath).catch(() => null);
+    if (info && info.isFile() && info.size > 0) existing.push(filePath);
   }
+  return existing;
 }
 
 export async function assertNonEmptyFile(filePath, label, fs = defaultFsOps) {
@@ -171,8 +143,24 @@ export async function stageRecordJsonFile(record, targetPath, fs = defaultFsOps)
   }
 }
 
-export function buildSaveFailureError(cause, { stageDir, recordPath, videoPath, rawVideoPath, backupDir, rollbackErrors = [], partialStageFiles = [] } = {}) {
-  const notes = [];
+export function buildSaveFailureError(
+  cause,
+  {
+    stageDir,
+    recordPath,
+    videoPath,
+    rawVideoPath,
+    screenshots = [],
+    backupDir,
+    rollbackErrors = [],
+    partialStageFiles = [],
+  } = {},
+) {
+  const screenshotPaths = screenshots.filter(Boolean);
+  const recoverableTimeline = Boolean(recordPath && videoPath);
+  const renderRecovery = recoverableTimeline ? captureReplayCommand({}, { recordPath }) : null;
+
+  const notes = ["Browser actions already ran."];
   if (stageDir && recordPath && videoPath) {
     notes.push(`Complete new recording preserved in ${stageDir} (timeline: ${recordPath}, video: ${videoPath}).`);
   } else if (stageDir && videoPath) {
@@ -181,25 +169,51 @@ export function buildSaveFailureError(cause, { stageDir, recordPath, videoPath, 
     notes.push(`New recording video preserved at ${videoPath}.`);
   } else if (stageDir && partialStageFiles.length > 0) {
     notes.push(`Partial staged files remain in ${stageDir} (${partialStageFiles.join(", ")}).`);
+  } else if (stageDir) {
+    notes.push(`Staging directory preserved at ${stageDir}.`);
   }
   if (rawVideoPath) {
     notes.push(`Raw Playwright video preserved at ${rawVideoPath}.`);
   }
+  if (screenshotPaths.length > 0) {
+    notes.push(`Captured screenshot(s) preserved at ${screenshotPaths.join(", ")}.`);
+  }
   if (backupDir && rollbackErrors.length > 0) {
     notes.push(`Rollback was incomplete; unique backup of previous files kept in ${backupDir}.`);
   }
+  if (renderRecovery) {
+    notes.push("You can render from the preserved timeline without replaying browser actions.");
+  } else {
+    notes.push("No complete record.json timeline was saved; inspect the preserved media, check disk space and permissions, and check or reset app state before recording again.");
+  }
+
   const detail = cause?.message || String(cause);
   const preserveCode = cause?.code === "OUTPUT_BUSY" || cause?.code === "OUTPUT_CONFLICT";
   const code = preserveCode ? cause.code : "RECORD_SAVE_FAILED";
   const message = preserveCode
     ? detail
     : `Failed to save recording outputs: ${detail}`;
-  const hint = [cause?.hint, ...notes].filter(Boolean).join(" ");
-  const recoverableTimeline = Boolean(recordPath && videoPath);
+  const baseHint = [cause?.hint, ...notes].filter(Boolean).join(" ");
+  const hint = renderRecovery ? `${baseHint}\n${renderRecovery.hint}` : baseHint;
+
+  const recovery = {
+    actionsExecuted: true,
+    ...(stageDir ? { stageDir } : {}),
+    ...(recordPath ? { recordPath } : {}),
+    ...(videoPath ? { videoPath } : {}),
+    ...(rawVideoPath ? { rawVideoPath } : {}),
+    ...(screenshotPaths.length > 0 ? { screenshots: screenshotPaths } : {}),
+    ...(backupDir && rollbackErrors.length > 0 ? { backupDir } : {}),
+    ...(partialStageFiles.length > 0 ? { partialStageFiles } : {}),
+    ...(renderRecovery ? { command: renderRecovery.command, args: renderRecovery.args } : {}),
+  };
+
   return commandError(code, message, {
     cause,
-    hint: hint || "Check disk space and permissions for the output directory, then retry.",
-    ...(recoverableTimeline ? { recovery: { command: "render", args: ["--config", recordPath] } } : {}),
+    stage: "save",
+    preserveStage: true,
+    hint,
+    recovery,
   });
 }
 
@@ -251,9 +265,11 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
     const stageVideoValid = await assertNonEmptyFile(stage.recordingPath, "Staged video recording.webm", fs)
       .then(() => true)
       .catch(() => false);
+    const validScreenshots = await existingNonEmptyFiles(screenshotEntries.map((shot) => shot.staged), fs);
     throw buildSaveFailureError(error, {
       stageDir: stage.dir,
       videoPath: stageVideoValid ? stage.recordingPath : undefined,
+      screenshots: validScreenshots,
     });
   }
 
@@ -271,6 +287,7 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
       stageDir: stage.dir,
       recordPath: stage.recordPath,
       videoPath: stage.recordingPath,
+      screenshots: screenshotEntries.map((shot) => shot.staged),
     });
   }
 
@@ -282,10 +299,16 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
     backupDir = await fs.mkdtemp(path.join(stage.dir, ".previous-"));
 
     // Pre-check destinations before moving any file.
+    const seenDestIds = [];
     for (const entry of entries) {
       if (configPath && await pathsReferToSameFile(configPath, entry.dest, fs)) {
         throw commandError("OUTPUT_CONFLICT", `Refusing to overwrite the input story config at ${entry.dest}.`);
       }
+      const destId = await resolvePathIdentity(entry.dest, fs);
+      if (seenDestIds.some((prev) => samePathIdentity(prev, destId))) {
+        throw commandError("OUTPUT_CONFLICT", `Multiple recorded outputs target the same path: ${entry.dest}.`);
+      }
+      seenDestIds.push(destId);
       const info = await fs.lstat(entry.dest).catch((error) => {
         if (error.code === "ENOENT") return null;
         throw error;
@@ -341,6 +364,7 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
     const stageRecordValid = await assertValidRecordJson(stage.recordPath, fs)
       .then(() => true)
       .catch(() => false);
+    const validScreenshots = await existingNonEmptyFiles(screenshotEntries.map((shot) => shot.staged), fs);
     const partialStageFiles = [];
     if (stageRecordValid && !stageVideoValid) partialStageFiles.push(`timeline: ${stage.recordPath}`);
     for (const change of changes) {
@@ -350,6 +374,7 @@ export async function publishRecordStage({ stage, outDir, configPath, fs = defau
       stageDir: stage.dir,
       recordPath: stageVideoValid && stageRecordValid ? stage.recordPath : undefined,
       videoPath: stageVideoValid ? stage.recordingPath : undefined,
+      screenshots: validScreenshots,
       backupDir,
       rollbackErrors,
       partialStageFiles,

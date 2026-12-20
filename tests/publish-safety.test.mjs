@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 import { acquirePublishLock, LOCK_FILE_NAME } from "../scripts/lib/publish-lock.mjs";
@@ -471,4 +471,446 @@ test("capture --run post-publish cleanup failure reports render stage and output
   assert.equal(detail.recovery?.storyPath, storyPath);
   assert.doesNotMatch(detail.hint, /Retry:|tabretake run/, "hint must not tell user to replay captured actions");
   assert.ok(existsSync(path.join(out, "demo-16x9.mp4")), "published video should already exist in outDir");
+});
+
+test("run preflights screenshot, final artifact, input, and path-alias conflicts before browser actions", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preflight-run-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let hits = 0;
+  const server = createServer((req, res) => {
+    hits += 1;
+    res.setHeader("Content-Type", "text/html");
+    res.end('<button id="go" onclick="fetch(\'/clicked\')">Go</button>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const makeStory = (steps) => JSON.stringify({
+    url,
+    viewport: { width: 320, height: 180 },
+    initialWait: 0,
+    tail: 200,
+    steps,
+  }, null, 2);
+
+  // 1) Screenshot poster.png (and relative/leading-slash/case aliases) rejected in run even with --no-gif; existing poster.png preserved.
+  const posterCases = ["poster.png", "./poster.png", "shots/../poster.png", "/poster.png"];
+  if (process.platform === "win32" || process.platform === "darwin") posterCases.push("POSTER.PNG");
+  for (const [i, file] of posterCases.entries()) {
+    const out = path.join(dir, `poster-${i}`);
+    await mkdir(out, { recursive: true });
+    await writeFile(path.join(out, "poster.png"), "OLD_POSTER");
+    const story = path.join(dir, `poster-story-${i}.json`);
+    await writeFile(story, makeStory([
+      { action: "click", selector: "#go", pause: 50 },
+      { action: "screenshot", file },
+    ]));
+    for (const jsonFlag of [true, false]) {
+      await assert.rejects(
+        exec(process.execPath, [
+          cli, "run", "--config", story, "--out", out, "--no-gif", "--no-captions",
+          ...(jsonFlag ? ["--json"] : []),
+        ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+        (error) => {
+          if (jsonFlag) {
+            const detail = JSON.parse(error.stdout).error;
+            assert.equal(detail.code, "OUTPUT_CONFLICT");
+            assert.match(detail.message, /poster\.png/i);
+          } else {
+            assert.match(error.stderr, /Error: .*poster\.png/i);
+          }
+          return true;
+        },
+      );
+    }
+    assert.equal(await readFile(path.join(out, "poster.png"), "utf8"), "OLD_POSTER");
+    assert.deepEqual((await readdir(out)).filter((name) => name.startsWith(".tabretake-")), []);
+  }
+
+  // 2) Story config named recording.webm inside --out, through a directory symlink/junction alias, or via hard link.
+  const realOut = path.join(dir, "real-out");
+  const aliasOut = path.join(dir, "alias-out");
+  await mkdir(realOut, { recursive: true });
+  await symlink(realOut, aliasOut, process.platform === "win32" ? "junction" : "dir");
+  const storyVideoPath = path.join(realOut, "recording.webm");
+  const storyBody = makeStory([{ action: "click", selector: "#go", pause: 50 }]);
+  await writeFile(storyVideoPath, storyBody);
+  const hardlinkStory = path.join(dir, "hardlink-story.json");
+  await link(storyVideoPath, hardlinkStory);
+
+  for (const [cfg, outArg] of [
+    [storyVideoPath, realOut],
+    [storyVideoPath, aliasOut],
+    [hardlinkStory, realOut],
+    ...(process.platform === "win32" || process.platform === "darwin" ? [[path.join(realOut, "RECORDING.WEBM"), realOut]] : []),
+  ]) {
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, "run", "--config", cfg, "--out", outArg, "--no-gif", "--no-captions", "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        const detail = JSON.parse(error.stdout).error;
+        assert.equal(detail.code, "OUTPUT_CONFLICT");
+        assert.match(detail.message, /recording\.webm/i);
+        return true;
+      },
+    );
+    assert.equal(await readFile(storyVideoPath, "utf8"), storyBody, "story named recording.webm must stay intact");
+  }
+  assert.deepEqual((await readdir(realOut)).filter((name) => name.startsWith(".tabretake-")), []);
+
+  // 3) Mode-dependent outputs, assets/, escaping paths, and duplicate screenshots rejected before browser.
+  const modeCases = [
+    { name: "gif-default", flags: [], steps: [{ action: "screenshot", file: "demo.gif" }], match: /demo\.gif/i },
+    { name: "vertical-poster", flags: ["--vertical", "--no-gif"], steps: [{ action: "screenshot", file: "poster-9x16.png" }], match: /poster-9x16\.png/i },
+    { name: "vertical-video", flags: ["--vertical", "--no-gif"], steps: [{ action: "screenshot", file: "demo-9x16.mp4" }], match: /demo-9x16\.mp4/i },
+    { name: "assets-dir", flags: ["--no-gif"], steps: [{ action: "screenshot", file: "assets/shot.png" }], match: /assets/i },
+    { name: "escape-out", flags: ["--no-gif"], steps: [{ action: "screenshot", file: "../escape.png" }], match: /inside the output directory/i },
+    {
+      name: "duplicate-shots",
+      flags: ["--no-gif"],
+      steps: [
+        { action: "screenshot", file: "hero.png" },
+        { action: "screenshot", file: "sub/../hero.png" },
+      ],
+      match: /Duplicate screenshot/i,
+    },
+  ];
+  for (const item of modeCases) {
+    const story = path.join(dir, `${item.name}.json`);
+    const out = path.join(dir, `out-${item.name}`);
+    await writeFile(story, makeStory([{ action: "click", selector: "#go", pause: 50 }, ...item.steps]));
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, "run", "--config", story, "--out", out, "--no-captions", ...item.flags, "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        const detail = JSON.parse(error.stdout).error;
+        assert.equal(detail.code, "OUTPUT_CONFLICT");
+        assert.match(detail.message, item.match);
+        return true;
+      },
+    );
+  }
+  assert.equal(hits, 0, "every preflight conflict must fail before opening the browser");
+
+  // 4) Legitimate run --config <out>/record.json --out <out> (recorded timeline) succeeds and preserves record.json & recording.webm.
+  const validTimelineOut = path.join(dir, "valid-run-timeline");
+  await mkdir(validTimelineOut, { recursive: true });
+  const rawVideo = path.join(validTimelineOut, "recording.webm");
+  await ffmpeg([
+    "-f", "lavfi", "-i", "color=c=navy:s=320x180:r=30:d=0.4",
+    "-c:v", "libvpx", rawVideo,
+  ]);
+  const rawVideoBefore = await readFile(rawVideo);
+  const timelinePath = path.join(validTimelineOut, "record.json");
+  const timelineBody = JSON.stringify({ video: "recording.webm", events: [] }, null, 2);
+  await writeFile(timelinePath, timelineBody);
+  const { stdout } = await exec(process.execPath, [
+    cli, "run", "--config", timelinePath, "--out", validTimelineOut, "--no-gif", "--no-captions", "--json",
+  ], { cwd: dir, windowsHide: true, timeout: 60000 });
+  assert.equal(JSON.parse(stdout).ok, true);
+  assert.equal(await readFile(timelinePath, "utf8"), timelineBody);
+  assert.equal(rawVideoBefore.equals(await readFile(rawVideo)), true);
+
+  // 5) publishTake defense-in-depth rejects duplicate artifact target paths before touching outDir.
+  const dupStage = path.join(dir, ".tabretake-take-dup");
+  const dupOut = path.join(dir, "dup-publish-out");
+  await mkdir(path.join(dupStage, "assets"), { recursive: true });
+  await mkdir(dupOut, { recursive: true });
+  await writeFile(path.join(dupOut, "poster.png"), "KEEP_OLD_POSTER");
+  await writeFile(path.join(dupStage, "poster.png"), "NEW_POSTER");
+  await assert.rejects(
+    publishTake(dupStage, dupOut, [
+      { kind: "screenshot", path: path.join(dupStage, "poster.png") },
+      { kind: "poster", path: path.join(dupStage, "poster.png"), layout: "landscape" },
+    ]),
+    { code: "OUTPUT_CONFLICT" },
+  );
+  assert.equal(await readFile(path.join(dupOut, "poster.png"), "utf8"), "KEEP_OLD_POSTER");
+});
+
+test("login save-state conflicts with story, upload, outputs, and aliases are rejected before login browser opens while normal login succeeds", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-login-preflight-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let hits = 0;
+  const server = createServer((_req, res) => {
+    hits += 1;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end('<!doctype html><button id="go" onclick="document.querySelector(\'#f\').click()">Go</button><input id="f" type="file" hidden>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const loginLog = path.join(dir, "login-calls.log");
+  const hookScript = path.join(dir, "login-hook.mjs");
+  const runnerScript = path.join(dir, "login-runner.mjs");
+  const recordUrl = new URL("../scripts/record.mjs", import.meta.url).href;
+  const runUrl = new URL("../scripts/run.mjs", import.meta.url).href;
+
+  await writeFile(hookScript, `
+    let logFile = "";
+    export function initialize(data) {
+      logFile = data.loginLog;
+    }
+    export async function load(url, context, nextLoad) {
+      const result = await nextLoad(url, context);
+      if (url.endsWith("/scripts/lib/browser.mjs")) {
+        const source = typeof result.source === "string" ? result.source : Buffer.from(result.source).toString("utf8");
+        const marker = "export async function loginAndSave(";
+        const idx = source.indexOf(marker);
+        if (idx >= 0) {
+          const stub = [
+            'import { appendFile as __appendLoginLog, mkdir as __mkdirLogin, writeFile as __writeLoginState } from "node:fs/promises";',
+            'export async function loginAndSave(url, { statePath = path.resolve("auth.json") } = {}) {',
+            '  await __appendLoginLog(' + JSON.stringify(logFile) + ', statePath + "\\\\n");',
+            '  await __mkdirLogin(path.dirname(statePath), { recursive: true });',
+            '  await __writeLoginState(statePath, JSON.stringify({ cookies: [], origins: [{ origin: "http://fixture.invalid", localStorage: [{ name: "demo", value: "fictional" }] }] }, null, 2));',
+            '  return statePath;',
+            '}',
+          ].join("\\n");
+          return { ...result, source: source.slice(0, idx) + stub };
+        }
+      }
+      return result;
+    }
+  `);
+
+  await writeFile(runnerScript, `
+    import { register } from "node:module";
+    const [payloadJson] = process.argv.slice(2);
+    const payload = JSON.parse(payloadJson);
+    register(${JSON.stringify(pathToFileURL(hookScript).href)}, { data: { loginLog: payload.loginLog } });
+    const { executeRecord } = await import(${JSON.stringify(recordUrl)});
+    const { runPipeline } = await import(${JSON.stringify(runUrl)});
+    const reporter = { log() {}, warn() {} };
+    try {
+      if (payload.mode === "run") {
+        await runPipeline(payload.values, { reporter });
+      } else {
+        await executeRecord(payload.values, { command: payload.mode, reporter });
+      }
+      console.log(JSON.stringify({ ok: true }));
+    } catch (error) {
+      console.log(JSON.stringify({ ok: false, code: error.code || null, message: error.message }));
+      process.exitCode = 1;
+    }
+  `);
+
+  const invoke = async ({ mode, cwd, values }) => {
+    await rm(loginLog, { force: true });
+    const hitsBefore = hits;
+    let rawOut = "";
+    try {
+      const { stdout } = await exec(
+        process.execPath,
+        [runnerScript, JSON.stringify({ mode, values, loginLog })],
+        { cwd, windowsHide: true, timeout: 60000 },
+      );
+      rawOut = stdout;
+    } catch (error) {
+      rawOut = String(error.stdout ?? "");
+      if (!rawOut.trim()) {
+        assert.fail(`login-runner crashed without JSON output: ${String(error.stderr ?? error.message)}`);
+      }
+    }
+    const calls = (await readFile(loginLog, "utf8").catch(() => "")).split(/\r?\n/).filter(Boolean);
+    return { ...JSON.parse(rawOut.trim()), loginCalls: calls.length, hitsDelta: hits - hitsBefore };
+  };
+
+  const makeStory = (steps) => JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps,
+  }, null, 2);
+
+  // 1) Default auth.json colliding with --config auth.json in run / record / preview.
+  for (const mode of ["run", "record", "preview"]) {
+    const cdir = path.join(dir, `default-auth-${mode}`);
+    const out = path.join(cdir, "out");
+    await mkdir(cdir, { recursive: true });
+    const authStory = path.join(cdir, "auth.json");
+    const original = makeStory([{ action: "click", selector: "#go", pause: 0 }]);
+    await writeFile(authStory, original);
+
+    const res = await invoke({
+      mode,
+      cwd: cdir,
+      values: { config: authStory, out, login: true, headless: true, "no-gif": true, "no-captions": true },
+    });
+    assert.equal(res.ok, false, `${mode}: default auth.json colliding with config must fail`);
+    assert.equal(res.code, "OUTPUT_CONFLICT");
+    assert.equal(res.loginCalls, 0, `${mode}: must reject before calling loginAndSave`);
+    assert.equal(res.hitsDelta, 0, `${mode}: must reject before opening browser`);
+    assert.equal(await readFile(authStory, "utf8"), original, `${mode}: config auth.json must stay intact`);
+    assert.equal(existsSync(out), false, `${mode}: must not create output dir on preflight conflict`);
+  }
+
+  // 2) --save-state colliding with story via hard link, relative path, and case alias across run / record / preview.
+  for (const mode of ["run", "record", "preview"]) {
+    const cdir = path.join(dir, `story-alias-${mode}`);
+    const out = path.join(cdir, "out");
+    await mkdir(path.join(cdir, "sub"), { recursive: true });
+    const storyPath = path.join(cdir, "story.json");
+    const hardlinkPath = path.join(cdir, "auth-hardlink.json");
+    const original = makeStory([{ action: "click", selector: "#go", pause: 0 }]);
+    await writeFile(storyPath, original);
+    await link(storyPath, hardlinkPath);
+
+    const aliases = [hardlinkPath, path.join(cdir, "sub", "..", "story.json")];
+    if (process.platform === "win32" || process.platform === "darwin") {
+      aliases.push(path.join(cdir, "STORY.JSON"));
+    }
+    for (const saveState of aliases) {
+      const res = await invoke({
+        mode,
+        cwd: cdir,
+        values: { config: storyPath, out, login: true, "save-state": saveState, headless: true, "no-gif": true, "no-captions": true },
+      });
+      assert.equal(res.ok, false, `${mode}: ${saveState} must fail`);
+      assert.equal(res.code, "OUTPUT_CONFLICT");
+      assert.equal(res.loginCalls, 0);
+      assert.equal(res.hitsDelta, 0);
+      assert.equal(await readFile(storyPath, "utf8"), original);
+    }
+  }
+
+  // 3) --save-state colliding with upload input directly, via junction/symlink alias, and via hard link across run / record / preview.
+  for (const mode of ["run", "record", "preview"]) {
+    const cdir = path.join(dir, `upload-alias-${mode}`);
+    const out = path.join(cdir, "out");
+    await mkdir(path.join(cdir, "fixtures"), { recursive: true });
+    const uploadPath = path.join(cdir, "fixtures", "orders.csv");
+    const originalCsv = "id,title\n1,fictional\n";
+    await writeFile(uploadPath, originalCsv);
+    const aliasDir = path.join(cdir, "alias-fixtures");
+    await symlink(path.join(cdir, "fixtures"), aliasDir, process.platform === "win32" ? "junction" : "dir");
+    const hardlinkUpload = path.join(cdir, "orders-link.csv");
+    await link(uploadPath, hardlinkUpload);
+    const storyPath = path.join(cdir, "story.json");
+    await writeFile(storyPath, makeStory([{ action: "upload", selector: "#go", file: "fixtures/orders.csv", pause: 0 }]));
+
+    for (const saveState of [uploadPath, path.join(aliasDir, "orders.csv"), hardlinkUpload]) {
+      const res = await invoke({
+        mode,
+        cwd: cdir,
+        values: {
+          config: storyPath,
+          out,
+          login: true,
+          "save-state": saveState,
+          "allow-upload": ["fixtures/orders.csv"],
+          headless: true,
+          "no-gif": true,
+          "no-captions": true,
+        },
+      });
+      assert.equal(res.ok, false, `${mode}: upload conflict ${saveState} must fail`);
+      assert.equal(res.code, "OUTPUT_CONFLICT");
+      assert.equal(res.loginCalls, 0);
+      assert.equal(res.hitsDelta, 0);
+      assert.equal(await readFile(uploadPath, "utf8"), originalCsv);
+    }
+  }
+
+  // 4) --save-state colliding with screenshots, planned outputs, outDir itself, assets/, or obsolete manifest exports.
+  const outConflictDir = path.join(dir, "out-conflicts");
+  const conflictOut = path.join(outConflictDir, "out");
+  await mkdir(conflictOut, { recursive: true });
+  await writeFile(path.join(conflictOut, "last-success.json"), JSON.stringify({
+    artifacts: [{ kind: "video", path: "demo-9x16.mp4", layout: "vertical" }],
+  }));
+  const shotStory = path.join(outConflictDir, "story.json");
+  await writeFile(shotStory, makeStory([
+    { action: "click", selector: "#go", pause: 0 },
+    { action: "screenshot", file: "shot.png" },
+  ]));
+  for (const [mode, saveState] of [
+    ["run", path.join(conflictOut, "poster.png")],
+    ["run", path.join(conflictOut, "recording.webm")],
+    ["run", path.join(conflictOut, "shot.png")],
+    ["run", path.join(conflictOut, "assets", "auth.json")],
+    ["run", path.join(conflictOut, "demo-9x16.mp4")],
+    ["run", conflictOut],
+    ["record", path.join(conflictOut, "record.json")],
+    ["record", path.join(conflictOut, "shot.png")],
+    ["preview", path.join(conflictOut, "shot.png")],
+  ]) {
+    const res = await invoke({
+      mode,
+      cwd: outConflictDir,
+      values: { config: shotStory, out: conflictOut, login: true, "save-state": saveState, headless: true, "no-gif": true, "no-captions": true },
+    });
+    assert.equal(res.ok, false, `${mode}: save-state=${saveState} must fail`);
+    assert.equal(res.code, "OUTPUT_CONFLICT");
+    assert.equal(res.loginCalls, 0);
+    assert.equal(res.hitsDelta, 0);
+  }
+
+  // 5) Normal login flows MUST NOT be falsely rejected.
+  // 5a: Existing auth.json refreshed with --login --storage-state auth.json --save-state auth.json (preview)
+  const normDir = path.join(dir, "normal-login");
+  await mkdir(normDir, { recursive: true });
+  const normStory = path.join(normDir, "story.json");
+  await writeFile(normStory, makeStory([{ action: "click", selector: "#go", pause: 0 }]));
+  const normAuth = path.join(normDir, "auth.json");
+  await writeFile(normAuth, JSON.stringify({ cookies: [], origins: [] }));
+  const refreshRes = await invoke({
+    mode: "preview",
+    cwd: normDir,
+    values: { config: normStory, out: path.join(normDir, "out-prev"), login: true, "storage-state": normAuth, "save-state": normAuth, headless: true },
+  });
+  assert.equal(refreshRes.ok, true, `refresh login should succeed: ${refreshRes.message}`);
+  assert.equal(refreshRes.loginCalls, 1);
+  assert.equal(refreshRes.hitsDelta, 1);
+  assert.match(await readFile(normAuth, "utf8"), /fictional/);
+
+  // 5b: Default auth.json in cwd with --out . (run) when config is story.json
+  const dotOutDir = path.join(dir, "normal-dot-out");
+  await mkdir(dotOutDir, { recursive: true });
+  const dotStory = path.join(dotOutDir, "story.json");
+  await writeFile(dotStory, makeStory([{ action: "click", selector: "#go", pause: 0 }]));
+  const dotRes = await invoke({
+    mode: "run",
+    cwd: dotOutDir,
+    values: { config: dotStory, out: dotOutDir, login: true, "no-gif": true, "no-captions": true },
+  });
+  assert.equal(dotRes.ok, true, `run --out . --login with distinct story.json should succeed: ${dotRes.message}`);
+  assert.equal(dotRes.loginCalls, 1);
+  assert.equal(dotRes.hitsDelta, 1);
+  assert.ok(existsSync(path.join(dotOutDir, "auth.json")));
+
+  // 5c: --save-state inside outDir with non-conflicting filename (record)
+  const insideOut = path.join(dir, "normal-inside-out");
+  const insideAuth = path.join(insideOut, "session.json");
+  const insideRes = await invoke({
+    mode: "record",
+    cwd: normDir,
+    values: { config: normStory, out: insideOut, login: true, "save-state": insideAuth },
+  });
+  assert.equal(insideRes.ok, true, `record with non-conflicting save-state inside out should succeed: ${insideRes.message}`);
+  assert.equal(insideRes.loginCalls, 1);
+  assert.equal(insideRes.hitsDelta, 1);
+  assert.ok(existsSync(insideAuth));
+
+  // 5d: Story named auth.json WITHOUT --login still works cleanly
+  const noLoginDir = path.join(dir, "no-login-auth-story");
+  await mkdir(noLoginDir, { recursive: true });
+  const noLoginStory = path.join(noLoginDir, "auth.json");
+  const noLoginBody = makeStory([{ action: "click", selector: "#go", pause: 0 }]);
+  await writeFile(noLoginStory, noLoginBody);
+  const noLoginRes = await invoke({
+    mode: "record",
+    cwd: noLoginDir,
+    values: { config: noLoginStory, out: path.join(noLoginDir, "out") },
+  });
+  assert.equal(noLoginRes.ok, true, `record --config auth.json without --login should succeed: ${noLoginRes.message}`);
+  assert.equal(noLoginRes.loginCalls, 0);
+  assert.equal(noLoginRes.hitsDelta, 1);
+  assert.equal(await readFile(noLoginStory, "utf8"), noLoginBody);
 });
