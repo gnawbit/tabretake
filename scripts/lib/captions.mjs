@@ -200,7 +200,7 @@ export async function createCaptionLayers({
 
 // End card for the last seconds of a portrait video: a solid panel in the
 // brand background with up to four centred lines, the first one larger.
-export async function createOutroLayer({ outro, layout, cjkFont, theme, file, durationSec }) {
+export async function createOutroLayer({ outro, layout, cjkFont, theme, file, durationSec, lastMove }) {
   const lines = Array.isArray(outro?.lines) ? outro.lines.slice(0, 4).map(String) : [];
   if (!lines.some((line) => line.trim())) return { layers: [], warnings: [] };
   const sharp = await loadSharp();
@@ -234,10 +234,23 @@ export async function createOutroLayer({ outro, layout, cjkFont, theme, file, du
   await sharp({ create: { width, height, channels: 4, background: { ...hexToRgb(theme.background), alpha: 1 } } })
     .composite(overlays).png().toFile(file);
   const requestedSeconds = outro.seconds ?? 2.5;
-  const seconds = Math.min(requestedSeconds, durationSec / 2);
+  // Keep the last focus visible for half a second after the pan. Respect
+  // the minimum card length unless the clip itself is shorter than a second.
+  const limit = Math.min(requestedSeconds, durationSec / 2);
+  const available = lastMove?.isFocus
+    ? Math.round((durationSec - lastMove.start - lastMove.duration - 0.5) * 1000) / 1000
+    : Infinity;
+  const seconds = Math.min(limit, Math.max(0.5, available));
   if (seconds < requestedSeconds) warnings.push({
     code: "OUTRO_SHORTENED", layout: layout.key, field: "vertical.outro.seconds", requestedSeconds, seconds,
-    hint: "The end card is limited to half the clip. Extend the recording for a longer card.",
+    hint: seconds < limit
+      ? "The end card was shortened for the final focus. Extend the recording for a longer card."
+      : "The end card is limited to half the clip. Extend the recording for a longer card.",
+  });
+  if (seconds > available) warnings.push({
+    code: "OUTRO_COVERS_FOCUS", layout: layout.key, field: "vertical.outro.seconds",
+    timeMs: Math.round(lastMove.start * 1000),
+    hint: "The final focus has less than half a second before the end card. Extend the recording or remove the card.",
   });
   return { layers: [{ file, start: durationSec - seconds, end: durationSec, x: 0, y: 0 }], warnings };
 }

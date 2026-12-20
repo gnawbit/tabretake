@@ -65,7 +65,9 @@ Set `vertical.captionY` to an integer from 0 to 1660 to lock the position.
 Inspect `CAPTION_TARGET_OVERLAP` at the reported time.
 Both layouts accept `vertical.outro.lines` (1–4 lines) and `vertical.outro.seconds`
 (0.5–10, default 2.5). The end card covers at most half the existing clip.
-Check `OUTRO_SHORTENED` when reviewing short videos.
+The renderer shortens the card (`OUTRO_SHORTENED`) to leave 0.5 seconds after
+the final focus settles when possible. Extend the recording or remove the card
+if `OUTRO_COVERS_FOCUS` appears.
 
 Portrait cards fit the source video's aspect ratio between the title and captions.
 Landscape recordings also fit their source aspect ratio, with captions below the

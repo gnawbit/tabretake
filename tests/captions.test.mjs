@@ -4,9 +4,35 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import sharp from "sharp";
-import { createCaptionLayers, placeFullscreenCaptions } from "../scripts/lib/captions.mjs";
+import { createCaptionLayers, createOutroLayer, placeFullscreenCaptions } from "../scripts/lib/captions.mjs";
+import { resolveTheme } from "../scripts/lib/themes.mjs";
 import { findFont, findCjkFont } from "../scripts/lib/fonts.mjs";
 import { buildCameraFilter } from "../scripts/lib/camera.mjs";
+
+test("the end card leaves time for the final focus or reports a short tail", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-outro-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const render = async (action, time, seconds = 2) => {
+    const camera = buildCameraFilter({
+      videoW: 360, videoH: 640, contentW: 1080, contentH: 1920, portrait: true,
+      durationSec: 4, events: [{ action, t: time, x: 180, y: 440 }], transition: 0.4,
+    });
+    return createOutroLayer({
+      outro: { lines: ["Saved"], seconds }, layout: { key: "vertical", width: 1080, height: 1920 },
+      theme: resolveTheme(), file: path.join(dir, "card.png"), durationSec: 4, lastMove: camera.moves.at(-1),
+    });
+  };
+  const result = await render("focus", 2000);
+  assert.equal(result.layers[0].start, 2.9);
+  assert.equal(result.warnings[0].code, "OUTRO_SHORTENED");
+  assert.equal(result.warnings[0].seconds, 1.1);
+  assert.deepEqual((await render("click", 2000)).warnings, []);
+  assert.deepEqual((await render("focus", 1000)).warnings, []);
+  const late = await render("focus", 3500, 0.5);
+  assert.equal(late.layers[0].start, 3.5);
+  assert.equal(late.warnings[0].code, "OUTRO_COVERS_FOCUS");
+  assert.equal(late.warnings[0].timeMs, 3500);
+});
 
 test("fullscreen captions clear controls and later results for the whole shot", () => {
   const options = { videoW: 1080, videoH: 1920, scale: 3, contentW: 1080, contentH: 1920,

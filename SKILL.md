@@ -129,6 +129,7 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    Check `CAPTION_TARGET_OVERLAP` at the reported time.
    An optional end card (`vertical.outro.lines`) covers at most half the clip.
    Check `OUTRO_SHORTENED` and choose an earlier poster to show the app.
+   If `OUTRO_COVERS_FOCUS` appears, extend the recording or remove the card.
 
    For an `upload` step, verify the user-approved file and destination before
    previewing or recording. Use only disposable regular files under the story

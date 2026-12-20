@@ -106,7 +106,7 @@ export function planCamera({
         event.tEnd > event.t ? event.tEnd / 1000 : Infinity);
       duration = Math.max(transition, Math.min(0.6, transition + travel - 0.15, deadline - start));
     }
-    moves.push({ start, from, to, duration });
+    moves.push({ start, from, to, duration, isFocus });
   }
   return { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped, cssToX, cssToY };
 }

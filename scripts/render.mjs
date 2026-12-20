@@ -441,7 +441,7 @@ async function renderLayout({
     layout.key === "vertical" && font
       ? createOutroLayer({
         outro: record.config?.vertical?.outro, layout, cjkFont, theme,
-        file: path.join(assetsDir, "outro.png"), durationSec,
+        file: path.join(assetsDir, "outro.png"), durationSec, lastMove: camera.moves.at(-1),
       })
       : { layers: [], warnings: [] },
   ]);

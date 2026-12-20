@@ -402,8 +402,10 @@ control bounds are missing. Inspect other page content yourself.
 
 Both `card` (default) and `fullscreen` support `vertical.outro`. It covers the
 end of the video with one to four lines for 0.5–10 seconds (default 2.5).
-The video length stays the same. The card covers at most half the clip.
-Check `OUTRO_SHORTENED` if the renderer reduced its duration.
+The video length stays the same. The card covers at most half the clip and
+leaves 0.5 seconds after the final focus settles when possible. A shorter card
+triggers `OUTRO_SHORTENED`. If you see `OUTRO_COVERS_FOCUS`, extend the recording
+or remove the card to give the result more time on screen.
 
 ### File uploads
 
