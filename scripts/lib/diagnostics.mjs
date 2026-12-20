@@ -291,13 +291,41 @@ function formatDiagnosticLines(d) {
   ].join("\n");
 }
 
-function buildDiagnosticHint(code, diagnostics, diagnosticsDir, baseHint) {
+function buildDiagnosticHint(
+  code,
+  diagnostics,
+  diagnosticsDir,
+  baseHint,
+  { executionState = "none", priorActionsExecuted = false, currentMayHaveExecuted = false } = {},
+) {
   let lead = baseHint;
-  if (diagnostics.coveredBy) {
-    const blocker = diagnostics.coveredBy.selector || `<${diagnostics.coveredBy.tag}>`;
-    lead = `Target is covered by ${blocker}; wait for or dismiss the covering element before retrying.`;
-  } else if (code === "TARGET_NOT_FOUND") {
-    lead = "Inspect the page snapshot or re-run plan with the same login state to update this step's locator.";
+  if (executionState === "none") {
+    if (diagnostics.coveredBy) {
+      const blocker = diagnostics.coveredBy.selector || `<${diagnostics.coveredBy.tag}>`;
+      lead = `Target is covered by ${blocker}; wait for or dismiss the covering element before retrying.`;
+    } else if (code === "TARGET_NOT_FOUND") {
+      lead = "Inspect the page snapshot or re-run plan with the same login state to update this step's locator.";
+    }
+  } else {
+    const statusPrefix = executionState === "executed"
+      ? (priorActionsExecuted && currentMayHaveExecuted
+        ? "Earlier browser actions already ran and this step's action may also have taken effect."
+        : priorActionsExecuted
+          ? "Earlier browser actions already ran."
+          : "Browser actions already ran during this step.")
+      : "This step's action may already have taken effect.";
+    if (diagnostics.coveredBy) {
+      const blocker = diagnostics.coveredBy.selector || `<${diagnostics.coveredBy.tag}>`;
+      lead = `${statusPrefix} Target is covered by ${blocker}; check or reset the app state and address the covering element before running this story again.`;
+    } else if (code === "TARGET_NOT_FOUND") {
+      lead = `${statusPrefix} Inspect the page snapshot to update this step's locator, and check or reset the app state before running this story again.`;
+    } else if (code === "UPLOAD_NO_CHOOSER") {
+      lead = `${statusPrefix} Point the step at the button, label or drop zone that opens the file dialog, and check or reset the app state before running this story again.`;
+    } else if (code === "PAGE_UNREACHABLE" || code === "PAGE_HTTP_ERROR") {
+      lead = `${statusPrefix} Check the target URL, permissions, and app state before running this story again.`;
+    } else {
+      lead = `${statusPrefix} Check or reset the app state and verify this step's target or wait condition before running this story again.`;
+    }
   }
 
   const saved = [
@@ -322,6 +350,9 @@ export async function collectStepFailureDiagnostics({
   resolvedLocator = null,
   code = "STEP_FAILED",
   baseHint = "",
+  executionState = "none",
+  priorActionsExecuted = false,
+  currentMayHaveExecuted = false,
 }) {
   const diagnosticsDir = path.join(outDir, "diagnostics");
   await mkdir(diagnosticsDir, { recursive: true }).catch(() => {});
@@ -365,6 +396,10 @@ export async function collectStepFailureDiagnostics({
   return {
     diagnostics,
     messageSuffix: formatDiagnosticLines(diagnostics),
-    hint: buildDiagnosticHint(code, diagnostics, diagnosticsDir, baseHint),
+    hint: buildDiagnosticHint(code, diagnostics, diagnosticsDir, baseHint, {
+      executionState,
+      priorActionsExecuted,
+      currentMayHaveExecuted,
+    }),
   };
 }

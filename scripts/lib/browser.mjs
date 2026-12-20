@@ -6,6 +6,7 @@ import { chromium, errors } from "playwright";
 import { getFfmpegPath } from "./ffmpeg.mjs";
 import { navigate } from "./navigation.mjs";
 import { commandError } from "./report.mjs";
+import { hasLegacyPositionalItemSelector, hasPositionalNthSelector } from "./story-preflight.mjs";
 import { VALID_BROWSERS, findSystemBrowser } from "./system-browser.mjs";
 import { hexToRgb } from "./themes.mjs";
 import { waitForEnter } from "./tty.mjs";
@@ -350,18 +351,6 @@ export function resolveScope(page, frame) {
   return frames.reduce((scope, selector) => scope.frameLocator(selector), page);
 }
 
-function stripSelectorStrings(selector) {
-  return String(selector || "").replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
-}
-
-function hasPositionalNthSelector(selector) {
-  const stripped = stripSelectorStrings(selector);
-  return (
-    /:(?:nth-child|nth-of-type|nth-last-child|nth-last-of-type|nth-match)\s*\(/i.test(stripped) ||
-    /(?:^|>>)\s*nth\s*=/i.test(stripped)
-  );
-}
-
 function strictTargetAmbiguousError(
   message = "Multiple visible targets match this strictTarget step. Narrow the locator or add a stable within item selector.",
 ) {
@@ -376,7 +365,13 @@ async function runWithStrictGuard(fn) {
   try {
     return await fn();
   } catch (error) {
-    if (isStrictModeViolation(error)) throw strictTargetAmbiguousError();
+    if (isStrictModeViolation(error)) {
+      const ambiguous = strictTargetAmbiguousError();
+      if (error?.actionExecuted) ambiguous.actionExecuted = true;
+      if (error?.actionMayHaveExecuted) ambiguous.actionMayHaveExecuted = true;
+      if (error?.clickAttempted) ambiguous.clickAttempted = true;
+      throw ambiguous;
+    }
     throw error;
   }
 }
@@ -515,7 +510,7 @@ export async function resolveLocator(page, step, { timeout } = {}) {
     }
   }
   // Older captures have no item identity to check after rows are reordered.
-  if (/(?:^|>\s*)(?:li|tr)(?:\.[\w-]+)*:nth-of-type\(\d+\)/i.test(step.selector || "")) {
+  if (hasLegacyPositionalItemSelector(step.selector)) {
     throw commandError("TARGET_AMBIGUOUS", "This story identifies a list item by its position. Recapture the step or specify within and a control relative to it.");
   }
   if (step.strictTarget) {
@@ -540,7 +535,7 @@ export async function resolveLocator(page, step, { timeout } = {}) {
       if (left <= 0 || page.isClosed?.()) break;
       await sleep(Math.min(left, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
     }
-    throw Object.assign(new Error("Could not find a visible element for this step."), { code: "TARGET_NOT_FOUND" });
+    throw commandError("TARGET_NOT_FOUND", "Could not find a visible element for this step.", { safeMessage: true });
   }
   const candidates = buildLocatorCandidates(page, step).map((locator) => locator.filter({ visible: true }));
   for (let attempt = 0; ; attempt += 1) {
@@ -556,7 +551,7 @@ export async function resolveLocator(page, step, { timeout } = {}) {
     await sleep(Math.min(left, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
   }
 
-  throw Object.assign(new Error("Could not find a visible element for this step."), { code: "TARGET_NOT_FOUND" });
+  throw commandError("TARGET_NOT_FOUND", "Could not find a visible element for this step.", { safeMessage: true });
 }
 
 function createDeadline(timeout, kind) {
@@ -582,12 +577,11 @@ async function pointerPoint(locator, box, position, timeout) {
 
 const pointerPositions = new WeakMap();
 
-// Trial clicks and hovers move the real pointer too. Approach the target
-// before those checks, pacing by elapsed time even on slow WebGL pages.
-async function approach(page, x, y, remaining) {
+async function approach(page, x, y, remaining, { onMove, reserveMs = 0 } = {}) {
   const from = pointerPositions.get(page);
   const distance = from ? Math.hypot(x - from.x, y - from.y) : 0;
-  const duration = Math.min(440, 180 + distance * 0.24, remaining() / 2);
+  const budget = Math.max(0, remaining() - reserveMs);
+  const duration = Math.min(440, 180 + distance * 0.24, budget / 2);
   if (distance > 4 && duration >= 60) {
     const start = performance.now();
     for (let step = 1; ; step++) {
@@ -596,9 +590,11 @@ async function approach(page, x, y, remaining) {
       const t = (performance.now() - start) / duration;
       if (t >= 1) break;
       const ease = t * t * (3 - 2 * t);
+      onMove?.();
       await page.mouse.move(from.x + (x - from.x) * ease, from.y + (y - from.y) * ease);
     }
   }
+  onMove?.();
   await page.mouse.move(x, y);
   pointerPositions.set(page, { x, y });
 }
@@ -611,37 +607,553 @@ async function measureTarget(locator, position, remaining) {
   return position ? point : { ...point, bounds: box };
 }
 
-async function approachTarget(page, locator, position, remaining) {
-  await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
+async function approachTarget(page, locator, position, remaining, { onMove, reserveMs = 0 } = {}) {
   const point = await measureTarget(locator, position, remaining);
-  await approach(page, point.x, point.y, remaining);
+  await approach(page, point.x, point.y, remaining, { onMove, reserveMs });
   return point;
 }
 
-// A trial can catch two identical frames of a looping hover transform.
-// Check before dispatch: retrying the actual click could submit twice.
-async function canClickMovingTarget(locator, position, unstable, timeout) {
-  return locator.evaluate((el, { pos, unstable }) => {
-    if (!unstable) {
+async function inspectInnerTarget(
+  locator,
+  { position, requireEnabled = true, checkStability = true, scrollIfNeeded = true, requireHoverAnimation = false, timeout } = {},
+) {
+  return locator.evaluate(async (el, { pos, requireEnabled, checkStability, scrollIfNeeded, requireHoverAnimation }) => {
+    const doc = el.ownerDocument || document;
+    const win = doc.defaultView || window;
+    const nextAncestor = (node) =>
+      node.assignedSlot ||
+      node.parentElement ||
+      (node.parentNode?.nodeType === 1 ? node.parentNode : node.getRootNode?.().host || null);
+    const includes = (ancestor, node) => {
+      for (let cur = node; cur; cur = nextAncestor(cur)) {
+        if (cur === ancestor) return true;
+      }
+      return false;
+    };
+    const viewportSize = () => {
+      const rootEl = doc.compatMode === "CSS1Compat" ? doc.documentElement : doc.body;
+      const vw = rootEl?.clientWidth > 0 ? Math.min(win.innerWidth, rootEl.clientWidth) : win.innerWidth;
+      const vh = rootEl?.clientHeight > 0 ? Math.min(win.innerHeight, rootEl.clientHeight) : win.innerHeight;
+      return { vw, vh };
+    };
+    const hasComplexTransformInDoc = () => {
+      for (let cur = el; cur && cur.nodeType === 1; cur = nextAncestor(cur)) {
+        const st = win.getComputedStyle(cur);
+        const z = Number.parseFloat(st.zoom);
+        if (Number.isFinite(z) && Math.abs(z - 1) > 1e-3) return true;
+        if (st.transform && st.transform !== "none") {
+          try {
+            const m = new DOMMatrix(st.transform);
+            if (!m.is2D || Math.abs(m.b) > 1e-3 || Math.abs(m.c) > 1e-3) return true;
+          } catch {
+            return true;
+          }
+        }
+      }
+      return false;
+    };
+    const scrollPointIntoView = (localX, localY) => {
+      let scrolled = false;
+      const scrollEl = doc.scrollingElement || doc.documentElement;
+      const isScrollableAxis = (overflow) => overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+      let isFixed = false;
+      for (let cur = el; cur && cur.nodeType === 1; cur = nextAncestor(cur)) {
+        const st = win.getComputedStyle(cur);
+        if (st.position === "fixed") {
+          isFixed = true;
+          break;
+        }
+        if (cur === el) continue;
+        if (cur === scrollEl || cur === doc.documentElement || (doc.compatMode !== "CSS1Compat" && cur === doc.body)) {
+          break;
+        }
+        const canX = isScrollableAxis(st.overflowX) && cur.scrollWidth > cur.clientWidth + 0.5;
+        const canY = isScrollableAxis(st.overflowY) && cur.scrollHeight > cur.clientHeight + 0.5;
+        if (!canX && !canY) continue;
+        const er = el.getBoundingClientRect();
+        const ar = cur.getBoundingClientRect();
+        const px = er.left + localX;
+        const py = er.top + localY;
+        const visLeft = ar.left + cur.clientLeft;
+        const visTop = ar.top + cur.clientTop;
+        const visRight = visLeft + cur.clientWidth;
+        const visBottom = visTop + cur.clientHeight;
+        if (canX && (px < visLeft + 1 || px > visRight - 1)) {
+          const prev = cur.scrollLeft;
+          cur.scrollLeft += px - (visLeft + cur.clientWidth / 2);
+          if (Math.abs(cur.scrollLeft - prev) > 0.5) scrolled = true;
+        }
+        if (canY && (py < visTop + 1 || py > visBottom - 1)) {
+          const prev = cur.scrollTop;
+          cur.scrollTop += py - (visTop + cur.clientHeight / 2);
+          if (Math.abs(cur.scrollTop - prev) > 0.5) scrolled = true;
+        }
+      }
+      if (!isFixed) {
+        const er = el.getBoundingClientRect();
+        const px = er.left + localX;
+        const py = er.top + localY;
+        const { vw, vh } = viewportSize();
+        const dx = (px < 1 || px > vw - 1) ? px - vw / 2 : 0;
+        const dy = (py < 1 || py > vh - 1) ? py - vh / 2 : 0;
+        if (dx !== 0 || dy !== 0) {
+          const prevX = win.scrollX;
+          const prevY = win.scrollY;
+          win.scrollBy({ left: dx, top: dy, behavior: "instant" });
+          if (Math.abs(win.scrollX - prevX) > 0.5 || Math.abs(win.scrollY - prevY) > 0.5) scrolled = true;
+        }
+      }
+      return scrolled;
+    };
+
+    if (!el.isConnected) return { ok: false, reason: "detached" };
+    if (requireHoverAnimation) {
       // Qualify :hover so non-links also match in quirks mode.
-      const moving = el.matches(":scope:hover") && el.getAnimations().some(animation =>
-        animation.playState === "running" && animation.effect?.getTiming().iterations === Infinity &&
-        animation.effect.getKeyframes().some(frame =>
-          frame.transform || frame.translate || frame.rotate || frame.scale));
-      if (!moving) return false;
+      const moving = el.matches(":scope:hover") && el.getAnimations().some((animation) =>
+        animation.playState === "running" &&
+        animation.effect?.getTiming().iterations === Infinity &&
+        animation.effect.getKeyframes().some((frame) =>
+          frame.transform || frame.translate || frame.rotate || frame.scale ||
+          frame.left || frame.top || frame.right || frame.bottom));
+      if (!moving) return { ok: false, reason: "not moving" };
     }
-    if (!el.isConnected || el.matches(":disabled") || el.closest('[aria-disabled="true" i]')) return false;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return false;
-    const style = getComputedStyle(el);
-    const x = pos ? pos.x + parseFloat(style.borderLeftWidth) : r.width / 2;
-    const y = pos ? pos.y + parseFloat(style.borderTopWidth) : r.height / 2;
-    const top = el.ownerDocument.elementFromPoint(r.left + x, r.top + y);
-    return Boolean(top && el.contains(top));
-  }, { pos: position, unstable }, { timeout }).catch((error) => {
+    if (requireEnabled) {
+      const disabledAncestor = el.closest?.("button, input, select, textarea, fieldset, optgroup, option");
+      if (
+        el.matches?.(":disabled") ||
+        disabledAncestor?.matches?.(":disabled") ||
+        el.closest?.('[aria-disabled="true" i]')
+      ) {
+        return { ok: false, reason: "disabled" };
+      }
+    }
+    const style = win.getComputedStyle(el);
+    if (style.visibility === "hidden" || style.visibility === "collapse") {
+      return { ok: false, reason: "hidden" };
+    }
+    const complexTransform = hasComplexTransformInDoc();
+    const targetOffset = (rect) => {
+      if (!pos) return { ox: rect.width / 2, oy: rect.height / 2 };
+      if (complexTransform) return null;
+      const bl = parseFloat(style.borderLeftWidth) || 0;
+      const bt = parseFloat(style.borderTopWidth) || 0;
+      const scaleX = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
+      const scaleY = el.offsetHeight > 0 ? rect.height / el.offsetHeight : 1;
+      return { ox: (bl + pos.x) * scaleX, oy: (bt + pos.y) * scaleY };
+    };
+    const hitTest = (rect, off) => {
+      const { vw, vh } = viewportSize();
+      const cx = rect.left + off.ox;
+      const cy = rect.top + off.oy;
+      if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) {
+        return { ok: false, reason: "outside viewport" };
+      }
+      let top = doc.elementFromPoint(cx, cy);
+      while (top?.shadowRoot) {
+        const inner = top.shadowRoot.elementFromPoint(cx, cy);
+        if (!inner || inner === top) break;
+        top = inner;
+      }
+      const labelHitsEl = Boolean(top?.closest?.("label")?.control === el);
+      if (!top || (!includes(el, top) && !labelHitsEl)) {
+        return { ok: false, reason: "covered" };
+      }
+      return {
+        ok: true,
+        inSubframe: win !== win.top,
+        localPoint: { x: cx, y: cy },
+        rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        complexTransform,
+      };
+    };
+
+    let r1 = el.getBoundingClientRect();
+    if (r1.width <= 0 || r1.height <= 0) return { ok: false, reason: "hidden" };
+    let off1 = targetOffset(r1);
+    if (!off1) return { ok: false, reason: "unverifiable" };
+    let scrolled = false;
+    if (scrollIfNeeded) {
+      scrolled = scrollPointIntoView(off1.ox, off1.oy);
+      if (scrolled) {
+        r1 = el.getBoundingClientRect();
+        if (r1.width <= 0 || r1.height <= 0) return { ok: false, reason: "hidden" };
+        off1 = targetOffset(r1);
+        if (!off1) return { ok: false, reason: "unverifiable" };
+      }
+    }
+    const firstHit = hitTest(r1, off1);
+    if (!checkStability || !firstHit.ok) return { ...firstHit, scrolled };
+
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    if (!el.isConnected) return { ok: false, reason: "detached" };
+    const r2 = el.getBoundingClientRect();
+    if (r2.width <= 0 || r2.height <= 0) return { ok: false, reason: "hidden" };
+    const off2 = targetOffset(r2);
+    if (!off2) return { ok: false, reason: "unverifiable" };
+    const secondHit = hitTest(r2, off2);
+    if (!secondHit.ok) return { ...secondHit, scrolled };
+    if (
+      Math.abs(r1.left - r2.left) > 0.5 ||
+      Math.abs(r1.top - r2.top) > 0.5 ||
+      Math.abs(r1.width - r2.width) > 0.5 ||
+      Math.abs(r1.height - r2.height) > 0.5
+    ) {
+      return {
+        ok: false,
+        reason: "element is not stable",
+        inSubframe: secondHit.inSubframe,
+        localPoint: secondHit.localPoint,
+        rect: secondHit.rect,
+        complexTransform: secondHit.complexTransform,
+        scrolled,
+      };
+    }
+    return { ...secondHit, scrolled };
+  }, { pos: position, requireEnabled, checkStability, scrollIfNeeded, requireHoverAnimation }, { timeout });
+}
+
+async function verifyAncestorFrames(page, locator, innerLocalPoint, { scrollIfNeeded = true, timeout } = {}) {
+  let handle = null;
+  try {
+    handle = await locator.elementHandle({ timeout });
+  } catch (error) {
+    if (isStrictModeViolation(error) || error?.name === "TimeoutError") throw error;
+    return { ok: false, reason: "unverifiable" };
+  }
+  if (!handle) return { ok: false, reason: "unverifiable" };
+  try {
+    let frame = await handle.ownerFrame();
+    if (!frame) return { ok: false, reason: "unverifiable" };
+    if (frame === page.mainFrame()) {
+      return { ok: true, point: innerLocalPoint, scrolled: false };
+    }
+    let curPoint = { x: innerLocalPoint.x, y: innerLocalPoint.y };
+    let anyScrolled = false;
+    while (frame && frame !== page.mainFrame()) {
+      const parent = frame.parentFrame();
+      let frameEl = null;
+      try {
+        frameEl = await frame.frameElement();
+      } catch {
+        return { ok: false, reason: "unverifiable" };
+      }
+      try {
+        if (!parent || !frameEl) return { ok: false, reason: "unverifiable" };
+        const res = await frameEl.evaluate((el, { x, y, scrollIfNeeded }) => {
+          const doc = el.ownerDocument || document;
+          const win = doc.defaultView || window;
+          const nextAncestor = (node) =>
+            node.assignedSlot ||
+            node.parentElement ||
+            (node.parentNode?.nodeType === 1 ? node.parentNode : node.getRootNode?.().host || null);
+          const includes = (ancestor, node) => {
+            for (let cur = node; cur; cur = nextAncestor(cur)) {
+              if (cur === ancestor) return true;
+            }
+            return false;
+          };
+          const viewportSize = () => {
+            const rootEl = doc.compatMode === "CSS1Compat" ? doc.documentElement : doc.body;
+            const vw = rootEl?.clientWidth > 0 ? Math.min(win.innerWidth, rootEl.clientWidth) : win.innerWidth;
+            const vh = rootEl?.clientHeight > 0 ? Math.min(win.innerHeight, rootEl.clientHeight) : win.innerHeight;
+            return { vw, vh };
+          };
+          const scrollPointIntoView = (localX, localY) => {
+            let scrolled = false;
+            const scrollEl = doc.scrollingElement || doc.documentElement;
+            const isScrollableAxis = (overflow) => overflow === "auto" || overflow === "scroll" || overflow === "overlay";
+            let isFixed = false;
+            for (let cur = el; cur && cur.nodeType === 1; cur = nextAncestor(cur)) {
+              const st = win.getComputedStyle(cur);
+              if (st.position === "fixed") {
+                isFixed = true;
+                break;
+              }
+              if (cur === el) continue;
+              if (cur === scrollEl || cur === doc.documentElement || (doc.compatMode !== "CSS1Compat" && cur === doc.body)) {
+                break;
+              }
+              const canX = isScrollableAxis(st.overflowX) && cur.scrollWidth > cur.clientWidth + 0.5;
+              const canY = isScrollableAxis(st.overflowY) && cur.scrollHeight > cur.clientHeight + 0.5;
+              if (!canX && !canY) continue;
+              const er = el.getBoundingClientRect();
+              const ar = cur.getBoundingClientRect();
+              const px = er.left + localX;
+              const py = er.top + localY;
+              const visLeft = ar.left + cur.clientLeft;
+              const visTop = ar.top + cur.clientTop;
+              const visRight = visLeft + cur.clientWidth;
+              const visBottom = visTop + cur.clientHeight;
+              if (canX && (px < visLeft + 1 || px > visRight - 1)) {
+                const prev = cur.scrollLeft;
+                cur.scrollLeft += px - (visLeft + cur.clientWidth / 2);
+                if (Math.abs(cur.scrollLeft - prev) > 0.5) scrolled = true;
+              }
+              if (canY && (py < visTop + 1 || py > visBottom - 1)) {
+                const prev = cur.scrollTop;
+                cur.scrollTop += py - (visTop + cur.clientHeight / 2);
+                if (Math.abs(cur.scrollTop - prev) > 0.5) scrolled = true;
+              }
+            }
+            if (!isFixed) {
+              const er = el.getBoundingClientRect();
+              const px = er.left + localX;
+              const py = er.top + localY;
+              const { vw, vh } = viewportSize();
+              const dx = (px < 1 || px > vw - 1) ? px - vw / 2 : 0;
+              const dy = (py < 1 || py > vh - 1) ? py - vh / 2 : 0;
+              if (dx !== 0 || dy !== 0) {
+                const prevX = win.scrollX;
+                const prevY = win.scrollY;
+                win.scrollBy({ left: dx, top: dy, behavior: "instant" });
+                if (Math.abs(win.scrollX - prevX) > 0.5 || Math.abs(win.scrollY - prevY) > 0.5) scrolled = true;
+              }
+            }
+            return scrolled;
+          };
+
+          if (!el.isConnected) return { ok: false, reason: "detached" };
+          const style = win.getComputedStyle(el);
+          if (style.visibility === "hidden" || style.visibility === "collapse") {
+            return { ok: false, reason: "hidden" };
+          }
+          if (style.pointerEvents === "none") {
+            return { ok: false, reason: "covered" };
+          }
+          for (let cur = el; cur && cur.nodeType === 1; cur = nextAncestor(cur)) {
+            const st = win.getComputedStyle(cur);
+            const z = Number.parseFloat(st.zoom);
+            if (Number.isFinite(z) && Math.abs(z - 1) > 1e-3) {
+              return { ok: false, reason: "unverifiable" };
+            }
+            if (st.transform && st.transform !== "none") {
+              try {
+                const m = new DOMMatrix(st.transform);
+                if (!m.is2D || Math.abs(m.b) > 1e-3 || Math.abs(m.c) > 1e-3) {
+                  return { ok: false, reason: "unverifiable" };
+                }
+              } catch {
+                return { ok: false, reason: "unverifiable" };
+              }
+            }
+          }
+          let rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return { ok: false, reason: "hidden" };
+          const layoutW = el.offsetWidth;
+          const layoutH = el.offsetHeight;
+          if (layoutW <= 0 || layoutH <= 0) return { ok: false, reason: "hidden" };
+          const bl = parseFloat(style.borderLeftWidth) || 0;
+          const bt = parseFloat(style.borderTopWidth) || 0;
+          const br = parseFloat(style.borderRightWidth) || 0;
+          const bb = parseFloat(style.borderBottomWidth) || 0;
+          const pl = parseFloat(style.paddingLeft) || 0;
+          const pt = parseFloat(style.paddingTop) || 0;
+          const pr = parseFloat(style.paddingRight) || 0;
+          const pb = parseFloat(style.paddingBottom) || 0;
+          const contentW = layoutW - bl - br - pl - pr;
+          const contentH = layoutH - bt - bb - pt - pb;
+          if (x < 0 || y < 0 || x >= contentW || y >= contentH) {
+            return { ok: false, reason: "outside viewport" };
+          }
+          const scaleX = rect.width / layoutW;
+          const scaleY = rect.height / layoutH;
+          const ox = (bl + pl + x) * scaleX;
+          const oy = (bt + pt + y) * scaleY;
+          let scrolled = false;
+          if (scrollIfNeeded) {
+            scrolled = scrollPointIntoView(ox, oy);
+            if (scrolled) {
+              rect = el.getBoundingClientRect();
+              if (rect.width <= 0 || rect.height <= 0) return { ok: false, reason: "hidden" };
+            }
+          }
+          const cx = rect.left + ox;
+          const cy = rect.top + oy;
+          const { vw, vh } = viewportSize();
+          if (cx < 0 || cy < 0 || cx >= vw || cy >= vh) {
+            return { ok: false, reason: "outside viewport" };
+          }
+          let top = doc.elementFromPoint(cx, cy);
+          while (top?.shadowRoot) {
+            const inner = top.shadowRoot.elementFromPoint(cx, cy);
+            if (!inner || inner === top) break;
+            top = inner;
+          }
+          if (!top || (top !== el && !includes(el, top))) {
+            return { ok: false, reason: "covered" };
+          }
+          return { ok: true, parentPoint: { x: cx, y: cy }, scrolled };
+        }, { x: curPoint.x, y: curPoint.y, scrollIfNeeded });
+        if (!res?.ok) return { ok: false, reason: res?.reason || "unverifiable" };
+        if (res.scrolled) anyScrolled = true;
+        curPoint = res.parentPoint;
+      } catch (error) {
+        if (error?.name === "TimeoutError") throw error;
+        return { ok: false, reason: "unverifiable" };
+      } finally {
+        await frameEl?.dispose().catch(() => {});
+      }
+      frame = parent;
+    }
+    return { ok: true, point: curPoint, scrolled: anyScrolled };
+  } catch (error) {
+    if (isStrictModeViolation(error) || error?.name === "TimeoutError") throw error;
+    return { ok: false, reason: "unverifiable" };
+  } finally {
+    await handle.dispose().catch(() => {});
+  }
+}
+
+// Check actionability (visible, enabled, uncovered, stable) without dispatching
+// DOM click/pointer events. Playwright's click({ trial: true }) dispatches a
+// trusted click intercepted at document capture, which still hits window capture listeners.
+async function waitForActionable(
+  page,
+  locator,
+  { position, requireEnabled = true, remaining, stabilityBudget, checkStability = true } = {},
+) {
+  let unstableSince = null;
+  let lastReason = "not actionable";
+
+  for (let attempt = 0; ; attempt += 1) {
+    const left = remaining.ms();
+    if (left <= 0 || page.isClosed?.()) {
+      throw new errors.TimeoutError(`Timed out waiting for actionable target (${lastReason}).`);
+    }
+    const stepTimeout = Math.min(left, 1000);
+    let state = null;
+    try {
+      await locator.waitFor({ state: "visible", timeout: left });
+      const evalTimeout = Math.max(1, Math.min(remaining.ms(), stepTimeout));
+      state = await inspectInnerTarget(locator, {
+        position,
+        requireEnabled,
+        checkStability,
+        scrollIfNeeded: true,
+        timeout: evalTimeout,
+      });
+      // Always verify ancestor frames even when the inner target is animating/unstable
+      // so an outer overlay or clipped viewport overrides "element is not stable".
+      if (state.inSubframe && state.localPoint && (state.ok || state.reason === "element is not stable")) {
+        const outerTimeout = Math.max(1, Math.min(remaining.ms(), 1000));
+        const outer = await verifyAncestorFrames(page, locator, state.localPoint, {
+          scrollIfNeeded: true,
+          timeout: outerTimeout,
+        });
+        if (!outer.ok) {
+          state = { ok: false, reason: outer.reason };
+        }
+      }
+    } catch (error) {
+      if (isStrictModeViolation(error)) throw error;
+      if (error?.name === "TimeoutError") {
+        if (remaining.ms() <= 0) {
+          throw new errors.TimeoutError(`Timed out waiting for actionable target (${lastReason}).`);
+        }
+        state = { ok: false, reason: lastReason };
+      } else {
+        throw error;
+      }
+    }
+
+    if (state.ok) return;
+    lastReason = state.reason || "not actionable";
+    if (lastReason === "element is not stable") {
+      if (unstableSince === null) unstableSince = Date.now();
+      if (stabilityBudget !== undefined && Date.now() - unstableSince >= stabilityBudget) {
+        throw new errors.TimeoutError("Timed out waiting for actionable target (element is not stable).");
+      }
+    } else {
+      unstableSince = null;
+    }
+
+    const after = remaining.ms();
+    if (after <= 0 || page.isClosed?.()) {
+      throw new errors.TimeoutError(`Timed out waiting for actionable target (${lastReason}).`);
+    }
+    await sleep(Math.min(after, attempt < 4 ? 25 : attempt < 12 ? 50 : 100));
+  }
+}
+
+// Fail-closed multi-layer point verification required before any forced click on a
+// moving/animated target: confirms the final dispatch coordinate hits the target
+// through every frame layer and aligns with its compositor bounding box.
+async function verifyTargetPointForForce(
+  page,
+  locator,
+  { position, requireHoverAnimation = false, remaining } = {},
+) {
+  const verifyOnce = async (scrollIfNeeded) => {
+    const inner = await inspectInnerTarget(locator, {
+      position,
+      requireEnabled: true,
+      checkStability: false,
+      scrollIfNeeded,
+      requireHoverAnimation,
+      timeout: Math.max(1, remaining.ms()),
+    });
+    if (!inner?.ok) return { ok: false, reason: inner?.reason || "unverifiable" };
+    if (position && inner.complexTransform) return { ok: false, reason: "unverifiable" };
+    let mainPoint = inner.localPoint;
+    let scrolled = Boolean(inner.scrolled);
+    if (inner.inSubframe) {
+      const outer = await verifyAncestorFrames(page, locator, inner.localPoint, {
+        scrollIfNeeded,
+        timeout: Math.max(1, remaining.ms()),
+      });
+      if (!outer.ok) return { ok: false, reason: outer.reason };
+      mainPoint = outer.point;
+      scrolled = scrolled || Boolean(outer.scrolled);
+    }
+    return { ok: true, mainPoint, scrolled };
+  };
+
+  try {
+    let check = await verifyOnce(true);
+    if (!check.ok) return check;
+    if (check.scrolled) {
+      check = await verifyOnce(false);
+      if (!check.ok) return check;
+    }
+    const box = await locator.boundingBox({ timeout: Math.max(1, remaining.ms()) });
+    if (!box || box.width <= 0 || box.height <= 0) {
+      return { ok: false, reason: "unverifiable" };
+    }
+    const { x, y } = check.mainPoint;
+    const slack = 12;
+    if (
+      !Number.isFinite(x) ||
+      !Number.isFinite(y) ||
+      x < box.x - slack ||
+      x > box.x + box.width + slack ||
+      y < box.y - slack ||
+      y > box.y + box.height + slack
+    ) {
+      return { ok: false, reason: "unverifiable" };
+    }
+    return { ok: true, point: position ? { x, y } : { x, y, bounds: box } };
+  } catch (error) {
     if (isStrictModeViolation(error)) throw strictTargetAmbiguousError();
-    return false;
-  });
+    return { ok: false, reason: "unverifiable" };
+  }
+}
+
+async function dispatchVerifiedMouseClick(page, point, { isDouble = false } = {}) {
+  if (isDouble) {
+    await page.mouse.dblclick(point.x, point.y, { delay: 50 });
+    return;
+  }
+  await page.mouse.move(point.x, point.y);
+  let isDown = false;
+  try {
+    await page.mouse.down();
+    isDown = true;
+    await page.waitForTimeout(70);
+    await page.mouse.up();
+    isDown = false;
+  } finally {
+    if (isDown) await page.mouse.up().catch(() => {});
+  }
 }
 
 export async function moveAndClick(page, locator, pause = 700, timeout = 20000, { clickCount = 1, position } = {}) {
@@ -649,45 +1161,118 @@ export async function moveAndClick(page, locator, pause = 700, timeout = 20000, 
     const isDouble = clickCount === 2;
     const remaining = createDeadline(timeout, isDouble ? "dblclick" : "click");
     const performClick = (opts) => (isDouble ? locator.dblclick({ delay: 50, position, ...opts }) : locator.click({ delay: 70, position, ...opts }));
+    let pointerInteracted = false;
 
-    // With no previous pointer position there is no path to animate. Let
-    // Playwright wait for the initial target before moving the pointer.
-    const hasOrigin = pointerPositions.has(page);
-    if (hasOrigin) {
-      await locator.waitFor({ state: "visible", timeout: remaining() });
-      await approachTarget(page, locator, position, remaining);
-    } else {
-      await locator.click({ trial: true, position, timeout: remaining() });
-    }
-    // Retry only trial checks. Moving onto the target can start a hover animation.
-    let unstable;
     try {
-      await locator.click({ trial: true, position, timeout: Math.min(remaining(), 1500) });
-    } catch (error) {
-      if (error?.name !== "TimeoutError") throw error;
-      if (!/element is not stable/i.test(String(error.message || ""))) {
-        await locator.click({ trial: true, position, timeout: remaining() });
-      } else {
-        unstable = error;
+      let unstable;
+      try {
+        await waitForActionable(page, locator, {
+          position,
+          requireEnabled: true,
+          remaining,
+          stabilityBudget: Math.min(remaining(), 1500),
+        });
+      } catch (error) {
+        if (error?.name === "TimeoutError" && /element is not stable/i.test(String(error.message || ""))) {
+          unstable = error;
+        } else {
+          throw error;
+        }
       }
-    }
-    if (!unstable) await page.waitForTimeout(Math.min(40, remaining() / 4));
-    const force = await canClickMovingTarget(locator, position, Boolean(unstable), remaining());
-    if (unstable && !force) throw unstable;
-    const point = await measureTarget(locator, position, remaining);
-    // A click can time out while waiting for navigation after the server has
-    // accepted the submission. Give it the remaining budget and dispatch once.
-    const timeoutMs = remaining();
-    try {
-      await performClick({ force, timeout: timeoutMs });
+
+      let movingOnHover = false;
+      if (!unstable) {
+        await approachTarget(page, locator, position, remaining, {
+          onMove: () => { pointerInteracted = true; },
+          reserveMs: isDouble ? 140 : 120,
+        });
+        const settle = remaining.ms() > 300 ? Math.min(40, remaining.ms() / 8) : 0;
+        if (settle > 0) await page.waitForTimeout(settle);
+        const hoverCheck = await verifyTargetPointForForce(page, locator, {
+          position,
+          requireHoverAnimation: true,
+          remaining,
+        });
+        movingOnHover = hoverCheck.ok;
+        if (!movingOnHover) {
+          try {
+            await waitForActionable(page, locator, {
+              position,
+              requireEnabled: true,
+              remaining,
+              checkStability: remaining.ms() >= 250,
+              stabilityBudget: Math.min(remaining(), 1500),
+            });
+          } catch (error) {
+            if (error?.name === "TimeoutError" && /element is not stable/i.test(String(error.message || ""))) {
+              unstable = error;
+            } else {
+              throw error;
+            }
+          }
+        }
+      } else {
+        // Target is already continuously animating before pointer move: verify all
+        // frame layers first, then approach so hover/mouseenter listeners still run
+        // before the final pre-dispatch check.
+        const preCheck = await verifyTargetPointForForce(page, locator, { position, remaining });
+        if (!preCheck.ok) {
+          throw new errors.TimeoutError(`Timed out waiting for actionable target (${preCheck.reason}).`);
+        }
+        await approach(page, preCheck.point.x, preCheck.point.y, remaining, {
+          onMove: () => { pointerInteracted = true; },
+          reserveMs: isDouble ? 140 : 120,
+        });
+        const settle = remaining.ms() > 300 ? Math.min(40, remaining.ms() / 8) : 0;
+        if (settle > 0) await page.waitForTimeout(settle);
+      }
+
+      let point;
+      if (movingOnHover || unstable) {
+        const finalCheck = await verifyTargetPointForForce(page, locator, { position, remaining });
+        if (!finalCheck.ok) {
+          throw new errors.TimeoutError(`Timed out waiting for actionable target (${finalCheck.reason}).`);
+        }
+        point = finalCheck.point;
+        try {
+          await dispatchVerifiedMouseClick(page, point, { isDouble });
+        } catch (error) {
+          if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
+            if (!isStrictModeViolation(error)) error.clickAttempted = true;
+            error.actionMayHaveExecuted = true;
+          }
+          throw error;
+        }
+      } else {
+        point = await measureTarget(locator, position, remaining);
+        // A click can time out while waiting for navigation after the server has
+        // accepted the submission. Give it the remaining budget and dispatch once.
+        const timeoutMs = remaining();
+        try {
+          await performClick({ force: false, timeout: timeoutMs });
+        } catch (error) {
+          if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
+            if (!isStrictModeViolation(error)) error.clickAttempted = true;
+            error.actionMayHaveExecuted = true;
+          }
+          throw error;
+        }
+      }
+      try {
+        await page.waitForTimeout(pause);
+      } catch (error) {
+        if (error && typeof error === "object") error.actionExecuted = true;
+        throw error;
+      }
+
+      pointerPositions.set(page, point);
+      return point;
     } catch (error) {
-      if (error?.name === "TimeoutError") error.clickAttempted = true;
+      if (pointerInteracted && error && typeof error === "object" && !error.actionExecuted) {
+        error.actionMayHaveExecuted = true;
+      }
       throw error;
     }
-    await page.waitForTimeout(pause);
-
-    pointerPositions.set(page, point);
-    return point;
   });
 }
 
@@ -699,7 +1284,7 @@ const TYPE_CHAR_DELAY_MS = 45;
 const US_ASCII_KEY_CHAR = /^[\x20-\x7e\r\n]$/;
 
 function typeFocusLostError() {
-  return commandError("STEP_FAILED", "Type target lost focus before typing finished.");
+  return commandError("STEP_FAILED", "Type target lost focus before typing finished.", { safeMessage: true });
 }
 
 async function isTypeTargetFocused(page, targetFrame, controlHandle) {
@@ -882,107 +1467,178 @@ async function installTypeGuards(page, targetFrame, controlHandle) {
 export async function clickAndType(page, locator, text, pause = 500, timeout = 20000) {
   return runWithStrictGuard(async () => {
     const remaining = createDeadline(timeout, "input");
+    let pointerInteracted = false;
 
-    // A floating label can cover the center of its own input. Aim at exposed
-    // padding if available and keep Playwright's normal actionability checks.
-    await locator.scrollIntoViewIfNeeded({ timeout: remaining() });
-    const position = await locator.evaluate(el => {
-      const box = el.getBoundingClientRect();
-      const hit = (x, y) => el.ownerDocument.elementFromPoint(box.left + x, box.top + y);
-      if (hit(box.width / 2, box.height / 2)?.closest("label")?.control !== el) return;
-      const style = getComputedStyle(el);
-      for (const [fx, fy] of [[0.5, 0.8], [0.8, 0.5], [0.2, 0.5], [0.5, 0.2]]) {
-        const x = box.width * fx, y = box.height * fy;
-        if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
-      }
-    }, undefined, { timeout: remaining() });
-    await approachTarget(page, locator, position, remaining);
-    await locator.click({ position, trial: true, timeout: remaining() });
-    const point = await measureTarget(locator, position, remaining);
-    pointerPositions.set(page, point);
-    await locator.click({ position, timeout: remaining() });
-    await page.waitForTimeout(80);
-
-    await locator.fill("", { timeout: remaining() });
-    const value = String(text ?? "");
-    if (value.length > 0) {
-      const rawHandle = await locator.elementHandle({ timeout: remaining() });
-      if (!rawHandle) throw typeFocusLostError();
-      let controlHandle = null;
-      try {
-        const resolved = await rawHandle.evaluateHandle((el) => (el.tagName === "LABEL" && el.control ? el.control : el));
-        controlHandle = resolved.asElement();
-        if (!controlHandle) {
-          await resolved.dispose().catch(() => {});
-          throw typeFocusLostError();
+    try {
+      // A floating label can cover the center of its own input. First scroll the
+      // target point into view across all frame layers without Playwright's center
+      // scroll on tall iframes, then aim at exposed padding if available.
+      await waitForActionable(page, locator, { requireEnabled: true, remaining });
+      const position = await locator.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        const hit = (x, y) => el.ownerDocument.elementFromPoint(box.left + x, box.top + y);
+        if (hit(box.width / 2, box.height / 2)?.closest("label")?.control !== el) return;
+        const style = getComputedStyle(el);
+        for (const [fx, fy] of [[0.5, 0.8], [0.8, 0.5], [0.2, 0.5], [0.5, 0.2]]) {
+          const x = box.width * fx, y = box.height * fy;
+          if (hit(x, y) === el) return { x: x - parseFloat(style.borderLeftWidth), y: y - parseFloat(style.borderTopWidth) };
         }
-      } finally {
-        await rawHandle.dispose().catch(() => {});
+      }, undefined, { timeout: remaining() });
+      if (position) {
+        await waitForActionable(page, locator, { position, requireEnabled: true, remaining });
+      }
+      await approachTarget(page, locator, position, remaining, {
+        onMove: () => { pointerInteracted = true; },
+        reserveMs: 120,
+      });
+      await waitForActionable(page, locator, {
+        position,
+        requireEnabled: true,
+        remaining,
+        checkStability: remaining.ms() >= 250,
+      });
+      const point = await measureTarget(locator, position, remaining);
+      pointerPositions.set(page, point);
+      try {
+        await locator.click({ position, timeout: remaining() });
+      } catch (error) {
+        if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
+          if (!isStrictModeViolation(error)) error.clickAttempted = true;
+          error.actionMayHaveExecuted = true;
+        }
+        throw error;
       }
       try {
-        const targetFrame = await controlHandle.ownerFrame();
-        if (!targetFrame) throw typeFocusLostError();
-        const guards = await installTypeGuards(page, targetFrame, controlHandle);
-        try {
-          for (const char of value) {
-            if (!(await guards.beginChar())) throw typeFocusLostError();
-            if (US_ASCII_KEY_CHAR.test(char)) {
-              if (!(await isTypeTargetFocused(page, targetFrame, controlHandle))) throw typeFocusLostError();
-              await page.keyboard.type(char, { delay: TYPE_CHAR_DELAY_MS });
-            } else {
-              // Playwright waits before insertText for non-US-layout characters.
-              // Wait first so focus is verified immediately before insertion.
-              await page.waitForTimeout(TYPE_CHAR_DELAY_MS);
-              if (!(await isTypeTargetFocused(page, targetFrame, controlHandle))) throw typeFocusLostError();
-              await page.keyboard.type(char);
-            }
-            const state = await guards.read();
-            if (state.lost || state.blocked) throw typeFocusLostError();
-            if (!state.targetReceivedInput && !(await isTypeTargetFocused(page, targetFrame, controlHandle))) {
+        await page.waitForTimeout(80);
+
+        await locator.fill("", { timeout: remaining() });
+        const value = String(text ?? "");
+        if (value.length > 0) {
+          const rawHandle = await locator.elementHandle({ timeout: remaining() });
+          if (!rawHandle) throw typeFocusLostError();
+          let controlHandle = null;
+          try {
+            const resolved = await rawHandle.evaluateHandle((el) => (el.tagName === "LABEL" && el.control ? el.control : el));
+            controlHandle = resolved.asElement();
+            if (!controlHandle) {
+              await resolved.dispose().catch(() => {});
               throw typeFocusLostError();
             }
+          } finally {
+            await rawHandle.dispose().catch(() => {});
           }
-        } finally {
-          await guards.dispose();
+          try {
+            const targetFrame = await controlHandle.ownerFrame();
+            if (!targetFrame) throw typeFocusLostError();
+            const guards = await installTypeGuards(page, targetFrame, controlHandle);
+            try {
+              for (const char of value) {
+                if (!(await guards.beginChar())) throw typeFocusLostError();
+                if (US_ASCII_KEY_CHAR.test(char)) {
+                  if (!(await isTypeTargetFocused(page, targetFrame, controlHandle))) throw typeFocusLostError();
+                  await page.keyboard.type(char, { delay: TYPE_CHAR_DELAY_MS });
+                } else {
+                  // Playwright waits before insertText for non-US-layout characters.
+                  // Wait first so focus is verified immediately before insertion.
+                  await page.waitForTimeout(TYPE_CHAR_DELAY_MS);
+                  if (!(await isTypeTargetFocused(page, targetFrame, controlHandle))) throw typeFocusLostError();
+                  await page.keyboard.type(char);
+                }
+                const state = await guards.read();
+                if (state.lost || state.blocked) throw typeFocusLostError();
+                if (!state.targetReceivedInput && !(await isTypeTargetFocused(page, targetFrame, controlHandle))) {
+                  throw typeFocusLostError();
+                }
+              }
+            } finally {
+              await guards.dispose();
+            }
+          } finally {
+            await controlHandle.dispose().catch(() => {});
+          }
         }
-      } finally {
-        await controlHandle.dispose().catch(() => {});
+        await page.waitForTimeout(pause);
+      } catch (error) {
+        if (error && typeof error === "object") error.actionExecuted = true;
+        throw error;
       }
-    }
-    await page.waitForTimeout(pause);
 
-    return point;
+      return point;
+    } catch (error) {
+      if (pointerInteracted && error && typeof error === "object" && !error.actionExecuted) {
+        error.actionMayHaveExecuted = true;
+      }
+      throw error;
+    }
   });
 }
 
 export async function dragBy(page, locator, dx, dy = 0, steps = 24, pause = 600, timeout = 20000, { from, waypoints } = {}) {
   return runWithStrictGuard(async () => {
     const remaining = createDeadline(timeout, "drag");
+    let pointerInteracted = false;
 
-    await locator.waitFor({ state: "visible", timeout: remaining() });
-    await approachTarget(page, locator, from, remaining);
-    await locator.hover({ trial: true, position: from, timeout: remaining() });
-    const { x, y } = await measureTarget(locator, from, remaining);
-    const endX = x + Number(dx || 0);
-    const endY = y + Number(dy || 0);
-
-    await page.mouse.move(x, y);
-    await page.waitForTimeout(100);
-    await page.mouse.down();
     try {
-      await page.waitForTimeout(80);
-      for (const point of waypoints ?? []) {
-        await page.mouse.move(x + point.x, y + point.y);
-      }
-      await page.mouse.move(endX, endY, { steps: waypoints?.length ? 1 : Number(steps || 24) });
-      pointerPositions.set(page, { x: endX, y: endY });
-      await page.waitForTimeout(120);
-    } finally {
-      await page.mouse.up();
-    }
-    await page.waitForTimeout(pause);
+      await waitForActionable(page, locator, { position: from, requireEnabled: false, remaining });
+      await approachTarget(page, locator, from, remaining, {
+        onMove: () => { pointerInteracted = true; },
+        reserveMs: 120,
+      });
+      await waitForActionable(page, locator, {
+        position: from,
+        requireEnabled: false,
+        remaining,
+        checkStability: remaining.ms() >= 250,
+      });
+      const { x, y } = await measureTarget(locator, from, remaining);
+      const endX = x + Number(dx || 0);
+      const endY = y + Number(dy || 0);
 
-    return { x: endX, y: endY };
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(100);
+      try {
+        await page.mouse.down();
+      } catch (error) {
+        if (error && typeof error === "object") error.actionMayHaveExecuted = true;
+        throw error;
+      }
+      let dragFailed = false;
+      try {
+        await page.waitForTimeout(80);
+        for (const point of waypoints ?? []) {
+          await page.mouse.move(x + point.x, y + point.y);
+        }
+        await page.mouse.move(endX, endY, { steps: waypoints?.length ? 1 : Number(steps || 24) });
+        pointerPositions.set(page, { x: endX, y: endY });
+        await page.waitForTimeout(120);
+      } catch (error) {
+        dragFailed = true;
+        if (error && typeof error === "object") error.actionExecuted = true;
+        throw error;
+      } finally {
+        try {
+          await page.mouse.up();
+        } catch (upError) {
+          if (!dragFailed) {
+            if (upError && typeof upError === "object") upError.actionExecuted = true;
+            throw upError;
+          }
+        }
+      }
+      try {
+        await page.waitForTimeout(pause);
+      } catch (error) {
+        if (error && typeof error === "object") error.actionExecuted = true;
+        throw error;
+      }
+
+      return { x: endX, y: endY };
+    } catch (error) {
+      if (pointerInteracted && error && typeof error === "object" && !error.actionExecuted) {
+        error.actionMayHaveExecuted = true;
+      }
+      throw error;
+    }
   });
 }
 
@@ -1019,43 +1675,83 @@ async function waitForSelectOption(page, locator, target, remaining) {
 export async function selectOption(page, locator, value, pause = 500, timeout = 20000) {
   return runWithStrictGuard(async () => {
     const remaining = createDeadline(timeout, "select");
-    const hasOrigin = pointerPositions.has(page);
-    if (hasOrigin) {
-      await locator.waitFor({ state: "visible", timeout: remaining() });
-      await approachTarget(page, locator, undefined, remaining);
-    }
-    await locator.click({ trial: true, timeout: remaining() });
+    let pointerInteracted = false;
 
-    const target = String(value ?? "");
-    const matched = await waitForSelectOption(page, locator, target, remaining);
-    if (!matched) {
-      throw Object.assign(new Error("Could not find a matching option for select step."), { code: "TARGET_NOT_FOUND" });
-    }
+    try {
+      await waitForActionable(page, locator, { requireEnabled: true, remaining });
 
-    if (matched.waited) {
-      await locator.click({ trial: true, timeout: remaining() });
+      const target = String(value ?? "");
+      const matched = await waitForSelectOption(page, locator, target, remaining);
+      if (!matched) {
+        throw commandError("TARGET_NOT_FOUND", "Could not find a matching option for select step.", { safeMessage: true });
+      }
+
+      if (matched.waited) {
+        await waitForActionable(page, locator, { requireEnabled: true, remaining });
+      }
+      const prePoint = await measureTarget(locator, undefined, remaining);
+      await approach(page, prePoint.x, prePoint.y, remaining, {
+        onMove: () => { pointerInteracted = true; },
+        reserveMs: 120,
+      });
+      await page.waitForTimeout(Math.min(100, remaining() / 2));
+      await waitForActionable(page, locator, {
+        requireEnabled: true,
+        remaining,
+        checkStability: remaining.ms() >= 250,
+      });
+      const point = await measureTarget(locator, undefined, remaining);
+      try {
+        await locator.selectOption(matched.option, { timeout: remaining() });
+      } catch (error) {
+        if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
+          error.actionMayHaveExecuted = true;
+        }
+        throw error;
+      }
+      pointerPositions.set(page, point);
+      try {
+        await page.waitForTimeout(pause);
+      } catch (error) {
+        if (error && typeof error === "object") error.actionExecuted = true;
+        throw error;
+      }
+      return point;
+    } catch (error) {
+      if (pointerInteracted && error && typeof error === "object" && !error.actionExecuted) {
+        error.actionMayHaveExecuted = true;
+      }
+      throw error;
     }
-    const prePoint = await measureTarget(locator, undefined, remaining);
-    await approach(page, prePoint.x, prePoint.y, remaining);
-    await page.waitForTimeout(Math.min(100, remaining() / 2));
-    await locator.click({ trial: true, timeout: remaining() });
-    const point = await measureTarget(locator, undefined, remaining);
-    await locator.selectOption(matched.option, { timeout: remaining() });
-    pointerPositions.set(page, point);
-    await page.waitForTimeout(pause);
-    return point;
   });
 }
 
 export async function hover(page, locator, pause = 500, timeout = 20000) {
   return runWithStrictGuard(async () => {
     const remaining = createDeadline(timeout, "hover");
+    let pointerInteracted = false;
 
-    await locator.waitFor({ state: "visible", timeout: remaining() });
-    const point = await approachTarget(page, locator, undefined, remaining);
-    await locator.hover({ timeout: remaining() });
-    await page.waitForTimeout(pause);
-    return point;
+    try {
+      await waitForActionable(page, locator, { requireEnabled: false, remaining });
+      await approachTarget(page, locator, undefined, remaining, {
+        onMove: () => { pointerInteracted = true; },
+        reserveMs: 80,
+      });
+      const point = await measureTarget(locator, undefined, remaining);
+      await locator.hover({ timeout: remaining() });
+      try {
+        await page.waitForTimeout(pause);
+      } catch (error) {
+        if (error && typeof error === "object") error.actionExecuted = true;
+        throw error;
+      }
+      return point;
+    } catch (error) {
+      if (pointerInteracted && error && typeof error === "object" && !error.actionExecuted) {
+        error.actionMayHaveExecuted = true;
+      }
+      throw error;
+    }
   });
 }
 

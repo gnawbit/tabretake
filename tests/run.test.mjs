@@ -12,6 +12,7 @@ import sharp from "sharp";
 import { captureReplayCommand, runCapturedStory } from "../scripts/capture.mjs";
 import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
 import { parseCommand } from "../scripts/lib/options.mjs";
+import { renderRecordCommand } from "../scripts/lib/replay-command.mjs";
 import { errorReport } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
@@ -108,6 +109,7 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   await assert.rejects(reopen, (error) => {
     assert.equal(error.stage, "replay");
     const info = errorReport("capture", error).error;
+    assert.equal(info.stage, "replay");
     assert.equal(info.code, "TARGET_NOT_FOUND");
     assert.equal(info.step.index, 0);
     assert.ok(info.diagnostics.screenshotPath);
@@ -126,13 +128,17 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
   await assert.rejects(reopen, (error) => {
     assert.equal(error.stage, "render");
     const info = errorReport("capture", error).error;
+    assert.equal(info.stage, "render");
     retry = info.recovery;
     const recovered = retry.args[1];
-    assert.notEqual(path.dirname(recovered), out);
-    assert.equal(path.dirname(path.dirname(recovered)), out);
+    const isolatedDir = path.dirname(recovered);
+    assert.notEqual(isolatedDir, out);
+    assert.equal(path.dirname(isolatedDir), out);
     assert.deepEqual(retry, {
-      command: "render", args: ["--config", recovered, "--no-gif"], storyPath,
+      command: "render", args: ["--config", recovered, "--no-gif"], outputDir: isolatedDir, storyPath,
     });
+    assert.ok(info.hint.includes(isolatedDir), "render recovery hint must state the isolated recovery output directory");
+    assert.equal(info.hint.match(/tabretake render --config/g)?.length, 1, "render recovery command must not be duplicated");
     return true;
   });
   assert.equal(clicks, 1);
@@ -392,6 +398,7 @@ test("post-submit ENOSPC writing temp record.json reports save stage and preserv
   assert.doesNotMatch(captureDetail.hint, /Retry:|tabretake run|tabretake render/);
   assert.equal(captureDetail.report.ok, false);
   assert.equal(captureDetail.report.error.code, "RECORD_SAVE_FAILED");
+  assert.equal(captureDetail.report.error.stage, "save");
   assert.equal(captureDetail.report.error.recovery.command, undefined);
   assert.equal(captureDetail.report.error.recovery.args, undefined);
   assert.equal(captureDetail.report.error.recovery.videoPath, captureDetail.recovery.videoPath);
@@ -411,6 +418,7 @@ test("post-submit ENOSPC writing temp record.json reports save stage and preserv
           const parsed = JSON.parse(error.stdout);
           assert.equal(parsed.ok, false);
           assert.equal(parsed.error.code, "RECORD_SAVE_FAILED");
+          assert.equal(parsed.error.stage, "save");
           assert.equal(parsed.error.recovery.actionsExecuted, true);
           assert.equal(parsed.error.recovery.command, undefined);
           assert.equal(parsed.error.recovery.args, undefined);
@@ -428,4 +436,326 @@ test("post-submit ENOSPC writing temp record.json reports save stage and preserv
     );
   }
   assert.equal(hits.length, 3);
+});
+
+test("capture --run propagates side-effect recovery state without recommending replay", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-sidefx-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let slowPosts = 0;
+  const sideEffects = [];
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/slow-submit") {
+      slowPosts += 1;
+      setTimeout(() => {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end("<!doctype html><h1>Done</h1>");
+      }, 2500);
+      return;
+    }
+    if (u.pathname === "/hit") {
+      sideEffects.push(u.searchParams.get("k"));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (u.pathname === "/slow") {
+      res.end('<form method="post" action="/slow-submit"><button id="pay">Pay</button></form>');
+    } else if (u.pathname === "/mask") {
+      res.end(`<button id="pay" onmouseenter="setTimeout(() => { document.getElementById('mask').style.display='block'; }, 70)">Pay</button>
+        <div id="mask" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:10">Processing</div>`);
+    } else {
+      res.end(`<button id="act" onclick="fetch('/hit?k=clicked',{method:'POST',keepalive:true})">Act</button>`);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(resolve);
+  }));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const silent = { log() {}, warn() {} };
+
+  // 1. Slow form POST timeout -> actionsMayHaveExecuted:true, no command/args, single POST.
+  const slowStory = path.join(dir, "slow.json");
+  await writeFile(slowStory, JSON.stringify({
+    url: `${baseUrl}/slow`, viewport: { width: 480, height: 320 }, initialWait: 0, tail: 50,
+    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+  }));
+  await assert.rejects(
+    runCapturedStory({ "media-out": path.join(dir, "out-slow"), "no-gif": true }, { reporter: silent, storyPath: slowStory }),
+    (error) => {
+      const info = errorReport("capture", error).error;
+      assert.equal(info.stage, "replay");
+      assert.equal(info.code, "STEP_TIMEOUT");
+      assert.deepEqual(info.recovery, { actionsMayHaveExecuted: true, storyPath: slowStory });
+      assert.doesNotMatch(info.hint, /Retry:|tabretake run|before retrying/i);
+      return true;
+    },
+  );
+  assert.equal(slowPosts, 1);
+
+  // 2. Late overlay unknown dispatch -> actionsMayHaveExecuted:true, no command/args.
+  const maskStory = path.join(dir, "mask.json");
+  await writeFile(maskStory, JSON.stringify({
+    url: `${baseUrl}/mask`, viewport: { width: 480, height: 320 }, initialWait: 0, tail: 50,
+    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+  }));
+  await assert.rejects(
+    runCapturedStory({ "media-out": path.join(dir, "out-mask"), "no-gif": true }, { reporter: silent, storyPath: maskStory }),
+    (error) => {
+      const info = errorReport("capture", error).error;
+      assert.equal(info.stage, "replay");
+      assert.deepEqual(info.recovery, { actionsMayHaveExecuted: true, storyPath: maskStory });
+      assert.equal(info.diagnostics?.coveredBy?.selector, "#mask");
+      assert.doesNotMatch(info.hint, /Retry:|tabretake run|before retrying/i);
+      return true;
+    },
+  );
+
+  // 3. Prior step click executed, next step missing -> actionsExecuted:true, no command/args.
+  const priorStory = path.join(dir, "prior.json");
+  await writeFile(priorStory, JSON.stringify({
+    url: `${baseUrl}/`, viewport: { width: 480, height: 320 }, initialWait: 0, tail: 50,
+    steps: [
+      { action: "click", selector: "#act", pause: 0 },
+      { action: "click", selector: "#missing", timeout: 180, pause: 0 },
+    ],
+  }));
+  await assert.rejects(
+    runCapturedStory({ "media-out": path.join(dir, "out-prior"), "no-gif": true }, { reporter: silent, storyPath: priorStory }),
+    (error) => {
+      const info = errorReport("capture", error).error;
+      assert.equal(info.stage, "replay");
+      assert.equal(info.code, "TARGET_NOT_FOUND");
+      assert.deepEqual(info.recovery, { actionsExecuted: true, storyPath: priorStory });
+      assert.doesNotMatch(info.hint, /Retry:|tabretake run|before retrying/i);
+      return true;
+    },
+  );
+  assert.deepEqual(sideEffects, ["clicked"]);
+});
+
+test("record Next command reuses replay-command path escaping for dash and special characters", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-record-next-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const dashCmd = renderRecordCommand(path.join(dir, "-dash out", "record.json"), { next: true, cwd: dir });
+  assert.equal(dashCmd.hint, 'Next: tabretake render --config "./-dash out/record.json"');
+  assert.equal(parseCommand("render", dashCmd.args).values.config, "./-dash out/record.json");
+
+  const metaCmd = renderRecordCommand(path.join(dir, "semi;out$1", "record.json"), { next: true, cwd: dir });
+  assert.match(metaCmd.hint, /^Next with tabretake render and these arguments:/);
+
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end("<button id='ok'>OK</button>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`,
+    viewport: { width: 320, height: 180 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", selector: "#ok", pause: 0 }],
+  }));
+
+  const { stdout: dashStdout } = await exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "-dash")], {
+    cwd: dir, windowsHide: true, timeout: 45000,
+  });
+  assert.match(dashStdout, /Next: tabretake render --config \.\/-dash\/record\.json/);
+
+  const { stdout: semiStdout } = await exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "semi;dir")], {
+    cwd: dir, windowsHide: true, timeout: 45000,
+  });
+  assert.match(semiStdout, /Next with tabretake render and these arguments:/);
+});
+
+test("run suggests render-only recovery only when timeline and video are complete and no other recovery exists", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-run-render-gate-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end("<button id='ok'>OK</button>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`,
+    viewport: { width: 320, height: 180 },
+    initialWait: 0,
+    tail: 100,
+    steps: [{ action: "click", selector: "#ok", pause: 0 }],
+  }));
+
+  // 1. Missing/emptied recording.webm when render fails -> must NOT suggest tabretake render; reports actionsExecuted:true without command/args.
+  const outMissingVideo = path.join(dir, "out-missing-video");
+  const tamperVideoPreload = `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const origReadFile = fs.readFile;
+    let emptied = false;
+    fs.readFile = async (...args) => {
+      const target = String(args[0]);
+      if (!emptied && path.basename(target) === "record.json" && target.includes(".tabretake-take-")) {
+        emptied = true;
+        await fs.unlink(path.join(path.dirname(target), "recording.webm")).catch(() => {});
+      }
+      return origReadFile(...args);
+    };
+    syncBuiltinESMExports();
+  `;
+  await assert.rejects(
+    exec(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(tamperVideoPreload)}`,
+      cli, "run", "--config", storyPath, "--out", outMissingVideo, "--poster-at", "9999", "--no-gif", "--no-captions", "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.stage, "render");
+      assert.equal(detail.recovery?.actionsExecuted, true);
+      assert.equal(detail.recovery?.command, undefined, "must not suggest render when recording.webm is missing");
+      assert.equal(detail.recovery?.args, undefined);
+      assert.ok(detail.recovery?.stageDir);
+      assert.doesNotMatch(detail.hint, /Retry:|tabretake render|tabretake run/i);
+      return true;
+    },
+  );
+
+  // 2. Existing recovery from PUBLISH_ROLLBACK_FAILED -> must NOT append duplicate render command, MUST add actionsExecuted:true + do-not-replay note.
+  const outRollback = path.join(dir, "out-rollback");
+  await mkdir(outRollback, { recursive: true });
+  await writeFile(path.join(outRollback, "demo-16x9.mp4"), "OLD_VIDEO");
+  await writeFile(path.join(outRollback, "poster.png"), "OLD_POSTER");
+  await writeFile(path.join(outRollback, "last-success.json"), JSON.stringify({
+    artifacts: [
+      { kind: "video", path: "demo-16x9.mp4" },
+      { kind: "poster", path: "poster.png" },
+    ],
+  }));
+  const rollbackPreload = `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const origRename = fs.rename;
+    const outDir = ${JSON.stringify(outRollback)};
+    let failed = false;
+    fs.rename = async (src, dst) => {
+      const s = String(src), d = String(dst);
+      if (!failed && d === path.join(outDir, "last-success.json") && !s.includes(".previous-")) {
+        failed = true;
+        throw Object.assign(new Error("INJECTED_PUBLISH_FAIL"), { code: "EACCES" });
+      }
+      if (failed && s.includes(".previous-") && d === path.join(outDir, "poster.png")) {
+        throw Object.assign(new Error("INJECTED_ROLLBACK_FAIL"), { code: "EPERM" });
+      }
+      return origRename(src, dst);
+    };
+    syncBuiltinESMExports();
+  `;
+  await assert.rejects(
+    exec(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(rollbackPreload)}`,
+      cli, "run", "--config", storyPath, "--out", outRollback, "--no-gif", "--no-captions", "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.code, "PUBLISH_ROLLBACK_FAILED");
+      assert.equal(detail.stage, "render");
+      assert.ok(detail.recovery?.backupDir);
+      assert.equal(detail.recovery?.actionsExecuted, true, "post-record rollback failure must set actionsExecuted:true");
+      assert.equal(detail.recovery?.command, undefined, "existing recovery must not be replaced by render command");
+      assert.match(detail.hint, /Browser actions already ran.*do not replay/i);
+      assert.doesNotMatch(detail.hint, /Retry:|tabretake render --config|Recorded timeline still available/i);
+      return true;
+    },
+  );
+
+  // 3. Non-JSON run failures with plain code-less Error (--zoom 99, --poster-at 9999, publish dir conflict) still print Error + Hint without stack trace.
+  const dirConflictOut = path.join(dir, "out-dir-conflict");
+  await mkdir(path.join(dirConflictOut, "demo-16x9.mp4"), { recursive: true });
+  for (const [label, extraFlags, outTarget] of [
+    ["zoom-99", ["--zoom", "99", "--no-gif", "--no-captions"], path.join(dir, "out-zoom-99")],
+    ["poster-9999", ["--poster-at", "9999", "--no-gif", "--no-captions"], path.join(dir, "out-poster-9999")],
+    ["dir-conflict", ["--no-gif", "--no-captions"], dirConflictOut],
+  ]) {
+    await assert.rejects(
+      exec(process.execPath, [cli, "run", "--config", storyPath, "--out", outTarget, ...extraFlags], {
+        cwd: dir, windowsHide: true, timeout: 60000,
+      }),
+      (error) => {
+        assert.equal(error.code, 1);
+        assert.match(error.stderr, /^Error:/m, `${label}: expected Error: header`);
+        assert.match(error.stderr, /^Hint:/m, `${label}: non-JSON must preserve Hint:`);
+        assert.match(error.stderr, /tabretake render --config/, `${label}: non-JSON must keep render-only recovery hint`);
+        assert.doesNotMatch(error.stderr, /\n\s+at /, `${label}: non-JSON must not dump raw stack trace`);
+        return true;
+      },
+    );
+  }
+
+  // 4. run --readme partial failure writing report.json leaves review.png in takeDir; recovery redirects to a fresh isolated dir and executes cleanly without overwriting out.
+  const readmeOut = path.join(dir, "out-readme-partial");
+  await mkdir(readmeOut, { recursive: true });
+  await writeFile(path.join(readmeOut, "demo.gif"), "PREVIOUS_GIF");
+  await writeFile(path.join(readmeOut, "review.png"), "PREVIOUS_REVIEW");
+  await writeFile(path.join(readmeOut, "last-success.json"), JSON.stringify({
+    artifacts: [
+      { kind: "gif", path: "demo.gif" },
+      { kind: "review", path: "review.png" },
+    ],
+  }));
+  const reportFailPreload = `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const origWriteFile = fs.writeFile;
+    fs.writeFile = async (target, data, opts) => {
+      if (path.basename(String(target)) === "report.json" && String(target).includes(".tabretake-take-")) {
+        throw Object.assign(new Error("INJECTED_REPORT_WRITE_FAIL"), { code: "ENOSPC" });
+      }
+      return origWriteFile(target, data, opts);
+    };
+    syncBuiltinESMExports();
+  `;
+  let readmeDetail;
+  await assert.rejects(
+    exec(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(reportFailPreload)}`,
+      cli, "run", "--config", storyPath, "--out", readmeOut, "--readme", "--no-captions", "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+    (error) => {
+      readmeDetail = JSON.parse(error.stdout).error;
+      return true;
+    },
+  );
+  assert.equal(readmeDetail.stage, "render");
+  assert.equal(readmeDetail.recovery?.command, "render");
+  const pollutedTakeDir = path.dirname(readmeDetail.recovery.args[1]);
+  assert.ok(existsSync(path.join(pollutedTakeDir, "review.png")), "partial review.png should remain in polluted takeDir");
+  assert.notEqual(readmeDetail.recovery.outputDir, pollutedTakeDir, "must choose a fresh isolated recovery outputDir");
+  assert.ok(readmeDetail.recovery.args.includes("--out"), "recovery args must pass --out to fresh isolated recovery dir");
+  assert.ok(readmeDetail.hint.includes(readmeDetail.recovery.outputDir));
+
+  // Actually execute the suggested recovery command and verify outputs & zero overwrite of readmeOut.
+  const { stdout: recoveredStdout } = await exec(
+    process.execPath,
+    [cli, readmeDetail.recovery.command, ...readmeDetail.recovery.args, "--json"],
+    { cwd: dir, windowsHide: true, timeout: 60000 },
+  );
+  const recoveredReport = JSON.parse(recoveredStdout);
+  assert.equal(recoveredReport.ok, true);
+  assert.ok(existsSync(path.join(readmeDetail.recovery.outputDir, "report.json")));
+  assert.ok(existsSync(path.join(readmeDetail.recovery.outputDir, "review.png")));
+  assert.ok(existsSync(path.join(readmeDetail.recovery.outputDir, "embed.md")));
+  assert.equal(await readFile(path.join(readmeOut, "demo.gif"), "utf8"), "PREVIOUS_GIF");
+  assert.equal(await readFile(path.join(readmeOut, "review.png"), "utf8"), "PREVIOUS_REVIEW");
 });

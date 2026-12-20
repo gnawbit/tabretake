@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "../scripts/lib/result-focus.mjs";
+import { assertStoryComplete, findIncompleteSteps, incompleteStoryHint } from "../scripts/lib/story-preflight.mjs";
 import {
   clickAndType, dragBy, findFirstMatchingLocator, findSystemBrowser, hover, installCursor, launchBrowser, moveAndClick, openRecordedPage, resolveLocator, selectOption,
 } from "../scripts/lib/browser.mjs";
@@ -136,21 +137,15 @@ test("a timeout after dispatch is never retried as a click or forced double clic
   }
 });
 
-test("a hover animation starting after a successful trial still receives a single click", async t => {
+test("a hover animation starting after a successful stability check still receives a single click", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.setContent(`<style>
     @keyframes shake { from { transform: translateX(-6px) } to { transform: translateX(6px) } }
     button.moving:hover { animation: shake 0.5s linear infinite }
-  </style><button style="width:160px" onclick="window.hits++">Save</button>
+  </style><button style="width:160px" onmouseenter="this.classList.add('moving')" onclick="window.hits++">Save</button>
   <script>window.hits = 0</script>`);
   const button = page.locator("button");
-  await hover(page, button, 0);
-  const click = button.click.bind(button);
-  button.click = async options => {
-    await click(options);
-    if (options.trial) await button.evaluate(el => el.classList.add("moving"));
-  };
   await moveAndClick(page, button, 0, 3000);
   assert.equal(await page.evaluate(() => window.hits), 1);
 });
@@ -159,36 +154,29 @@ test("unstable controls cannot bypass a disabled parent or an overlay at the cli
   const page = await browser.newPage();
   t.after(() => page.close());
   for (const covered of [false, true]) {
-    await page.setContent(`<div><button style="width:160px;height:40px">Save</button></div>`);
+    await page.setContent(`<style>
+      @keyframes shake { from { transform: translateX(0px) } to { transform: translateX(24px) } }
+      button { width: 160px; height: 40px; animation: shake 0.12s linear infinite; }
+    </style><div ${covered ? "" : 'aria-disabled="true"'}><button onclick="window.hits++">Save</button></div>
+    ${covered ? '<aside style="position:fixed;inset:0 auto auto 0;width:48px;height:48px;z-index:10"></aside>' : ""}
+    <script>window.hits = 0;</script>`);
     const button = page.locator("button");
-    await hover(page, button, 0);
-    button.click = async options => {
-      assert.ok(options.trial, "an unsafe click was dispatched");
-      await button.evaluate((el, covered) => {
-        if (covered) el.insertAdjacentHTML("afterend", '<aside style="position:fixed;inset:0 auto auto 0;width:38px;height:48px"></aside>');
-        else el.parentElement.setAttribute("aria-disabled", "true");
-      }, covered);
-      throw Object.assign(new Error("element is not stable"), { name: "TimeoutError" });
-    };
-    await assert.rejects(moveAndClick(page, button, 0, 2500, { position: { x: 10, y: 10 } }), /not stable/);
+    await assert.rejects(moveAndClick(page, button, 0, 350, { position: { x: 10, y: 10 } }), /disabled|covered|not stable/);
+    assert.equal(await page.evaluate(() => window.hits), 0, "an unsafe click was dispatched");
   }
 });
 
 test("an unstable hover fallback measures the final position before navigation", async t => {
   const page = await browser.newPage();
   t.after(() => page.close());
-  await page.setContent(`<button style="position:absolute;left:40px;width:200px"
+  await page.setContent(`<style>
+    @keyframes pulse { from { transform: translateX(0px) } to { transform: translateX(0.01px) } }
+    button:hover { animation: pulse 0.5s linear infinite; }
+  </style><button style="position:absolute;left:40px;top:40px;width:200px;height:40px"
+    onmouseenter="this.style.left='300px'"
     onclick="window.hit=event.clientX;this.remove()">Go</button>`);
   const button = page.locator("button");
-  await hover(page, button, 0);
-  const click = button.click.bind(button);
-  // Reproduce a layout shift at the end of the trial without a timer race.
-  button.click = async options => {
-    if (!options.trial) return click(options);
-    await button.evaluate(el => { el.style.left = "300px"; });
-    throw Object.assign(new Error("element is not stable"), { name: "TimeoutError" });
-  };
-  const point = await moveAndClick(page, button, 0);
+  const point = await moveAndClick(page, button, 0, 3000);
   assert.equal(point.x, 400);
   assert.equal(point.x, await page.evaluate(() => window.hit));
 });
@@ -1182,4 +1170,659 @@ test("clickAndType fails safely on focus loss without leaking characters across 
   // Verify guards across frames were cleaned up so typing in both host and iframe works afterward.
   await clickAndType(page, frameB.locator("#b-other"), "clean", 0);
   assert.equal(await frameB.locator("#b-other").inputValue(), "clean");
+});
+
+test("story-preflight identifies within:null, manual placeholders, strictTarget positional, and legacy li/tr positional selectors without false positives", () => {
+  const normalStory = {
+    url: "https://example.com",
+    steps: [
+      { action: "click", selector: "div:nth-child(2) > button" },
+      { action: "click", selector: "button >> nth=0" },
+      { action: "click", selector: 'button:has(span:text-is(":nth-child(1)"))', strictTarget: true },
+      { action: "click", selector: 'button:has(span:text-is("li:nth-of-type(1)"))' },
+      { action: "click", frame: "iframe:nth-of-type(2)", role: "button", name: "Save", strictTarget: true },
+      { action: "click", within: 'li:has-text("Alpha")', role: "button", name: "Open", strictTarget: true },
+      { action: "click", within: 'section:has-text("Alpha")', selector: "li:nth-of-type(1) > button" },
+      { action: "focus", selector: "#status", matchText: "Saved successfully" },
+    ],
+  };
+  assert.deepEqual(findIncompleteSteps(normalStory), []);
+  assert.equal(assertStoryComplete(normalStory, "normal.json"), normalStory);
+  assert.deepEqual(findIncompleteSteps(null), []);
+  assert.deepEqual(findIncompleteSteps({}), []);
+
+  const draftStory = {
+    url: "https://example.com",
+    steps: [
+      { action: "click", selector: "#safe-first" },
+      { action: "click", within: null, role: "button", name: "Row Action" },
+      {
+        action: "focus",
+        within: null,
+        selector: "#doc",
+        matchText: "Manual step required: replace this placeholder with an upload step and pass --allow-upload before replay",
+      },
+      { action: "focus", selector: "#day", matchText: "Manual step required: native date input changed during capture" },
+      { action: "click", selector: "article:nth-of-type(1) button", strictTarget: true },
+      { action: "click", within: "li:nth-last-child(1)", selector: "button", strictTarget: true },
+      { action: "click", selector: "button >> nth=0", strictTarget: true },
+      { action: "click", selector: ":nth-match(button, 1)", strictTarget: true },
+      { action: "click", selector: "ul > li:nth-of-type(1) > button" },
+      { action: "click", selector: "tbody > tr.item:nth-of-type(2) > td > button" },
+    ],
+  };
+  const found = findIncompleteSteps(draftStory);
+  assert.deepEqual(found.map((entry) => entry.index), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  for (const entry of found) {
+    assert.deepEqual(Object.keys(entry).sort(), ["index", "step"]);
+    assert.equal(entry.step, draftStory.steps[entry.index]);
+  }
+  const hint = incompleteStoryHint("draft.json", found);
+  assert.match(hint, /--allow-upload/);
+  assert.match(hint, /within: null/);
+  assert.match(hint, /strictTarget/);
+  assert.match(hint, /li\/tr :nth-of-type/);
+  assert.match(hint, /Story saved: "draft\.json"/);
+  assert.doesNotMatch(hint, /Retry:|tabretake (?:run|record|preview)/i);
+
+  assert.throws(
+    () => assertStoryComplete(draftStory, "draft.json"),
+    (error) => {
+      assert.equal(error.code, "CAPTURE_INCOMPLETE");
+      assert.deepEqual(error.step, { index: 1, action: "click", path: "/steps/1" });
+      assert.equal(error.recovery, undefined);
+      assert.equal(error.hint, hint);
+      return true;
+    },
+  );
+
+  // Manual placeholder diagnostics distinguish iframe, native input, upload, custom, and mixed cases accurately.
+  const iframeStep = {
+    action: "focus",
+    within: null,
+    selector: "#act",
+    matchText: "Manual step required: iframe click (Act) skipped automatic targeting because its iframe selector could not be resolved reliably; set frame and restore this step before replay",
+  };
+  const uploadStep = {
+    action: "focus",
+    within: null,
+    selector: "#doc",
+    matchText: "Manual step required: replace this placeholder with an upload step and pass --allow-upload before replay",
+  };
+  const nativeStep = {
+    action: "focus",
+    selector: "#day",
+    matchText: "Manual step required: native date input changed during capture; replace this step before replay",
+  };
+  const customStep = {
+    action: "focus",
+    selector: "#custom",
+    matchText: "Manual step required: custom interaction",
+  };
+  const placeholderCases = [
+    {
+      name: "iframe-only",
+      steps: [iframeStep],
+      msgMatch: /unresolved iframe interaction/i,
+      msgNotMatch: /unsupported native input|file upload/i,
+      hintMatch: /frame selector/i,
+      hintNotMatch: /--allow-upload/,
+    },
+    {
+      name: "iframe+upload",
+      steps: [iframeStep, uploadStep],
+      msgMatch: /unresolved iframe interaction and file upload/i,
+      msgNotMatch: /unsupported native input/i,
+      hintMatch: /frame selector[\s\S]*--allow-upload/i,
+    },
+    {
+      name: "iframe+native",
+      steps: [iframeStep, nativeStep],
+      msgMatch: /unresolved iframe interaction and unsupported native input/i,
+      msgNotMatch: /file upload/i,
+      hintMatch: /frame selector/i,
+      hintNotMatch: /--allow-upload/,
+    },
+    {
+      name: "iframe+native+upload",
+      steps: [iframeStep, nativeStep, uploadStep],
+      msgMatch: /unresolved iframe interaction, unsupported native input, and file upload/i,
+      hintMatch: /frame selector[\s\S]*--allow-upload/i,
+    },
+    {
+      name: "iframe+within-null",
+      steps: [iframeStep, { action: "click", role: "button", name: "Delete", within: null }],
+      msgMatch: /incomplete step\(s\) requiring manual completion/i,
+      msgNotMatch: /unsupported native input|file upload/i,
+      hintMatch: /frame selector[\s\S]*within: null/i,
+      hintNotMatch: /--allow-upload/,
+    },
+    {
+      name: "upload-only",
+      steps: [uploadStep],
+      msgMatch: /for file upload/i,
+      msgNotMatch: /unresolved iframe|unsupported native input/i,
+      hintMatch: /--allow-upload/,
+      hintNotMatch: /frame selector/i,
+    },
+    {
+      name: "native-only",
+      steps: [nativeStep],
+      msgMatch: /for unsupported native input/i,
+      msgNotMatch: /unresolved iframe|file upload/i,
+      hintNotMatch: /--allow-upload|frame selector/i,
+    },
+    {
+      name: "custom-only",
+      steps: [customStep],
+      msgMatch: /manual placeholder step\(s\) requiring manual completion/i,
+      msgNotMatch: /unresolved iframe|unsupported native input|file upload/i,
+      hintNotMatch: /--allow-upload|frame selector/i,
+    },
+  ];
+  for (const tc of placeholderCases) {
+    assert.throws(
+      () => assertStoryComplete({ url: "https://example.com", steps: tc.steps }, `${tc.name}.json`),
+      (error) => {
+        assert.equal(error.code, "CAPTURE_INCOMPLETE", tc.name);
+        assert.equal(error.recovery, undefined, tc.name);
+        if (tc.msgMatch) assert.match(error.message, tc.msgMatch, `${tc.name} message`);
+        if (tc.msgNotMatch) assert.doesNotMatch(error.message, tc.msgNotMatch, `${tc.name} message`);
+        if (tc.hintMatch) assert.match(error.hint, tc.hintMatch, `${tc.name} hint`);
+        if (tc.hintNotMatch) assert.doesNotMatch(error.hint, tc.hintNotMatch, `${tc.name} hint`);
+        assert.doesNotMatch(error.hint, /Retry:|tabretake (?:run|record|preview)/i, `${tc.name} hint`);
+        return true;
+      },
+    );
+  }
+});
+
+test("browser action helpers distinguish pre-action, may-have-executed, and executed failure states and avoid trial click side effects", async (t) => {
+  const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+  t.after(() => page.close());
+
+  // 1. Covered target before pointer move -> neither actionMayHaveExecuted nor actionExecuted, and 0 mouseenter / window clicks.
+  await page.setContent(`<!doctype html>
+    <button id="btn" onmouseenter="window.enters++" style="position:absolute;left:20px;top:20px;width:120px;height:40px">Save</button>
+    <input id="inp" onmouseenter="window.enters++" style="position:absolute;left:20px;top:80px;width:120px;height:30px">
+    <select id="sel" onmouseenter="window.enters++" style="position:absolute;left:20px;top:130px;width:120px;height:30px"><option value="a">A</option></select>
+    <div id="cover" style="position:fixed;inset:0;z-index:10;background:rgba(0,0,0,0.2)">Cover</div>
+    <script>
+      window.enters = 0;
+      window.winClicks = 0;
+      window.addEventListener("click", () => { window.winClicks++; }, true);
+    </script>`);
+  for (const action of [
+    () => moveAndClick(page, page.locator("#btn"), 0, 180),
+    () => clickAndType(page, page.locator("#inp"), "abc", 0, 180),
+    () => selectOption(page, page.locator("#sel"), "a", 0, 180),
+    () => dragBy(page, page.locator("#btn"), 30, 0, 4, 0, 180),
+    () => hover(page, page.locator("#btn"), 0, 180),
+  ]) {
+    await assert.rejects(action(), (err) => {
+      assert.equal(err.name, "TimeoutError");
+      assert.equal(err.clickAttempted, undefined);
+      assert.equal(err.actionMayHaveExecuted, undefined);
+      assert.equal(err.actionExecuted, undefined);
+      return true;
+    });
+  }
+  assert.equal(await page.evaluate(() => window.enters), 0, "pre-covered targets must not receive mouseenter");
+  assert.equal(await page.evaluate(() => window.winClicks), 0, "pre-covered targets must not trigger window capture clicks");
+
+  // 2. Dispatch timeout in moveAndClick / selectOption -> actionMayHaveExecuted:true, single attempt.
+  await page.setContent(`<!doctype html>
+    <button id="btn">Save</button>
+    <select id="sel"><option value="a">A</option></select>`);
+  const btn = page.locator("#btn");
+  let clickAttempts = 0;
+  btn.click = async () => {
+    clickAttempts += 1;
+    throw Object.assign(new Error("post timeout"), { name: "TimeoutError" });
+  };
+  await assert.rejects(moveAndClick(page, btn, 0, 3000), (err) => {
+    assert.equal(err.name, "TimeoutError");
+    assert.equal(err.clickAttempted, true);
+    assert.equal(err.actionMayHaveExecuted, true);
+    return true;
+  });
+  assert.equal(clickAttempts, 1);
+
+  // Strict ambiguity BEFORE pointer move stays safe (actionMayHaveExecuted === undefined).
+  await page.setContent(`<button class="dup">Save</button><button class="dup">Save</button>`);
+  await assert.rejects(moveAndClick(page, page.locator(".dup"), 0, 500), (err) => {
+    assert.equal(err.code, "TARGET_AMBIGUOUS");
+    assert.equal(err.actionMayHaveExecuted, undefined);
+    return true;
+  });
+
+  // Strict ambiguity AFTER pointer move (mouseenter appended duplicate) marks actionMayHaveExecuted:true.
+  await page.mouse.move(0, 0);
+  await page.setContent(`<div id="host" style="padding:120px 0 0 120px"><button class="dup" onmouseenter="if(!this.dataset.d){this.dataset.d='1';document.getElementById('host').insertAdjacentHTML('beforeend','<button class=dup>Save</button>');}">Save</button></div>`);
+  await assert.rejects(moveAndClick(page, page.locator(".dup"), 0, 1500), (err) => {
+    assert.equal(err.code, "TARGET_AMBIGUOUS");
+    assert.equal(err.actionMayHaveExecuted, true);
+    return true;
+  });
+
+  await page.setContent(`<select id="sel"><option value="a">A</option></select>`);
+  const sel = page.locator("#sel");
+  sel.selectOption = async () => {
+    throw Object.assign(new Error("select timeout"), { name: "TimeoutError" });
+  };
+  await assert.rejects(selectOption(page, sel, "a", 0, 3000), (err) => {
+    assert.equal(err.name, "TimeoutError");
+    assert.equal(err.actionMayHaveExecuted, true);
+    return true;
+  });
+
+  // 3. clickAndType focus loss -> actionExecuted:true + safeMessage:true; strict violation on fill after onfocus -> TARGET_AMBIGUOUS + actionExecuted:true.
+  await page.setContent(`<!doctype html>
+    <input id="a" oninput="if(this.value.length===1)document.getElementById('b').focus()">
+    <input id="b">`);
+  await assert.rejects(clickAndType(page, page.locator("#a"), "abc", 0), (err) => {
+    assert.equal(err.code, "STEP_FAILED");
+    assert.equal(err.safeMessage, true);
+    assert.equal(err.actionExecuted, true);
+    assert.match(err.message, /lost focus/i);
+    return true;
+  });
+
+  await page.setContent(`<!doctype html>
+    <div id="host"><input class="field" onfocus="if(!this.dataset.f){this.dataset.f='1';window.focused=(window.focused||0)+1;document.getElementById('host').insertAdjacentHTML('beforeend','<input class=field>')}"></div>`);
+  await assert.rejects(clickAndType(page, page.locator("input.field"), "hello", 0), (err) => {
+    assert.equal(err.code, "TARGET_AMBIGUOUS");
+    assert.equal(err.actionExecuted, true);
+    return true;
+  });
+  assert.equal(await page.evaluate(() => window.focused), 1);
+
+  // 4. Pointer approach triggering mouseenter + mask timeout marks actionMayHaveExecuted:true across hover/type/select/drag.
+  for (const [label, html, runAction] of [
+    ["hover", `<button id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'">H</button><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => hover(p, p.locator("#t"), 0, 260)],
+    ["type", `<input id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'"><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => clickAndType(p, p.locator("#t"), "x", 0, 260)],
+    ["select", `<select id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'"><option value="a">A</option></select><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => selectOption(p, p.locator("#t"), "a", 0, 260)],
+    ["drag", `<button id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'">D</button><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => dragBy(p, p.locator("#t"), 20, 0, 4, 0, 260)],
+  ]) {
+    const p = await browser.newPage({ viewport: { width: 480, height: 320 } });
+    try {
+      await p.setContent(html);
+      await assert.rejects(runAction(p), (err) => {
+        assert.equal(err.name, "TimeoutError", `${label} expected TimeoutError`);
+        assert.equal(err.actionMayHaveExecuted, true, `${label} must mark actionMayHaveExecuted after mouseenter`);
+        return true;
+      });
+      assert.equal(await p.evaluate(() => window.m), 1, `${label} mouseenter should fire once`);
+    } finally {
+      await p.close();
+    }
+  }
+
+  // 5. Window capture click listener targets: no spurious trial clicks on any helper.
+  const expectedTargetClicks = {
+    moveAndClick: ["go"],
+    clickAndType: ["inp"],
+    selectOption: [],
+    hover: [],
+    dragBy: [],
+  };
+  for (const [name, runAction] of [
+    ["moveAndClick", (p) => moveAndClick(p, p.locator("#go"), 0, 2000)],
+    ["clickAndType", (p) => clickAndType(p, p.locator("#inp"), "ok", 0, 2000)],
+    ["selectOption", (p) => selectOption(p, p.locator("#sel"), "b", 0, 2000)],
+    ["hover", (p) => hover(p, p.locator("#go"), 0, 2000)],
+    ["dragBy", (p) => dragBy(p, p.locator("#go"), 80, 0, 3, 0, 2000)],
+  ]) {
+    const p = await browser.newPage({ viewport: { width: 480, height: 320 } });
+    try {
+      await p.setContent(`<!doctype html>
+        <button id="go" style="width:40px;height:24px">Go</button>
+        <input id="inp">
+        <select id="sel"><option value="a">A</option><option value="b">B</option></select>
+        <script>
+          window.__winClickTargets = [];
+          window.addEventListener("click", (e) => {
+            if (e.target && e.target.id) window.__winClickTargets.push(e.target.id);
+          }, true);
+        </script>`);
+      await runAction(p);
+      assert.deepEqual(
+        await p.evaluate(() => window.__winClickTargets),
+        expectedTargetClicks[name],
+        `${name} window capture click targets`,
+      );
+    } finally {
+      await p.close();
+    }
+  }
+});
+
+test("animated iframe targets verify every outer frame layer before forced dispatch and fail closed on overlays or unverifiable transforms", { timeout: 90000 }, async (t) => {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+
+    if (url.pathname === "/inner") {
+      const anim = url.searchParams.get("anim") || "linear-transform";
+      const hoverMask = url.searchParams.get("hoverMask") === "1";
+      const style = anim === "linear-left"
+        ? `@keyframes slide { from { left: 20px } to { left: 48px } }
+           #pay { position: absolute; top: 30px; left: 20px; width: 160px; height: 44px; animation: slide 0.25s linear infinite; }`
+        : anim === "raf"
+          ? `#pay { position: absolute; top: 30px; left: 20px; width: 160px; height: 44px; }`
+          : `@keyframes slide { from { transform: translateX(0px) } to { transform: translateX(28px) } }
+             #pay { position: absolute; top: 30px; left: 20px; width: 160px; height: 44px; animation: slide 0.25s linear infinite; }`;
+      res.end(`<!doctype html><html><head><style>body{margin:0}${style}</style></head><body>
+        <button id="pay" onclick="window.payHits++; window.top.postMessage({type:'pay'},'*')">Pay</button>
+        <script>
+          window.payHits = 0; window.winClicks = 0;
+          window.addEventListener("click", () => { window.winClicks++; }, true);
+          const btn = document.getElementById("pay");
+          if (${JSON.stringify(anim === "raf")}) {
+            let x = 0;
+            const tick = () => { x = (x + 3) % 30; btn.style.transform = "translateX(" + x + "px)"; requestAnimationFrame(tick); };
+            requestAnimationFrame(tick);
+          }
+          if (${JSON.stringify(hoverMask)}) {
+            btn.addEventListener("mouseenter", () => window.top.postMessage({ type: "show-mask" }, "*"));
+          }
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    if (url.pathname === "/outer") {
+      const anim = url.searchParams.get("anim") || "linear-transform";
+      const delayMs = Number(url.searchParams.get("delayMs") || 0);
+      const hoverMask = url.searchParams.get("hoverMask") === "1";
+      const noCover = url.searchParams.get("noCover") === "1";
+      const coverStyle = url.searchParams.get("partial") === "left"
+        ? "position:fixed;left:0;top:0;width:170px;height:180px;z-index:99;opacity:0.4"
+        : "position:fixed;inset:0;width:100%;height:100%;z-index:99;opacity:0.4";
+      const frameStyle = url.searchParams.get("offset") === "1"
+        ? "margin:24px 0 0 32px;border:16px solid #444;padding:12px;transform:translate(18px,14px);width:320px;height:160px;display:block"
+        : url.searchParams.get("rotate") === "1"
+          ? "margin:40px;border:0;transform:rotate(12deg);width:320px;height:160px;display:block"
+          : "border:0;width:320px;height:160px;display:block";
+      const hidden = noCover || delayMs > 0 || hoverMask;
+      res.end(`<!doctype html><html><body style="margin:0">
+        <iframe id="child" src="/inner?anim=${encodeURIComponent(anim)}&hoverMask=${hoverMask ? "1" : "0"}" style="${frameStyle}"></iframe>
+        <button id="outer-cover" style="${coverStyle};display:${hidden ? "none" : "block"}" onclick="window.outerHits++">Outer Cover</button>
+        <script>
+          window.outerHits = 0; window.payHits = 0;
+          window.addEventListener("message", (e) => {
+            if (e.data?.type === "pay") window.payHits++;
+            if (e.data?.type === "show-mask") document.getElementById("outer-cover").style.display = "block";
+          });
+          if (${delayMs} > 0) setTimeout(() => { document.getElementById("outer-cover").style.display = "block"; }, ${delayMs});
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    if (url.pathname === "/nested-mid") {
+      const midCover = url.searchParams.get("midCover") === "1";
+      res.end(`<!doctype html><html><body style="margin:0">
+        <iframe id="inner" src="/inner?anim=linear-transform" style="margin:12px;border:8px solid #666;padding:6px;width:280px;height:140px;display:block"></iframe>
+        ${midCover ? '<button id="mid-cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:50;opacity:0.4" onclick="window.top.postMessage({type:\'mid\'},\'*\')">Mid Cover</button>' : ""}
+      </body></html>`);
+      return;
+    }
+
+    if (url.pathname === "/nested-top") {
+      const topCover = url.searchParams.get("topCover") === "1";
+      const midCover = url.searchParams.get("midCover") === "1";
+      res.end(`<!doctype html><html><body style="margin:0">
+        <iframe id="outer" src="/nested-mid?midCover=${midCover ? "1" : "0"}" style="margin:10px;border:10px solid #333;padding:8px;width:360px;height:220px;display:block"></iframe>
+        ${topCover ? '<button id="top-cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:99;opacity:0.4" onclick="window.topHits++">Top Cover</button>' : ""}
+        <script>
+          window.topHits = 0; window.midHits = 0; window.payHits = 0;
+          window.addEventListener("message", (e) => {
+            if (e.data?.type === "pay") window.payHits++;
+            if (e.data?.type === "mid") window.midHits++;
+          });
+        </script>
+      </body></html>`);
+      return;
+    }
+    res.statusCode = 404;
+    res.end("not found");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. P1: Continuous linear animation in iframe covered by outer fixed inset:0 z-index:99 button (timeout > 1500ms stabilityBudget).
+  for (const [label, q, expectedRe] of [
+    ["outer-fixed-transform", "anim=linear-transform", /covered/],
+    ["outer-fixed-left", "anim=linear-left", /covered/],
+    ["outer-fixed-raf", "anim=raf", /covered/],
+    ["delayed-outer-180ms", "anim=linear-transform&delayMs=180", /covered/],
+    ["delayed-outer-1520ms", "anim=linear-transform&delayMs=1520", /covered/],
+    ["hover-triggered-outer-on-anim", "anim=linear-transform&hoverMask=1", /covered/],
+    ["rotated-iframe-unverifiable", "anim=linear-transform&rotate=1&noCover=1", /unverifiable/],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    try {
+      await page.goto(`${base}/outer?${q}`);
+      await assert.rejects(
+        moveAndClick(page, page.frameLocator("#child").locator("#pay"), 0, 2600),
+        (err) => {
+          assert.equal(err.name, "TimeoutError", label);
+          assert.match(err.message, expectedRe, label);
+          if (label === "hover-triggered-outer-on-anim") {
+            assert.equal(err.actionMayHaveExecuted, true, `${label} approached before outer mask`);
+          }
+          return true;
+        },
+      );
+      assert.deepEqual(
+        await page.evaluate(() => ({ outerHits: window.outerHits, payHits: window.payHits })),
+        { outerHits: 0, payHits: 0 },
+        `${label} must never force-click outer overlay or hidden target`,
+      );
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 2. Nested 2-level iframe covered by either top or middle overlay.
+  for (const [label, q] of [
+    ["nested-top-cover", "topCover=1&midCover=0"],
+    ["nested-mid-cover", "topCover=0&midCover=1"],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    try {
+      await page.goto(`${base}/nested-top?${q}`);
+      await assert.rejects(
+        moveAndClick(page, page.frameLocator("#outer").frameLocator("#inner").locator("#pay"), 0, 2600),
+        /covered/,
+      );
+      assert.deepEqual(
+        await page.evaluate(() => ({ topHits: window.topHits, midHits: window.midHits, payHits: window.payHits })),
+        { topHits: 0, midHits: 0, payHits: 0 },
+        label,
+      );
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 3. Uncovered animations (transform, left, rAF) click #pay exactly once with 1 window capture click.
+  for (const anim of ["linear-transform", "linear-left", "raf"]) {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    try {
+      await page.goto(`${base}/outer?anim=${anim}&noCover=1`);
+      await moveAndClick(page, page.frameLocator("#child").locator("#pay"), 0, 3200);
+      assert.equal(await page.evaluate(() => window.outerHits), 0, `${anim} outerHits`);
+      assert.deepEqual(
+        await page.frameLocator("#child").locator("body").evaluate(() => ({ payHits: window.payHits, winClicks: window.winClicks })),
+        { payHits: 1, winClicks: 1 },
+        `${anim} uncovered`,
+      );
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 4. Offset/border/padding/translate iframe: covered position rejected with 0 hits, uncovered position clicks once.
+  {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    try {
+      await page.goto(`${base}/outer?anim=linear-transform&offset=1&partial=left`);
+      await assert.rejects(
+        moveAndClick(page, page.frameLocator("#child").locator("#pay"), 0, 2600, { position: { x: 10, y: 10 } }),
+        /covered/,
+      );
+      assert.equal(await page.evaluate(() => window.outerHits), 0);
+      assert.deepEqual(
+        await page.frameLocator("#child").locator("body").evaluate(() => ({ payHits: window.payHits, winClicks: window.winClicks })),
+        { payHits: 0, winClicks: 0 },
+      );
+      await moveAndClick(page, page.frameLocator("#child").locator("#pay"), 0, 3200, { position: { x: 110, y: 20 } });
+      assert.equal(await page.evaluate(() => window.outerHits), 0);
+      assert.deepEqual(
+        await page.frameLocator("#child").locator("body").evaluate(() => ({ payHits: window.payHits, winClicks: window.winClicks })),
+        { payHits: 1, winClicks: 1 },
+      );
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("tall, wide, and nested-scroll iframes scroll the exact target point into view and block covered targets with zero events", { timeout: 90000 }, async (t) => {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+
+    if (url.pathname === "/child") {
+      const top = Number(url.searchParams.get("top") || 1200);
+      const left = Number(url.searchParams.get("left") || 40);
+      const h = Number(url.searchParams.get("h") || 1500);
+      const w = Number(url.searchParams.get("w") || 560);
+      res.end(`<!doctype html><html><body style="margin:0;width:${w}px;height:${h}px;position:relative">
+        <button id="target" style="position:absolute;top:${top}px;left:${left}px;width:120px;height:40px"
+          onmouseenter="window.enters++"
+          onclick="window.hits++; window.top.postMessage({type:'hit'},'*')">Target</button>
+        <input id="inp" style="position:absolute;top:${top + 60}px;left:${left}px;width:120px;height:28px">
+        <script>
+          window.hits = 0; window.enters = 0; window.winClicks = 0;
+          window.addEventListener("click", () => { window.winClicks++; }, true);
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    if (url.pathname === "/parent") {
+      const h = Number(url.searchParams.get("h") || 1500);
+      const w = Number(url.searchParams.get("w") || 560);
+      const top = Number(url.searchParams.get("top") || 1200);
+      const left = Number(url.searchParams.get("left") || 40);
+      const cover = url.searchParams.get("cover") === "1";
+      const scroller = url.searchParams.get("scroller") === "1";
+      const iframeHtml = `<iframe id="tall" src="/child?h=${h}&w=${w}&top=${top}&left=${left}" style="width:${w}px;height:${h}px;border:0;display:block"></iframe>`;
+      res.end(`<!doctype html><html><body style="margin:0">
+        ${scroller ? `<div id="wrap" style="width:420px;height:300px;overflow:auto;margin:20px;border:4px solid #333">${iframeHtml}</div>` : iframeHtml}
+        ${cover ? '<button id="cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:99;opacity:0.4" onclick="window.coverHits++">Cover</button>' : ""}
+        <script>
+          window.hits = 0; window.coverHits = 0;
+          window.addEventListener("message", (e) => { if (e.data?.type === "hit") window.hits++; });
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    if (url.pathname === "/nested-mid") {
+      res.end(`<!doctype html><html><body style="margin:0">
+        <div style="width:460px;height:360px;overflow:auto;border:2px solid #555">
+          <iframe id="inner" src="/child?h=1500&w=1500&top=1200&left=1200" style="width:1500px;height:1500px;border:0;display:block"></iframe>
+        </div>
+      </body></html>`);
+      return;
+    }
+
+    if (url.pathname === "/nested-top") {
+      const cover = url.searchParams.get("cover") === "1";
+      res.end(`<!doctype html><html><body style="margin:0">
+        <div style="width:520px;height:380px;overflow:auto;margin:16px">
+          <iframe id="outer" src="/nested-mid" style="width:1000px;height:1000px;border:6px solid #333;padding:4px;display:block"></iframe>
+        </div>
+        ${cover ? '<button id="cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:99;opacity:0.4" onclick="window.coverHits++">Cover</button>' : ""}
+        <script>
+          window.hits = 0; window.coverHits = 0;
+          window.addEventListener("message", (e) => { if (e.data?.type === "hit") window.hits++; });
+        </script>
+      </body></html>`);
+      return;
+    }
+
+    res.statusCode = 404;
+    res.end("not found");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Uncovered tall, wide, container-scrolled, and 2-level nested-scroll iframes click exactly once.
+  for (const [label, urlPath, getFrame] of [
+    ["tall-1500-top1200", "/parent?h=1500&w=560&top=1200&left=40", (p) => p.frameLocator("#tall")],
+    ["wide-1500-left1200", "/parent?h=400&w=1500&top=60&left=1200", (p) => p.frameLocator("#tall")],
+    ["container-tall-wide", "/parent?h=1500&w=1500&top=1200&left=1200&scroller=1", (p) => p.frameLocator("#tall")],
+    ["nested-scroll-iframes", "/nested-top", (p) => p.frameLocator("#outer").frameLocator("#inner")],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    try {
+      await page.goto(`${base}${urlPath}`);
+      const frame = getFrame(page);
+      await moveAndClick(page, frame.locator("#target"), 0, 3000);
+      assert.deepEqual(
+        await frame.locator("body").evaluate(() => ({ hits: window.hits, winClicks: window.winClicks })),
+        { hits: 1, winClicks: 1 },
+        `${label} exact single click without trial side effects`,
+      );
+      await page.waitForFunction(() => window.hits === 1, null, { timeout: 1000 });
+      if (label === "tall-1500-top1200") {
+        await hover(page, frame.locator("#target"), 0, 2000);
+        await clickAndType(page, frame.locator("#inp"), "ok", 0, 3000);
+        assert.equal(await frame.locator("#inp").inputValue(), "ok");
+        assert.equal(await frame.locator("body").evaluate(() => window.winClicks), 2);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+
+  // 2. Covered tall and nested-scroll iframes fail pre-action with zero events (0 cover, 0 target, 0 mouseenter, 0 winClicks).
+  for (const [label, urlPath, getFrame] of [
+    ["tall-covered", "/parent?h=1500&w=560&top=1200&left=40&cover=1", (p) => p.frameLocator("#tall")],
+    ["nested-covered", "/nested-top?cover=1", (p) => p.frameLocator("#outer").frameLocator("#inner")],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 } });
+    try {
+      await page.goto(`${base}${urlPath}`);
+      const frame = getFrame(page);
+      await assert.rejects(
+        moveAndClick(page, frame.locator("#target"), 0, 500),
+        (err) => {
+          assert.equal(err.name, "TimeoutError", label);
+          assert.match(err.message, /covered/, label);
+          assert.equal(err.actionMayHaveExecuted, undefined, label);
+          return true;
+        },
+      );
+      assert.deepEqual(
+        await page.evaluate(() => ({ hits: window.hits, coverHits: window.coverHits })),
+        { hits: 0, coverHits: 0 },
+        `${label} outer`,
+      );
+      assert.deepEqual(
+        await frame.locator("body").evaluate(() => ({ hits: window.hits, enters: window.enters, winClicks: window.winClicks })),
+        { hits: 0, enters: 0, winClicks: 0 },
+        `${label} inner zero events`,
+      );
+    } finally {
+      await page.close();
+    }
+  }
 });

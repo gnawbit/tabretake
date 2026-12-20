@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -111,9 +112,26 @@ test("story overrides reuse exact scoped targets across takes", { timeout: 90000
   assert.equal(JSON.parse((await invoke("validate")).stdout).ok, true);
   for (const args of [["--var", "missing=x"], ["--var", "task=x", "--var", "task=y"], ["--var", "task="]]) {
     await assert.rejects(invoke("preview", "--headless", ...args), (error) => {
-      assert.equal(JSON.parse(error.stdout).error.code, "INVALID_STORY_VARIABLE");
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.error.code, "INVALID_STORY_VARIABLE");
+      assert.ok(!`${error.stdout}${error.stderr}`.includes("=x"));
       return true;
     });
+  }
+  // Human-readable CLI surfaces the exact variable / story field path without echoing override values.
+  for (const [cmd, extraArgs, expectedPattern] of [
+    ["preview", ["--headless", "--var", "missing=secret-val"], /\/variables Story variable missing is not declared\./],
+    ["record", ["--var", "task="], /\/steps\/2\/matchText Expanded text must contain a non-whitespace character\./],
+    ["run", ["--no-gif", "--var", "missing=secret-val"], /\/variables Story variable missing is not declared\./],
+  ]) {
+    await assert.rejects(
+      exec(process.execPath, [cli, cmd, "--config", config, ...extraArgs], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        assert.match(error.stderr, expectedPattern);
+        assert.ok(!error.stderr.includes("secret-val"), "override values must never be echoed");
+        return true;
+      },
+    );
   }
   assert.equal(visits, 0);
   assert.equal(JSON.parse((await invoke("preview", "--headless")).stdout).ok, true);
@@ -232,4 +250,192 @@ test("preview executes the story and preserves existing recordings, including on
   assert.equal(focus.x, focus.focusBounds.x + focus.focusBounds.width / 2);
   assert.equal(focus.t,focus.tEnd);
   assert.equal(clicks,3, "focus does not click its target");
+});
+
+test("preview, record, and run perform full-story static preflight before login, browser launch, and any GET/POST", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preflight-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let gets = 0;
+  let posts = 0;
+  const server = createServer((req, res) => {
+    if (req.method === "GET") gets += 1;
+    if (req.method === "POST") posts += 1;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end('<!doctype html><button id="first" onclick="fetch(\'/mutate\',{method:\'POST\',keepalive:true})">First</button>');
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const cases = [
+    {
+      name: "within-null",
+      step1: { action: "click", within: null, role: "button", name: "Delete" },
+      hintPattern: /within: null/,
+    },
+    {
+      name: "manual-upload",
+      step1: {
+        action: "focus",
+        within: null,
+        selector: "#doc",
+        matchText: "Manual step required: replace this placeholder with an upload step and pass --allow-upload before replay",
+      },
+      hintPattern: /--allow-upload/,
+    },
+    {
+      name: "strict-positional",
+      step1: { action: "click", selector: "ul > li:nth-child(1) > button", strictTarget: true },
+      hintPattern: /strictTarget/,
+    },
+    {
+      name: "strict-within-positional",
+      step1: { action: "click", within: "li:nth-of-type(1)", selector: "button", strictTarget: true },
+      hintPattern: /strictTarget/,
+    },
+    {
+      name: "manual-iframe-placeholder",
+      step1: {
+        action: "focus",
+        within: null,
+        selector: "#act",
+        matchText: "Manual step required: iframe click (Act) skipped automatic targeting because its iframe selector could not be resolved reliably; set frame and restore this step before replay",
+      },
+      hintPattern: /frame selector/i,
+      hintForbidden: /--allow-upload/,
+      messagePattern: /unresolved iframe interaction/i,
+      messageForbidden: /unsupported native input|file upload/i,
+    },
+    {
+      name: "legacy-li-positional",
+      step1: { action: "click", selector: "ul > li:nth-of-type(1) > button" },
+      hintPattern: /li\/tr :nth-of-type/,
+    },
+    {
+      name: "legacy-tr-positional",
+      step1: { action: "click", selector: "tbody > tr.row:nth-of-type(2) > td > button" },
+      hintPattern: /li\/tr :nth-of-type/,
+    },
+  ];
+
+  for (const item of cases) {
+    const storyPath = path.join(dir, `${item.name}.json`);
+    await writeFile(storyPath, JSON.stringify({
+      url,
+      viewport: { width: 480, height: 320 },
+      initialWait: 0,
+      tail: 50,
+      steps: [
+        { action: "click", selector: "#first", pause: 0 },
+        item.step1,
+      ],
+    }));
+
+    for (const cmd of ["preview", "record", "run"]) {
+      const out = path.join(dir, `out-${item.name}-${cmd}`);
+      const baseArgs = [cli, cmd, "--config", storyPath, "--out", out];
+      if (cmd === "preview") baseArgs.push("--headless");
+      if (cmd === "run") baseArgs.push("--no-gif");
+
+      for (const asJson of [true, false]) {
+        await assert.rejects(
+          exec(process.execPath, [...baseArgs, ...(asJson ? ["--json"] : [])], {
+            cwd: dir, windowsHide: true, timeout: 30000,
+          }),
+          (error) => {
+            assert.equal(error.code, 1);
+            if (asJson) {
+              const report = parseCliJson(error.stdout, `${cmd} ${item.name}`);
+              assert.equal(report.ok, false);
+              assert.equal(report.error.code, "CAPTURE_INCOMPLETE");
+              assert.deepEqual(report.error.step, { index: 1, action: item.step1.action, path: "/steps/1" });
+              assert.equal(report.error.recovery, undefined);
+              if (item.messagePattern) assert.match(report.error.message, item.messagePattern);
+              if (item.messageForbidden) assert.doesNotMatch(report.error.message, item.messageForbidden);
+              assert.match(report.error.hint, item.hintPattern);
+              if (item.hintForbidden) assert.doesNotMatch(report.error.hint, item.hintForbidden);
+              assert.doesNotMatch(report.error.hint, /Retry:|tabretake (?:run|record|preview)/i);
+            } else {
+              assert.match(error.stderr, /Error:/);
+              if (item.messagePattern) assert.match(error.stderr, item.messagePattern);
+              if (item.messageForbidden) assert.doesNotMatch(error.stderr, item.messageForbidden);
+              assert.match(error.stderr, item.hintPattern);
+              if (item.hintForbidden) assert.doesNotMatch(error.stderr, item.hintForbidden);
+              assert.doesNotMatch(error.stderr, /Retry:|tabretake (?:run|record|preview)/i);
+            }
+            return true;
+          },
+        );
+      }
+      assert.equal(existsSync(out), false, `${cmd} must not create output directory on preflight failure`);
+    }
+  }
+
+  // Verify preflight also stops BEFORE interactive loginAndSave and launchBrowser for preview, record, and run.
+  const hookPath = path.join(dir, "preflight-hook.mjs");
+  const runnerPath = path.join(dir, "preflight-runner.mjs");
+  const loginLog = path.join(dir, "calls.log");
+  await writeFile(hookPath, `
+    let logFile = "";
+    export function initialize(data) { logFile = data.loginLog; }
+    export async function load(url, context, nextLoad) {
+      const result = await nextLoad(url, context);
+      if (url.endsWith("/scripts/lib/browser.mjs")) {
+        const src = typeof result.source === "string" ? result.source : Buffer.from(result.source).toString("utf8");
+        const injected = 'import { appendFileSync as __pfLog } from "node:fs";\\n' + src
+          .replace("export async function loginAndSave(", "export async function loginAndSave(")
+          .replace("const browser = await launchBrowser({ headless: false", "__pfLog(" + JSON.stringify(logFile) + ", \\"login\\\\n\\"); const browser = await launchBrowser({ headless: false")
+          .replace("const mode = browser || \\"auto\\";", "__pfLog(" + JSON.stringify(logFile) + ", \\"launch\\\\n\\"); const mode = browser || \\"auto\\";");
+        return { ...result, source: injected };
+      }
+      return result;
+    }
+  `);
+  const recordUrl = new URL("../scripts/record.mjs", import.meta.url).href;
+  const runUrl = new URL("../scripts/run.mjs", import.meta.url).href;
+  await writeFile(runnerPath, `
+    import { register } from "node:module";
+    const payload = JSON.parse(process.argv[2]);
+    register(${JSON.stringify(pathToFileURL(hookPath).href)}, { data: { loginLog: payload.loginLog } });
+    const { executeRecord } = await import(${JSON.stringify(recordUrl)});
+    const { runPipeline } = await import(${JSON.stringify(runUrl)});
+    const reporter = { log() {}, warn() {} };
+    try {
+      if (payload.mode === "run") await runPipeline(payload.values, { reporter });
+      else await executeRecord(payload.values, { command: payload.mode, reporter });
+      console.log(JSON.stringify({ ok: true }));
+    } catch (error) {
+      console.log(JSON.stringify({ ok: false, code: error.code, step: error.step, recovery: error.recovery }));
+      process.exitCode = 1;
+    }
+  `);
+
+  const loginStory = path.join(dir, "within-null.json");
+  for (const mode of ["preview", "record", "run"]) {
+    const out = path.join(dir, `login-out-${mode}`);
+    let parsed;
+    await assert.rejects(
+      exec(process.execPath, [
+        runnerPath,
+        JSON.stringify({
+          mode,
+          loginLog,
+          values: { config: loginStory, out, login: true, headless: true, "no-gif": true },
+        }),
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        parsed = JSON.parse(String(error.stdout).trim());
+        return true;
+      },
+    );
+    assert.equal(parsed.ok, false);
+    assert.equal(parsed.code, "CAPTURE_INCOMPLETE");
+    assert.equal(parsed.step?.index, 1);
+    assert.equal(parsed.recovery, undefined);
+    assert.equal(existsSync(out), false);
+  }
+  assert.equal(existsSync(loginLog), false, "preflight must reject before loginAndSave or launchBrowser ever run");
+  assert.equal(gets, 0, "full-story static preflight must make 0 GET requests");
+  assert.equal(posts, 0, "full-story static preflight must make 0 POST requests");
 });

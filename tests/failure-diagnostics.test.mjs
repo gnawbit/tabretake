@@ -9,6 +9,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
+import { launchBrowser } from "../scripts/lib/browser.mjs";
+import { collectStepFailureDiagnostics } from "../scripts/lib/diagnostics.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -256,4 +258,60 @@ test("step failures emit structured JSON, text diagnostics, snapshot, screenshot
   const entries = await readdir(okOut);
   assert.ok(!entries.includes("diagnostics"));
   assert.ok((await stat(path.join(okOut, "record.json"))).isFile());
+});
+
+test("collectStepFailureDiagnostics avoids retry advice when actions executed or may have executed", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-diag-execstate-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const browser = await launchBrowser({});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
+  t.after(() => page.close());
+  await page.setContent(`<!doctype html>
+    <button id="pay" style="position:absolute;left:20px;top:20px;width:120px;height:40px">Pay</button>
+    <div id="mask" style="position:fixed;inset:0;background:rgba(0,0,0,0.3);z-index:10">Processing</div>`);
+
+  const mayDiag = await collectStepFailureDiagnostics({
+    page,
+    step: { action: "click", selector: "#pay" },
+    index: 0,
+    viewport: { width: 480, height: 320 },
+    outDir: path.join(dir, "may"),
+    code: "STEP_TIMEOUT",
+    baseHint: "should not appear as retry",
+    executionState: "may_have_executed",
+    currentMayHaveExecuted: true,
+  });
+  assert.equal(mayDiag.diagnostics.coveredBy?.selector, "#mask");
+  assert.match(mayDiag.hint, /may already have taken effect/i);
+  assert.match(mayDiag.hint, /#mask/);
+  assert.match(mayDiag.hint, /before sharing publicly/i);
+  assert.doesNotMatch(mayDiag.hint, /before retrying|retry record|Retry:|tabretake run/i);
+
+  const execDiag = await collectStepFailureDiagnostics({
+    page,
+    step: { action: "click", selector: "#missing" },
+    index: 1,
+    viewport: { width: 480, height: 320 },
+    outDir: path.join(dir, "exec"),
+    code: "TARGET_NOT_FOUND",
+    baseHint: "should not appear as retry",
+    executionState: "executed",
+    priorActionsExecuted: true,
+  });
+  assert.match(execDiag.hint, /Earlier browser actions already ran/i);
+  assert.match(execDiag.hint, /before sharing publicly/i);
+  assert.doesNotMatch(execDiag.hint, /before retrying|retry record|Retry:|tabretake run/i);
+
+  const safeDiag = await collectStepFailureDiagnostics({
+    page,
+    step: { action: "click", selector: "#pay" },
+    index: 0,
+    viewport: { width: 480, height: 320 },
+    outDir: path.join(dir, "safe"),
+    code: "STEP_TIMEOUT",
+    baseHint: "fallback",
+    executionState: "none",
+  });
+  assert.match(safeDiag.hint, /Target is covered by #mask; wait for or dismiss the covering element before retrying\./);
 });

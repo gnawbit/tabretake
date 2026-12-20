@@ -32,7 +32,9 @@ import {
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { collectStepFailureDiagnostics } from "./lib/diagnostics.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
+import { renderRecordCommand } from "./lib/replay-command.mjs";
 import { navigate } from "./lib/navigation.mjs";
+import { assertStoryComplete } from "./lib/story-preflight.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "./lib/result-focus.mjs";
@@ -110,12 +112,14 @@ export async function executeRecord(values, { command = "record", reporter = cre
   assertConfig({ ...config, url, viewport, scale }, { kind: "story" });
   const { steps, errors: variableErrors } = expandStorySteps(config, parseStoryOverrides(values.var));
   if (variableErrors.length > 0) {
-    throw commandError("INVALID_STORY_VARIABLE", "Could not apply story variable overrides.", {
+    const summary = variableErrors.map((issue) => `${issue.path} ${issue.message}`).join("; ");
+    throw commandError("INVALID_STORY_VARIABLE", `Could not apply story variable overrides: ${summary}`, {
       issues: variableErrors.map((issue) => ({ code: "INVALID_STORY_VARIABLE", ...issue })),
       hint: "Check the variable name and the value required by the reported story field.",
     });
   }
   if (steps.length === 0) throw new Error("Config has no steps");
+  assertStoryComplete({ ...config, steps }, configPath);
   const uploads = await prepareUploads(steps, configPath, values["allow-upload"]);
 
   const theme = resolveTheme(config.brand, values.preset);
@@ -206,8 +210,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
     const tail = Number(config.tail ?? 1200);
     const result = !preview && resultStep(steps, tail, Number(values["zoom-duration"] ?? config.zoomDuration ?? 0.35));
     let readResult;
+    let actionsExecuted = false;
 
     for (const [index, step] of steps.entries()) {
+      const hadPriorActions = actionsExecuted;
       if (preview) reporter.log(`Step ${index + 1}/${steps.length}: ${step.action}`);
       if (step === result && step.action !== "waitFor" && !step.frame) {
         readResult = await watchStatus(page).catch(() => undefined);
@@ -247,6 +253,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const remaining = createStepBudget(step);
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await moveAndClick(page, resolvedLocator, 0, remaining(), { position: step.position });
+            actionsExecuted = true;
             pushEvent("click", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
@@ -256,6 +263,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const remaining = createStepBudget(step);
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await moveAndDblClick(page, resolvedLocator, 0, remaining(), step.position);
+            actionsExecuted = true;
             pushEvent("dblclick", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
@@ -266,6 +274,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const value = String(step.value ?? step.text ?? "");
             const point = await clickAndType(page, resolvedLocator, value, 0, remaining());
+            actionsExecuted = true;
             pushEvent("type", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 400));
             break;
@@ -276,6 +285,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const value = String(step.value ?? step.text ?? "");
             const point = await selectOption(page, resolvedLocator, value, 0, remaining());
+            actionsExecuted = true;
             pushEvent("select", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
@@ -285,6 +295,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const remaining = createStepBudget(step);
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await hover(page, resolvedLocator, 0, remaining());
+            actionsExecuted = true;
             pushEvent("hover", point, { label: step.text || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
@@ -299,7 +310,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               undefined, { timeout: remaining() });
             const box = await resolvedLocator.boundingBox({ timeout: remaining() });
             if (!box || box.width <= 0 || box.height <= 0) {
-              throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.");
+              throw commandError("TARGET_NOT_FOUND", "The focus target has no visible area.", { safeMessage: true });
             }
             const focusBounds = visibleBounds(box, viewport);
             const focusedAt = Date.now() - startedAt;
@@ -325,6 +336,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               remaining(),
               { from: step.from, waypoints: step.waypoints },
             );
+            actionsExecuted = true;
             pushEvent("drag", point, { label: step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 600));
             break;
@@ -347,7 +359,13 @@ export async function executeRecord(values, { command = "record", reporter = cre
             // measurement unavailable. Keyboard dispatch still owns the step.
             const measure = () => keyboardFocusPoint(page, viewport).catch(() => null);
             let point = preview || changesFocus ? null : await measure();
-            await page.keyboard.press(key);
+            try {
+              await page.keyboard.press(key);
+            } catch (error) {
+              if (error && typeof error === "object") error.actionMayHaveExecuted = true;
+              throw error;
+            }
+            actionsExecuted = true;
             if (!preview && changesFocus) point = await measure();
             pushEvent("press", point || { x: viewport.width / 2, y: viewport.height / 2 });
             await page.waitForTimeout(Number(step.pause ?? 500));
@@ -383,6 +401,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const chooser = page.waitForEvent("filechooser", { timeout: remaining() });
             chooser.catch(() => {});
             const point = await moveAndClick(page, resolvedLocator, 0, remaining(), { position: step.position });
+            actionsExecuted = true;
             let fileChooser;
             try {
               fileChooser = await chooser;
@@ -424,15 +443,31 @@ export async function executeRecord(values, { command = "record", reporter = cre
           ? error.code
           : error.code === "TARGET_NOT_FOUND"
             ? "TARGET_NOT_FOUND"
-            : error.name === "TimeoutError"
-              ? "STEP_TIMEOUT"
-              : "STEP_FAILED";
-        const baseMessage = preserveError || targetError
+            : error.code === "STEP_FAILED" && error.safeMessage
+              ? "STEP_FAILED"
+              : error.name === "TimeoutError"
+                ? "STEP_TIMEOUT"
+                : "STEP_FAILED";
+        const baseMessage = preserveError || targetError || error.safeMessage
           ? error.message
           : `Could not complete step ${index + 1} (${step.action}).`;
         const baseHint = preserveError
           ? error.hint
           : "Re-run plan with the same login state, check this step's target or wait condition, then retry record.";
+        const priorActionsExecuted = hadPriorActions;
+        const currentActionExecuted = Boolean(error.actionExecuted) || (!hadPriorActions && actionsExecuted);
+        const currentMayHaveExecuted = Boolean(error.actionMayHaveExecuted || error.clickAttempted);
+        const anyExecuted = priorActionsExecuted || currentActionExecuted;
+        const executionState = anyExecuted
+          ? "executed"
+          : currentMayHaveExecuted
+            ? "may_have_executed"
+            : "none";
+        const recovery = anyExecuted
+          ? { actionsExecuted: true, ...(currentMayHaveExecuted ? { actionsMayHaveExecuted: true } : {}) }
+          : currentMayHaveExecuted
+            ? { actionsMayHaveExecuted: true }
+            : undefined;
         const diag = await collectStepFailureDiagnostics({
           page,
           step,
@@ -442,14 +477,16 @@ export async function executeRecord(values, { command = "record", reporter = cre
           resolvedLocator,
           code,
           baseHint,
+          executionState,
+          priorActionsExecuted,
+          currentMayHaveExecuted,
         });
         throw commandError(code, diag.messageSuffix ? `${baseMessage}\n${diag.messageSuffix}` : baseMessage, {
           step: { index, action: step.action, path: `/steps/${index}` },
           ...(navigationError && error.status ? { status: error.status } : {}),
           diagnostics: diag.diagnostics,
-          hint: error.clickAttempted
-            ? "The click may already have taken effect. Check the app state before repeating it. " + diag.hint
-            : diag.hint,
+          ...(recovery ? { recovery } : {}),
+          hint: diag.hint,
         });
       }
     }
@@ -558,11 +595,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
   reporter.log(`\nRecorded ${events.length} interaction(s).`);
   reporter.log(`Video:   ${recordingPath}`);
   reporter.log(`Record:  ${recordPath}`);
-  const renderConfig = path.relative(process.cwd(), recordPath).split(path.sep).join("/");
-  const renderHint = /["\x60$!%\\\r\n]/.test(renderConfig)
-    ? "Pass the Record path above as --config to tabretake render."
-    : `tabretake render --config "${renderConfig}"`;
-  reporter.log(`\nNext: ${renderHint}\n`);
+  reporter.log(`\n${renderRecordCommand(recordPath, { next: true }).hint}\n`);
 
   return {
     summary: {

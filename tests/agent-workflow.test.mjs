@@ -7,6 +7,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
+import { commandError, errorReport } from "../scripts/lib/report.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -131,4 +133,94 @@ test("JSON login and schema errors fail before browser interaction", async () =>
     assert.ok(result.error.issues.some((issue) => issue.path === "/steps"));
     return true;
   });
+});
+
+test("JSON error reports pass through stage, published, and timeoutMs across unit and CLI failures", { timeout: 90000 }, async (t) => {
+  const unit = errorReport("run", commandError("OUTPUT_CLEANUP_FAILED", "Cleanup failed", {
+    stage: "render",
+    published: true,
+    timeoutMs: 2500,
+  }));
+  assert.equal(unit.error.stage, "render");
+  assert.equal(unit.error.published, true);
+  assert.equal(unit.error.timeoutMs, 2500);
+
+  const omitted = errorReport("run", commandError("STEP_FAILED", "Plain failure", { timeoutMs: Number.NaN }));
+  assert.equal("stage" in omitted.error, false);
+  assert.equal("published" in omitted.error, false);
+  assert.equal("timeoutMs" in omitted.error, false);
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-json-passthrough-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // 1. CLI render MEDIA_TIMEOUT passes through numeric timeoutMs in --json output.
+  const source = path.join(dir, "source.mp4");
+  await ffmpeg([
+    "-f", "lavfi", "-i", "color=c=navy:s=320x180:r=30:d=1",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", source,
+  ]);
+  const marksPath = path.join(dir, "marks.json");
+  await writeFile(marksPath, JSON.stringify({ video: source, marks: [] }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "render", "--config", marksPath, "--out", path.join(dir, "timeout-out"), "--no-gif", "--json"], {
+      cwd: dir,
+      env: { ...process.env, TABRETAKE_MEDIA_TIMEOUT_MS: "1" },
+      windowsHide: true,
+      timeout: 30000,
+    }),
+    (error) => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "MEDIA_TIMEOUT");
+      assert.equal(report.error.timeoutMs, 1);
+      return true;
+    },
+  );
+
+  // 2. CLI run OUTPUT_CLEANUP_FAILED passes through stage:"render" and published:true in --json output.
+  const server = createServer((_req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end("<button id='go'>Go</button>");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`,
+    viewport: { width: 320, height: 180 },
+    initialWait: 0,
+    tail: 100,
+    steps: [{ action: "click", selector: "#go", pause: 50 }],
+  }));
+  const cleanupOut = path.join(dir, "cleanup-out");
+  const cleanupPreload = `
+    import fs from "node:fs/promises";
+    import path from "node:path";
+    import { syncBuiltinESMExports } from "node:module";
+    const origRm = fs.rm;
+    const outDir = ${JSON.stringify(cleanupOut)};
+    fs.rm = async (target, opts) => {
+      if (String(target) === path.join(outDir, ".tabretake-publish.lock")) {
+        throw Object.assign(new Error("INJECTED_LOCK_CLEANUP_FAIL"), { code: "EPERM" });
+      }
+      return origRm(target, opts);
+    };
+    syncBuiltinESMExports();
+  `;
+  await assert.rejects(
+    exec(process.execPath, [
+      "--import", `data:text/javascript,${encodeURIComponent(cleanupPreload)}`,
+      cli, "run", "--config", storyPath, "--out", cleanupOut, "--no-gif", "--no-captions", "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+    (error) => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "OUTPUT_CLEANUP_FAILED");
+      assert.equal(report.error.stage, "render");
+      assert.equal(report.error.published, true);
+      assert.equal(report.error.recovery?.outputDir, cleanupOut);
+      return true;
+    },
+  );
 });

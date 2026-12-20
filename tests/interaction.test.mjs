@@ -709,7 +709,11 @@ test("record aborts type on focus theft without leaking to other inputs or submi
       const report = parseCliJson(error.stdout, "type split-main", error);
       assert.equal(report.ok, false);
       assert.equal(report.error.code, "STEP_FAILED");
+      assert.match(report.error.message, /^Type target lost focus before typing finished\./);
+      assert.ok(!report.error.message.includes("abcdef"));
       assert.deepEqual(report.error.step, { index: 0, action: "type", path: "/steps/0" });
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true });
+      assert.doesNotMatch(report.error.hint, /Retry:|before retrying|retry record|tabretake run/i);
       return true;
     },
   );
@@ -775,4 +779,358 @@ test("record aborts type on focus theft without leaking to other inputs or submi
   );
   assert.equal(okRes.ok, true);
   assert.deepEqual(submits, ['123-456|12|26|A+B "中文" !']);
+});
+
+test("record distinguishes safe pre-action failures from may-have-executed and executed side effects", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-side-effects-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const slowPosts = [];
+  const mutations = [];
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/slow-submit") {
+      slowPosts.push(req.method);
+      setTimeout(() => {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.end("<!doctype html><h1>Submitted</h1>");
+      }, 2500);
+      return;
+    }
+    if (u.pathname === "/mutate") {
+      mutations.push(u.searchParams.get("k"));
+      res.writeHead(204).end();
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (u.pathname === "/slow-form") {
+      res.end(`<!doctype html><form method="post" action="/slow-submit"><button id="pay">Pay</button></form>`);
+    } else if (u.pathname === "/late-mask") {
+      res.end(`<!doctype html>
+        <button id="pay" onmouseenter="setTimeout(() => { document.getElementById('mask').style.display='block'; }, 70)"
+          onclick="fetch('/mutate?k=mask-click',{method:'POST',keepalive:true})">Pay</button>
+        <div id="mask" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:10">Processing</div>`);
+    } else if (u.pathname === "/actions") {
+      res.end(`<!doctype html>
+        <button id="btn" onclick="fetch('/mutate?k=click',{method:'POST',keepalive:true})">Click</button>
+        <input id="inp" autofocus onkeydown="if(event.key==='Enter')fetch('/mutate?k=press',{method:'POST',keepalive:true})">
+        <select id="sel" onchange="fetch('/mutate?k=select:'+this.value,{method:'POST',keepalive:true})">
+          <option value="a">Alpha</option>
+          <option value="b">Beta</option>
+        </select>
+        <script>document.getElementById('inp').focus();</script>`);
+    } else if (u.pathname === "/strict-onfocus") {
+      res.end(`<!doctype html>
+        <div id="host"><input class="field" onfocus="if(!this.dataset.fired){this.dataset.fired='1';fetch('/mutate?k=onfocus',{method:'POST',keepalive:true});document.getElementById('host').insertAdjacentHTML('beforeend','<input class=field>')}"></div>`);
+    } else if (u.pathname === "/hover-mask") {
+      res.end(`<!doctype html>
+        <button id="target" onmouseenter="if(!this.dataset.h){this.dataset.h='1';fetch('/mutate?k=hover-post',{method:'POST',keepalive:true});document.getElementById('mask').style.display='block';}">Hover</button>
+        <input id="inp" onmouseenter="if(!this.dataset.h){this.dataset.h='1';fetch('/mutate?k=type-hover',{method:'POST',keepalive:true});document.getElementById('mask').style.display='block';}">
+        <select id="sel" onmouseenter="if(!this.dataset.h){this.dataset.h='1';fetch('/mutate?k=select-hover',{method:'POST',keepalive:true});document.getElementById('mask').style.display='block';}">
+          <option value="a">Alpha</option><option value="b">Beta</option>
+        </select>
+        <div id="mask" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.4);z-index:10">Mask</div>`);
+    } else if (u.pathname === "/win-capture") {
+      res.end(`<!doctype html>
+        <button id="go">Go</button>
+        <input id="inp">
+        <select id="sel"><option value="a">A</option><option value="b">B</option></select>
+        <script>
+          window.addEventListener("click", (e) => {
+            fetch('/mutate?k=winclick:' + (e.target?.id || e.target?.tagName), { method: 'POST', keepalive: true });
+          }, true);
+        </script>`);
+    } else {
+      res.end("<!doctype html><button id='only'>Only</button>");
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.();
+    server.close(resolve);
+  }));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  // 1. Slow form POST reaches server then times out -> single POST, actionsMayHaveExecuted:true, no retry hint in JSON or text.
+  const slowFile = path.join(dir, "slow.json");
+  await writeFile(slowFile, JSON.stringify({
+    url: `${baseUrl}/slow-form`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+  }));
+  for (const asJson of [true, false]) {
+    const before = slowPosts.length;
+    await assert.rejects(
+      exec(process.execPath, [cli, "record", "--config", slowFile, "--out", path.join(dir, `slow-${asJson}`), ...(asJson ? ["--json"] : [])], {
+        windowsHide: true, timeout: CLI_TIMEOUT,
+      }),
+      (error) => {
+        if (asJson) {
+          const report = parseCliJson(error.stdout, "slow POST json", error);
+          assert.equal(report.error.code, "STEP_TIMEOUT");
+          assert.deepEqual(report.error.recovery, { actionsMayHaveExecuted: true });
+          assert.equal(report.error.recovery.command, undefined);
+          assert.equal(report.error.recovery.args, undefined);
+          assert.doesNotMatch(report.error.hint, /Retry:|before retrying|retry record|tabretake run/i);
+        } else {
+          assert.match(error.stderr, /may already have taken effect/i);
+          assert.doesNotMatch(error.stderr, /Retry:|before retrying|retry record|tabretake run/i);
+        }
+        return true;
+      },
+    );
+    assert.equal(slowPosts.length - before, 1, "timed-out slow form POST must never auto-retry");
+  }
+
+  // 2. Late overlay appearing after trial causes unknown dispatch outcome -> actionsMayHaveExecuted:true + coveredBy + no retry hint.
+  const maskFile = path.join(dir, "late-mask.json");
+  await writeFile(maskFile, JSON.stringify({
+    url: `${baseUrl}/late-mask`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", maskFile, "--out", path.join(dir, "out-mask"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "late mask", error);
+      assert.equal(report.error.code, "STEP_TIMEOUT");
+      assert.deepEqual(report.error.recovery, { actionsMayHaveExecuted: true });
+      assert.equal(report.error.diagnostics?.coveredBy?.selector, "#mask");
+      assert.match(report.error.hint, /#mask/);
+      assert.doesNotMatch(report.error.hint, /Retry:|before retrying|retry record|tabretake run/i);
+      return true;
+    },
+  );
+
+  // 3. Prior step click/press/select executes, then step 1 fails -> actionsExecuted:true, no retry hint in JSON or text.
+  for (const [label, step0] of [
+    ["click", { action: "click", selector: "#btn", pause: 0 }],
+    ["press", { action: "press", key: "Enter", pause: 0 }],
+    ["select", { action: "select", selector: "#sel", value: "b", pause: 0 }],
+  ]) {
+    const file = path.join(dir, `prior-${label}.json`);
+    await writeFile(file, JSON.stringify({
+      url: `${baseUrl}/actions`,
+      viewport: { width: 480, height: 320 },
+      initialWait: 0,
+      tail: 50,
+      steps: [step0, { action: "click", selector: "#missing", timeout: 180, pause: 0 }],
+    }));
+    await assert.rejects(
+      exec(process.execPath, [cli, "record", "--config", file, "--out", path.join(dir, `out-prior-${label}`), "--json"], {
+        windowsHide: true, timeout: CLI_TIMEOUT,
+      }),
+      (error) => {
+        const report = parseCliJson(error.stdout, `prior-${label}`, error);
+        assert.equal(report.error.code, "TARGET_NOT_FOUND");
+        assert.equal(report.error.step.index, 1);
+        assert.deepEqual(report.error.recovery, { actionsExecuted: true });
+        assert.doesNotMatch(report.error.hint, /Retry:|before retrying|retry record|tabretake run/i);
+        return true;
+      },
+    );
+  }
+  assert.ok(mutations.includes("click"));
+  assert.ok(mutations.includes("press"), "press step must actually focus #inp and emit the Enter POST");
+  assert.ok(mutations.includes("select:b"));
+
+  // 3b. strictTarget input onfocus POST + duplicate same-class input -> TARGET_AMBIGUOUS with actionsExecuted:true, no retry.
+  const strictFocusFile = path.join(dir, "strict-onfocus.json");
+  await writeFile(strictFocusFile, JSON.stringify({
+    url: `${baseUrl}/strict-onfocus`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "type", selector: "input.field", value: "hello", strictTarget: true, pause: 0 }],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", strictFocusFile, "--out", path.join(dir, "out-strict-onfocus"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "strict-onfocus", error);
+      assert.equal(report.error.code, "TARGET_AMBIGUOUS");
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true });
+      assert.doesNotMatch(report.error.hint, /Retry:|before retrying|retry record|tabretake run/i);
+      return true;
+    },
+  );
+  assert.equal(mutations.filter((m) => m === "onfocus").length, 1);
+
+  // 3c. hover / type / select pointer approach triggering mouseenter POST + mask -> actionsMayHaveExecuted:true, no retry.
+  for (const [label, step, expectedKey] of [
+    ["hover", { action: "hover", selector: "#target", timeout: 300, pause: 0 }, "hover-post"],
+    ["type", { action: "type", selector: "#inp", value: "abc", timeout: 300, pause: 0 }, "type-hover"],
+    ["select", { action: "select", selector: "#sel", value: "b", timeout: 300, pause: 0 }, "select-hover"],
+  ]) {
+    const file = path.join(dir, `mouseenter-${label}.json`);
+    await writeFile(file, JSON.stringify({
+      url: `${baseUrl}/hover-mask`,
+      viewport: { width: 480, height: 320 },
+      initialWait: 0,
+      tail: 50,
+      steps: [step],
+    }));
+    await assert.rejects(
+      exec(process.execPath, [cli, "record", "--config", file, "--out", path.join(dir, `out-me-${label}`), "--json"], {
+        windowsHide: true, timeout: CLI_TIMEOUT,
+      }),
+      (error) => {
+        const report = parseCliJson(error.stdout, `mouseenter-${label}`, error);
+        assert.equal(report.error.code, "STEP_TIMEOUT");
+        assert.deepEqual(report.error.recovery, { actionsMayHaveExecuted: true });
+        assert.equal(report.error.diagnostics?.coveredBy?.selector, "#mask");
+        assert.doesNotMatch(report.error.hint, /Retry:|before retrying|retry record|tabretake run/i);
+        return true;
+      },
+    );
+    assert.equal(mutations.filter((m) => m === expectedKey).length, 1);
+  }
+
+  // 3d. Window capture click listener fires once for click, once for type, and zero times for select/hover/drag.
+  const winCapFile = path.join(dir, "win-capture.json");
+  await writeFile(winCapFile, JSON.stringify({
+    url: `${baseUrl}/win-capture`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "hover", selector: "#go", pause: 0 },
+      { action: "select", selector: "#sel", value: "b", pause: 0 },
+      { action: "click", selector: "#go", pause: 0 },
+      { action: "type", selector: "#inp", value: "hi", pause: 0 },
+    ],
+  }));
+  const winCapRes = parseCliJson(
+    (await exec(process.execPath, [cli, "record", "--config", winCapFile, "--out", path.join(dir, "out-wincap"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    })).stdout,
+    "win-capture",
+  );
+  assert.equal(winCapRes.ok, true);
+  assert.deepEqual(
+    mutations.filter((m) => m.startsWith("winclick:")),
+    ["winclick:go", "winclick:inp"],
+    "only real click and type focus clicks should trigger window capture click listeners",
+  );
+
+  // 4. First step missing target / missing select option stays safe before action (recovery: undefined) and keeps safe specific reason.
+  const missingOptFile = path.join(dir, "missing-opt.json");
+  await writeFile(missingOptFile, JSON.stringify({
+    url: `${baseUrl}/actions`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "select", selector: "#sel", value: "missing-option", timeout: 180, pause: 0 }],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", missingOptFile, "--out", path.join(dir, "out-missing-opt"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "missing-opt", error);
+      assert.equal(report.error.code, "TARGET_NOT_FOUND");
+      assert.equal(report.error.recovery, undefined, "pre-action failure must stay safely retryable");
+      assert.match(report.error.message, /^Could not find a matching option for select step\./);
+      return true;
+    },
+  );
+});
+
+test("preview blocks outer-covered animated iframe targets and clicks deep targets in tall iframes once", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-iframe-r4-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const events = [];
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "POST" && url.pathname === "/hit") {
+      events.push(url.searchParams.get("who") || "unknown");
+      res.statusCode = 200;
+      res.end("ok");
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (url.pathname === "/anim-child") {
+      res.end(`<!doctype html><html><head><style>
+        body{margin:0}
+        @keyframes slide { from { transform: translateX(0px) } to { transform: translateX(28px) } }
+        #pay { position:absolute; top:30px; left:20px; width:160px; height:44px; animation: slide 0.25s linear infinite; }
+      </style></head><body>
+        <button id="pay" onclick="fetch('/hit?who=pay',{method:'POST'})">Pay</button>
+      </body></html>`);
+      return;
+    }
+    if (url.pathname === "/anim-outer") {
+      res.end(`<!doctype html><html><body style="margin:0">
+        <iframe id="child" src="/anim-child" style="border:0;width:320px;height:160px;display:block"></iframe>
+        <button id="cover" style="position:fixed;inset:0;width:100%;height:100%;z-index:99;opacity:0.4" onclick="fetch('/hit?who=outer',{method:'POST'})">Cover</button>
+      </body></html>`);
+      return;
+    }
+    if (url.pathname === "/tall-child") {
+      res.end(`<!doctype html><html><body style="margin:0;width:560px;height:1500px;position:relative">
+        <button id="deep" style="position:absolute;top:1200px;left:40px;width:120px;height:40px"
+          onclick="fetch('/hit?who=deep',{method:'POST'})">Deep</button>
+        <script>
+          window.addEventListener("click", () => fetch('/hit?who=winclick', { method: 'POST' }), true);
+        </script>
+      </body></html>`);
+      return;
+    }
+    if (url.pathname === "/tall-outer") {
+      res.end(`<!doctype html><html><body style="margin:0">
+        <iframe id="tall" src="/tall-child" style="border:0;width:560px;height:1500px;display:block"></iframe>
+      </body></html>`);
+      return;
+    }
+    res.statusCode = 404;
+    res.end("not found");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const coveredStory = path.join(dir, "covered-anim.json");
+  await writeFile(coveredStory, JSON.stringify({
+    url: `${baseUrl}/anim-outer`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", frame: "#child", selector: "#pay", timeout: 2400, pause: 0 }],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "preview", "--headless", "--config", coveredStory, "--out", path.join(dir, "out-covered"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      const report = parseCliJson(error.stdout, "covered animated iframe", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "STEP_TIMEOUT");
+      assert.equal(report.error.recovery, undefined);
+      return true;
+    },
+  );
+  assert.deepEqual(events, [], "outer-covered animated iframe target must produce zero clicks");
+
+  const tallStory = path.join(dir, "tall-iframe.json");
+  await writeFile(tallStory, JSON.stringify({
+    url: `${baseUrl}/tall-outer`,
+    viewport: { width: 640, height: 480 },
+    initialWait: 0,
+    tail: 50,
+    steps: [{ action: "click", frame: "#tall", selector: "#deep", timeout: 4000, pause: 0 }],
+  }));
+  const tallRes = parseCliJson(
+    (await exec(process.execPath, [cli, "preview", "--headless", "--config", tallStory, "--out", path.join(dir, "out-tall"), "--json"], {
+      windowsHide: true, timeout: CLI_TIMEOUT,
+    })).stdout,
+    "tall iframe",
+  );
+  assert.equal(tallRes.ok, true);
+  assert.deepEqual(events.sort(), ["deep", "winclick"], "deep tall-iframe target must click once without trial click side effects");
 });

@@ -67,7 +67,56 @@ test("preview and recording approve files before navigation and handle a real ch
   await mkdir(path.join(dir, "fixtures"));
   await writeFile(path.join(dir, upload.file), "verified rows");
   await assert.rejects(run({ ...upload, selector: "#other", timeout: 2000 }, "preview", "--headless", ...allow),
-    fails("UPLOAD_NO_CHOOSER"));
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.code, "UPLOAD_NO_CHOOSER");
+      assert.equal(detail.step.index, 0);
+      assert.deepEqual(detail.recovery, { actionsExecuted: true });
+      assert.doesNotMatch(detail.hint, /Retry:|before retrying|retry record|tabretake run/i);
+      return true;
+    });
+  // Step 0 upload succeeds, then step 1 fails -> actionsExecuted:true and no retry suggestion.
+  const postUploadStory = path.join(dir, "post-upload-fail.json");
+  await writeFile(postUploadStory, JSON.stringify({
+    url,
+    viewport: { width: 360, height: 640 },
+    initialWait: 50,
+    tail: 50,
+    steps: [upload, { action: "click", selector: "#missing-after-upload", timeout: 180, pause: 0 }],
+  }));
+  await assert.rejects(
+    promisify(execFile)(process.execPath, [cli, "record", "--config", postUploadStory, "--out", path.join(dir, "post-upload-out"), ...allow, "--json"], {
+      windowsHide: true, timeout: 30000,
+    }),
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.code, "TARGET_NOT_FOUND");
+      assert.equal(detail.step.index, 1);
+      assert.deepEqual(detail.recovery, { actionsExecuted: true });
+      assert.doesNotMatch(detail.hint, /Retry:|before retrying|retry record|tabretake run/i);
+      return true;
+    },
+  );
+  // Upload step with strictTarget positional selector fails statically before navigation.
+  const visitsBeforePreflight = visits;
+  const strictUploadStory = path.join(dir, "strict-upload-positional.json");
+  await writeFile(strictUploadStory, JSON.stringify({
+    url,
+    steps: [{ ...upload, selector: "div:nth-child(1) > button", strictTarget: true }],
+  }));
+  await assert.rejects(
+    promisify(execFile)(process.execPath, [cli, "preview", "--headless", "--config", strictUploadStory, ...allow, "--json"], {
+      windowsHide: true, timeout: 30000,
+    }),
+    (error) => {
+      const detail = JSON.parse(error.stdout).error;
+      assert.equal(detail.code, "CAPTURE_INCOMPLETE");
+      assert.equal(detail.step.index, 0);
+      assert.equal(detail.recovery, undefined);
+      return true;
+    },
+  );
+  assert.equal(visits, visitsBeforePreflight);
   await run(upload, "record", ...allow);
   const record = JSON.parse(await readFile(path.join(out, "record.json"), "utf8"));
   assert.equal(record.events[0].action, "upload");
