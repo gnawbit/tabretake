@@ -36,6 +36,25 @@ test("fullscreen captions clear controls and later results for the whole shot", 
   assert.equal(place({ events: [full] }).warnings[0].code, "CAPTION_TARGET_OVERLAP");
 });
 
+test("fullscreen captions leave the next button readable across a caption change when space permits", () => {
+  const current = { t: 0, x: 180, y: 460, action: "click",
+    focusBounds: { x: 40, y: 434, width: 140, height: 52 } };
+  const next = { t: 1000, x: 180, y: 519, action: "click",
+    focusBounds: { x: 22, y: 493, width: 316, height: 52 } };
+  const place = (target, fixed = false) => {
+    const events = [current, target];
+    const camera = buildCameraFilter({ events, videoW: 1080, videoH: 1920, scale: 3,
+      contentW: 1080, contentH: 1920, portrait: true, durationSec: 3 });
+    const layer = { x: 240, y: 1480, width: 600, height: 100, start: 0, end: 1 };
+    return { layer, warnings: placeFullscreenCaptions([layer], events, camera, fixed) };
+  };
+  assert.ok(place(next).layer.y > 545 * 3);
+  const all = place({ ...next, focusBounds: { x: 0, y: 0, width: 360, height: 640 } });
+  assert.deepEqual(all.warnings, []);
+  assert.ok(all.layer.y >= 486 * 3 + 32);
+  assert.equal(place(next, true).layer.y, 1480);
+});
+
 test("fullscreen captions follow the projected target during a zoom and leave unrelated holds alone", () => {
   const events = [{ t: 0, action: "mark", x: 540, y: 1510 }];
   const camera = buildCameraFilter({ events, videoW: 1080, videoH: 1920, contentW: 1080, contentH: 1920,

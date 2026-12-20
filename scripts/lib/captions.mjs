@@ -32,6 +32,7 @@ export function placeFullscreenCaptions(layers, events, camera, fixed, height = 
   for (const layer of layers) {
     // Mark disallowed top edges. Storage is bounded by the output height.
     const blocked = new Uint8Array(height);
+    const upcoming = new Uint8Array(height);
     let conflict;
     for (let frame = Math.ceil(layer.start * 30); frame / 30 < layer.end; frame++) {
       const seconds = frame / 30;
@@ -39,23 +40,33 @@ export function placeFullscreenCaptions(layers, events, camera, fixed, height = 
       if (index < 0) continue;
       // The pointer can still be leaving the previous control during an approach.
       const first = index > 0 && seconds * 1000 < targets[index].tEnd ? index - 1 : index;
-      for (let i = first; i <= index; i++) {
+      // The next button can already be visible when the caption switches.
+      // Its earlier position is only an estimate, so give active targets priority.
+      const next = targets[index + 1];
+      const anticipate = next?.t <= layer.end * 1000 + 1 &&
+        ["click", "dblclick", "select", "hover", "type", "upload"].includes(next.action);
+      const last = anticipate ? index + 1 : index;
+      for (let i = first; i <= last; i++) {
         const box = camera.project(targets[i], seconds);
         const padding = targets[i].focusBounds ? 32 : 96;
         if (box.x + box.width + padding <= layer.x || box.x - padding >= layer.x + layer.width) continue;
         const from = Math.floor(box.y - padding - layer.height);
         const to = Math.ceil(box.y + box.height + padding);
-        if (to > 0) blocked.fill(1, Math.max(0, from), to);
+        if (to > 0) (i > index ? upcoming : blocked).fill(1, Math.max(0, from), to);
       }
       if (blocked[layer.y]) conflict ??= Math.round(seconds * 1000);
     }
-    if (conflict === undefined) continue;
+    if (conflict === undefined && !upcoming[layer.y]) continue;
     if (!fixed) {
-      for (let d = 2; d < height; d += 2) {
-        const below = layer.y + d, above = layer.y - d;
-        if (below + layer.height <= height - 96 && !blocked[below]) { layer.y = below; break; }
-        if (above >= 96 && !blocked[above]) { layer.y = above; break; }
+      let fallback;
+      search: for (let d = 0; d < height; d += 2) {
+        for (const y of [layer.y + d, layer.y - d]) {
+          if (y < 96 || y + layer.height > height - 96 || blocked[y]) continue;
+          fallback ??= y;
+          if (!upcoming[y]) { fallback = y; break search; }
+        }
       }
+      layer.y = fallback ?? layer.y;
     }
     if (blocked[layer.y]) {
       warnings.push({ code: "CAPTION_TARGET_OVERLAP", layout: "vertical", timeMs: conflict });
