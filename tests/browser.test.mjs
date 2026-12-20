@@ -1506,11 +1506,13 @@ test("browser action helpers distinguish pre-action, may-have-executed, and exec
   assert.equal(await page.evaluate(() => window.focused), 1);
 
   // 4. Pointer approach triggering mouseenter + mask timeout marks actionMayHaveExecuted:true across hover/type/select/drag.
+  // Leave enough time to reach mouseenter before the overlay causes the timeout.
+  const maskTimeout = 1500;
   for (const [label, html, runAction] of [
-    ["hover", `<button id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'">H</button><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => hover(p, p.locator("#t"), 0, 260)],
-    ["type", `<input id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'"><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => clickAndType(p, p.locator("#t"), "x", 0, 260)],
-    ["select", `<select id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'"><option value="a">A</option></select><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => selectOption(p, p.locator("#t"), "a", 0, 260)],
-    ["drag", `<button id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'">D</button><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => dragBy(p, p.locator("#t"), 20, 0, 4, 0, 260)],
+    ["hover", `<button id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'">H</button><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => hover(p, p.locator("#t"), 0, maskTimeout)],
+    ["type", `<input id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'"><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => clickAndType(p, p.locator("#t"), "x", 0, maskTimeout)],
+    ["select", `<select id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'"><option value="a">A</option></select><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => selectOption(p, p.locator("#t"), "a", 0, maskTimeout)],
+    ["drag", `<button id="t" onmouseenter="window.m=(window.m||0)+1;document.getElementById('mask').style.display='block'">D</button><div id="mask" style="display:none;position:fixed;inset:0;z-index:10">M</div>`, (p) => dragBy(p, p.locator("#t"), 20, 0, 4, 0, maskTimeout)],
   ]) {
     const p = await browser.newPage({ viewport: { width: 480, height: 320 } });
     try {
