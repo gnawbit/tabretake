@@ -1,7 +1,17 @@
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { prepareUploads } from "./lib/uploads.mjs";
 import path from "node:path";
 import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
+import {
+  assertNoOutputConflicts,
+  assertNonEmptyFile,
+  buildSaveFailureError,
+  createFsOps,
+  createRecordStage,
+  publishRecordStage,
+  stageRecordJsonFile,
+  stageVideoFile,
+} from "./lib/record-save.mjs";
 import {
   buildLocatorCandidates,
   clickAndType,
@@ -71,9 +81,11 @@ async function keyboardFocusPoint(page, viewport) {
   return null;
 }
 
-export async function executeRecord(values, { command = "record", reporter = createReporter(command, Boolean(values?.json)), confineScreenshots = false } = {}) {
+export async function executeRecord(values, { command = "record", reporter = createReporter(command, Boolean(values?.json)), confineScreenshots = false, fsOps } = {}) {
   const preview = command === "preview";
-  const screenshots = [];
+  const transactional = !preview && !confineScreenshots;
+  const fs = createFsOps(fsOps);
+  let screenshots = [];
 
   if (!values.config && !values.url) {
     throw new Error("Provide --config demo.json (or at least --url)");
@@ -107,7 +119,9 @@ export async function executeRecord(values, { command = "record", reporter = cre
   const theme = resolveTheme(config.brand, values.preset);
 
   const outDir = path.resolve(values.out || config.out || "demo");
-  if (!preview) await mkdir(outDir, { recursive: true });
+  if (!preview) {
+    await assertNoOutputConflicts({ configPath, outDir, steps, fs });
+  }
 
   let storageState = values["storage-state"];
   if (values.login) {
@@ -127,13 +141,24 @@ export async function executeRecord(values, { command = "record", reporter = cre
   });
 
   const recordingPath = path.join(outDir, "recording.webm");
-  let rawDir;
+  let stage = null;
+  let rawDir = null;
+  let rawVideoPath = null;
+  let recordingReady = false;
   let events = [];
   let videoOffset = 0;
   let timelineDuration = 0;
 
   try {
-    if (!preview) rawDir = await mkdtemp(path.join(outDir, ".tabretake-record-"));
+    if (!preview) {
+      if (transactional) {
+        stage = await createRecordStage(outDir, fs);
+        rawDir = await fs.mkdtemp(path.join(stage.dir, ".raw-"));
+      } else {
+        await fs.mkdir(outDir, { recursive: true });
+        rawDir = await fs.mkdtemp(path.join(outDir, ".tabretake-record-"));
+      }
+    }
     const { context, page } = await openRecordedPage(browser, {
       viewport,
       scale,
@@ -347,12 +372,17 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "screenshot": {
-            const file = path.join(outDir, step.file || `shot-${Date.now()}.png`);
-            if (confineScreenshots && !file.startsWith(outDir + path.sep)) throw new Error("A take screenshot must be inside the output directory.");
-            await mkdir(path.dirname(file), { recursive: true });
-            await page.screenshot({ path: file });
-            screenshots.push({ kind: "screenshot", path: file });
-            reporter.log(`Screenshot: ${file}`);
+            if (transactional) {
+              const { staged } = await stage.prepareScreenshot(step.file);
+              await page.screenshot({ path: staged });
+            } else {
+              const file = path.join(outDir, step.file || `shot-${Date.now()}.png`);
+              if (confineScreenshots && !file.startsWith(outDir + path.sep)) throw new Error("A take screenshot must be inside the output directory.");
+              await mkdir(path.dirname(file), { recursive: true });
+              await page.screenshot({ path: file });
+              screenshots.push({ kind: "screenshot", path: file });
+              reporter.log(`Screenshot: ${file}`);
+            }
             break;
           }
 
@@ -407,13 +437,17 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
     if (!preview) {
       if (!video) throw new Error("Playwright did not produce a video");
-      await copyFile(await video.path(), recordingPath);
+      rawVideoPath = await video.path();
+      recordingReady = true;
     }
   } finally {
     try {
       await browser.close();
     } finally {
-      if (rawDir) await rm(rawDir, { recursive: true, force: true }).catch(() => {});
+      if (!recordingReady) {
+        if (stage) await stage.cleanup();
+        else if (rawDir) await fs.rm(rawDir, { recursive: true, force: true }).catch(() => {});
+      }
     }
   }
 
@@ -438,7 +472,38 @@ export async function executeRecord(values, { command = "record", reporter = cre
     events,
     recordedAt: new Date().toISOString(),
   };
-  await writeFile(recordPath, JSON.stringify(record, null, 2), "utf8");
+
+  if (transactional) {
+    try {
+      await stageVideoFile(rawVideoPath, stage.recordingPath, fs);
+    } catch (error) {
+      throw buildSaveFailureError(error, { stageDir: stage.dir, rawVideoPath });
+    }
+    await fs.rm(rawDir, { recursive: true, force: true }).catch(() => {});
+    try {
+      await stageRecordJsonFile(record, stage.recordPath, fs);
+    } catch (error) {
+      throw buildSaveFailureError(error, { stageDir: stage.dir, videoPath: stage.recordingPath });
+    }
+    const published = await publishRecordStage({ stage, outDir, configPath, fs });
+    screenshots = published.screenshots;
+    for (const shot of screenshots) reporter.log(`Screenshot: ${shot.path}`);
+  } else {
+    try {
+      for (const shot of screenshots) {
+        await assertNonEmptyFile(shot.path, `Screenshot ${path.basename(shot.path)}`, fs);
+      }
+      await stageVideoFile(rawVideoPath, recordingPath, fs);
+    } catch (error) {
+      throw buildSaveFailureError(error, { rawVideoPath });
+    }
+    await fs.rm(rawDir, { recursive: true, force: true }).catch(() => {});
+    try {
+      await stageRecordJsonFile(record, recordPath, fs);
+    } catch (error) {
+      throw buildSaveFailureError(error, { videoPath: recordingPath });
+    }
+  }
 
   reporter.log(`\nRecorded ${events.length} interaction(s).`);
   reporter.log(`Video:   ${recordingPath}`);
