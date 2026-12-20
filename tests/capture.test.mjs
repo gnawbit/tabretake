@@ -1221,3 +1221,169 @@ test("capture replays range via pointer/keyboard and skips file/color/date/time 
   assert.equal(states[0].clock, "", "skipped time input must remain untouched");
   assert.equal(states[0].doc, "", "skipped file input must never upload automatically");
 });
+
+test("capture drains queued steps and undo across finish(false), page close, and disconnect while keeping discard immediate", { timeout: 60000 }, async (t) => {
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (reqUrl.pathname === "/frame") {
+      return res.end('<!doctype html><button id="act" type="button">Action</button>');
+    }
+    res.end(`<!doctype html>
+      <iframe id="child" src="/frame" style="width:240px;height:120px"></iframe>
+      <button id="host-first" type="button">Host First</button>
+      <button id="host-next" type="button">Host Next</button>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. onReady finish(false) must drain queued main-frame steps behind a delayed iframe resolution.
+  const onReadyStep = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      const orig = child.frameElement.bind(child);
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      child.frameElement = async () => {
+        await gate;
+        return orig();
+      };
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#host-next").click();
+      await page.evaluate(() => true);
+      finish(false);
+      setTimeout(release, 80);
+    },
+  });
+  assert.equal(onReadyStep.discarded, false);
+  assert.deepEqual(
+    onReadyStep.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["#child", "Action"], ["main", "Host Next"]],
+  );
+
+  // 2. onReady finish(false) must drain a queued undo behind a delayed iframe resolution.
+  const onReadyUndo = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      const orig = child.frameElement.bind(child);
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      child.frameElement = async () => {
+        await gate;
+        return orig();
+      };
+      await page.locator("#host-first").click();
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#__tabretake_capture_hud #undo").click();
+      await page.evaluate(() => true);
+      finish(false);
+      setTimeout(release, 80);
+    },
+  });
+  assert.equal(onReadyUndo.discarded, false);
+  assert.deepEqual(
+    onReadyUndo.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["main", "Host First"]],
+  );
+
+  // 3. Closing the page while HUD sync is stalled must not hang and must keep queued main-frame steps.
+  const closeDuringHud = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const origEvaluate = page.evaluate.bind(page);
+      let markHudPaused;
+      const hudPaused = new Promise((resolve) => { markHudPaused = resolve; });
+      page.evaluate = (...args) => {
+        if (args[1] && typeof args[1] === "object" && "count" in args[1]) {
+          markHudPaused();
+          return new Promise(() => {});
+        }
+        return origEvaluate(...args);
+      };
+      await page.frameLocator("#child").locator("#act").click();
+      await hudPaused;
+      await page.locator("#host-next").click();
+      await origEvaluate(() => true);
+      await page.close();
+    },
+  });
+  assert.equal(closeDuringHud.discarded, false);
+  assert.deepEqual(
+    closeDuringHud.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["#child", "Action"], ["main", "Host Next"]],
+  );
+
+  // 4. Closing the page while iframe resolution is stalled must not hang and must still keep already-queued main-frame steps.
+  const closeDuringResolve = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      let markFramePaused;
+      const framePaused = new Promise((resolve) => { markFramePaused = resolve; });
+      child.frameElement = () => {
+        markFramePaused();
+        return new Promise(() => {});
+      };
+      await page.frameLocator("#child").locator("#act").click();
+      await framePaused;
+      await page.locator("#host-next").click();
+      await page.evaluate(() => true);
+      await page.close();
+    },
+  });
+  assert.equal(closeDuringResolve.discarded, false);
+  assert.deepEqual(
+    closeDuringResolve.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["main", "Host Next"]],
+  );
+
+  // 5. Browser disconnect while HUD sync is stalled must not hang and must keep queued main-frame steps.
+  const disconnectDuringHud = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const origEvaluate = page.evaluate.bind(page);
+      let markHudPaused;
+      const hudPaused = new Promise((resolve) => { markHudPaused = resolve; });
+      page.evaluate = (...args) => {
+        if (args[1] && typeof args[1] === "object" && "count" in args[1]) {
+          markHudPaused();
+          return new Promise(() => {});
+        }
+        return origEvaluate(...args);
+      };
+      await page.frameLocator("#child").locator("#act").click();
+      await hudPaused;
+      await page.locator("#host-next").click();
+      await origEvaluate(() => true);
+      await page.context().browser().close();
+    },
+  });
+  assert.equal(disconnectDuringHud.discarded, false);
+  assert.deepEqual(
+    disconnectDuringHud.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["#child", "Action"], ["main", "Host Next"]],
+  );
+
+  // 6. Discard must remain immediate and return discarded:true even when iframe resolution is stalled.
+  const discardedRun = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      child.frameElement = () => new Promise(() => {});
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#host-next").click();
+      finish(true);
+    },
+  });
+  assert.equal(discardedRun.discarded, true);
+  assert.equal(discardedRun.story, null);
+});

@@ -978,11 +978,13 @@ export async function runCaptureSession({
     const context = await newContext(browser, { viewport, storageState });
     let resolveDone;
     const done = new Promise((resolve) => { resolveDone = resolve; });
-    const finish = (isDiscarded = false) => {
-      if (settled) return;
-      settled = true;
-      discarded = isDiscarded;
-      resolveDone();
+    let resolveClosed;
+    const closed = new Promise((resolve) => { resolveClosed = resolve; });
+    let resolvePageClosed;
+    const pageClosed = new Promise((resolve) => { resolvePageClosed = resolve; });
+    const markClosed = () => {
+      resolveClosed();
+      resolvePageClosed();
     };
 
     let page;
@@ -990,6 +992,7 @@ export async function runCaptureSession({
     let fileWarned = false;
     const unsupportedInputWarned = new Set();
     let finishRequested = false;
+    let finishQueued = false;
     let reportQueue = Promise.resolve();
     const enqueueReport = (task) => {
       const next = reportQueue.then(task, task);
@@ -997,20 +1000,36 @@ export async function runCaptureSession({
       return next;
     };
 
+    const settle = (isDiscarded) => {
+      if (settled) return;
+      settled = true;
+      discarded = isDiscarded;
+      resolveDone();
+    };
+
+    const finish = (isDiscarded = false) => {
+      if (settled) return;
+      finishRequested = true;
+      if (isDiscarded) {
+        settle(true);
+        return;
+      }
+      if (finishQueued) return;
+      finishQueued = true;
+      enqueueReport(() => settle(false));
+    };
+
     await context.exposeBinding("__tabretakeCaptureReport", async (source, payload) => {
       if (!payload || typeof payload !== "object") return { count: merged.length };
       if (payload.kind === "discard") {
-        finishRequested = true;
         finish(true);
         return { count: merged.length, lastSummary: "" };
       }
       if (payload.kind === "finish") {
-        finishRequested = true;
-        return enqueueReport(async () => {
-          finish(false);
-          const last = merged.at(-1);
-          return { count: merged.length, lastSummary: last ? `${last.action}` : "" };
-        });
+        finish(false);
+        await done;
+        const last = merged.at(-1);
+        return { count: merged.length, lastSummary: last ? `${last.action}` : "" };
       }
       if (finishRequested || settled) {
         const last = merged.at(-1);
@@ -1025,7 +1044,7 @@ export async function runCaptureSession({
         : null;
 
       return enqueueReport(async () => {
-        if (settled) {
+        if (discarded || settled) {
           const last = merged.at(-1);
           return { count: merged.length, lastSummary: last ? `${last.action}` : "" };
         }
@@ -1034,7 +1053,10 @@ export async function runCaptureSession({
           let entry = payload;
           let skip = false;
           if (framePromise) {
-            const resolved = await framePromise;
+            const resolved = await Promise.race([
+              framePromise,
+              closed.then(() => ({ frame: undefined, unresolved: true })),
+            ]);
             if (resolved.unresolved || !resolved.frame) {
               skip = true;
               note = "Skipped iframe step: could not resolve a selector for this nested frame.";
@@ -1072,8 +1094,11 @@ export async function runCaptureSession({
         const last = merged.at(-1);
         const lastSummary = last ? `${last.action}` : "";
         const hudState = { count: merged.length, lastSummary, ...(note ? { note } : {}) };
-        if (isSubframe) {
-          await page.evaluate((state) => window.__tabretakeSyncHud?.(state), hudState).catch(() => {});
+        if (isSubframe && !finishRequested && !page.isClosed()) {
+          await Promise.race([
+            page.evaluate((state) => window.__tabretakeSyncHud?.(state), hudState).catch(() => {}),
+            pageClosed,
+          ]);
         }
         return hudState;
       });
@@ -1083,11 +1108,18 @@ export async function runCaptureSession({
     page = await context.newPage();
 
     const checkPages = () => {
-      if (context.pages().length === 0) finish(false);
+      if (context.pages().length === 0) {
+        markClosed();
+        finish(false);
+      }
     };
+    page.once("close", resolvePageClosed);
     page.on("close", checkPages);
     context.on("page", (extraPage) => extraPage.on("close", checkPages));
-    browser.on("disconnected", () => finish(false));
+    browser.on("disconnected", () => {
+      markClosed();
+      finish(false);
+    });
 
     await navigate(page, url, { allowAuthErrors: Boolean(storageState) });
     reporter?.log?.("Browser opened for interactive capture. Perform your demo steps, then click 'Save & Finish'.");
@@ -1095,7 +1127,6 @@ export async function runCaptureSession({
       await onReady({ page, context, finish });
     }
     await done;
-    if (!discarded) await reportQueue;
     await context.close().catch(() => {});
   } finally {
     await browser.close().catch(() => {});
