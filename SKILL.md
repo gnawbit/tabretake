@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.7.2"
+  version: "0.7.3"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -43,6 +43,8 @@ Set `captionDuration` on a step, mark or timeline event
 to specify a positive hold in seconds (default 2.8). A new caption or the clip
 end cuts it short. This does not delay the next action. Exported MP4s are silent.
 For repeated controls, keep the captured `within` item selector or `strictTarget: true`.
+Use TabRetake 0.7.3 or later for stories and timelines containing `strictTarget`.
+If a moving target's click cannot be confirmed, check the app state before retrying.
 If replay reports `TARGET_AMBIGUOUS`, identify a unique visible target or item before repeating the action.
 
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
@@ -71,7 +73,7 @@ For older releases, including `demo-reel` through v0.3.3, see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.2`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.3`.
 If a mirror cannot find this release (`ETARGET` or 404), retry the same command
 with `--registry=https://registry.npmjs.org`. For slow npm downloads in China,
 offer `--registry=https://registry.npmmirror.com` for this install only.

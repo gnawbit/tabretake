@@ -8,10 +8,10 @@
 
 ## Install
 
-Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.2.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.3.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.2
+npm install --global --include=optional @gnawbit/tabretake@0.7.3
 ```
 
 <a name="guide-registry"></a>
@@ -21,7 +21,7 @@ npm install --global --include=optional @gnawbit/tabretake@0.7.2
 If a mirror reports `ETARGET`, `No matching version` or a 404 for this release, retry the same version from npm. This registry override applies to one command.
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.2
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.3
 ```
 
 For slow downloads in China, see the [npmmirror instructions](guide.zh-CN.md#国内镜像与官方源切换). Check `tabretake --version` and run `tabretake doctor` before retrying the demo. Browser downloads use a separate host.
@@ -62,7 +62,7 @@ Run `tabretake demo` from your working directory to generate output in
 `./demo`. With a working browser, you can try the demo without a global install:
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.2 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.3 -- tabretake demo --preset daylight
 ```
 
 Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
@@ -88,7 +88,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -99,7 +99,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.2"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.3"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -122,7 +122,7 @@ the video and the moments to highlight instead.
 Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.2
+npm install --global --include=optional @gnawbit/tabretake@0.7.3
 tabretake demo --preset daylight
 ```
 
@@ -344,6 +344,8 @@ For actions such as `click`, use `selector`, `role` + `name` (or `text`), `name`
 TabRetake tries an explicit `selector` first. Name matching tries exact button and link names, then partial names, then plain text. An explicit `role` limits name matching to that role, with exact names first.
 
 By default, TabRetake takes the first visible match. Narrow the scope when labels repeat. Steps with `within` require exactly one visible list item and one visible control inside it. Steps with `strictTarget: true` require one visible exact match without partial fallback or positional `nth` selectors. Ambiguity in either mode stops replay with `TARGET_AMBIGUOUS`. `type` checks that the target keeps focus before each character and fails with `STEP_FAILED` if focus moves elsewhere.
+
+Stories and timelines with `strictTarget` require TabRetake 0.7.3 or later. If a moving control disappears or moves away before a click can be confirmed, replay stops with `STEP_FAILED`. Check the app state before retrying.
 
 Tips:
 

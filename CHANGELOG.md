@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.3
+
+- Keep pending actions when an iframe closes or capture finishes. Avoid duplicate steps for native controls and recognize buttons clicked through icons.
+- Keep incomplete captures as editable drafts. Block replay before opening the app when a manual step or list target still needs attention.
+- Wait for dynamic controls and results within the step timeout. Require one exact visible match for `strictTarget` steps and stop typing if focus moves.
+- Check iframe overlays and confirm clicks on moving controls. If a click may have taken effect, stop without retrying it.
+- Check output and login state paths before browsing. Use `plan --login --save-state <file>` to choose a separate session file.
+- Protect previous recordings, screenshots and exports on failure. Recover saved footage with `render` when available and reject video offsets beyond the footage.
+- Restore links to earlier README sections and add Chinese first-run instructions for npm mirrors and browser downloads.
+
 ## 0.7.2
 
 - Glide the pointer between controls in new recordings and remeasure click targets after waiting for them to become actionable.

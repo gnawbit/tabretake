@@ -17,7 +17,7 @@
 想先看效果？在空目录运行这一条命令，**无需全局安装**。
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.2 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.3 -- tabretake demo --preset daylight
 ```
 
 打开 `demo/demo.gif` 看动图，打开 `demo/demo-9x16.mp4` 看竖屏视频。
@@ -25,7 +25,7 @@ npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.2 -- tabretak
 **录自己的应用前**，全局安装并检查浏览器、渲染组件和字体。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.2
+npm install --global --include=optional @gnawbit/tabretake@0.7.3
 tabretake doctor
 ```
 
@@ -38,7 +38,7 @@ tabretake doctor
 装好 CLI 后，在项目目录为 **Claude Code、Codex 或 Cursor** 安装 Skill。使用 Node.js 22.x 时需要 22.20 或更高版本，也可以直接用 Node.js 24。
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill tabretake
 ```
 
 [Claude Code 插件与客户端选择](guide.zh-CN.md#配置编程助手) · [SKILL.md](../SKILL.md)
@@ -52,6 +52,8 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 ```
 
 在浏览器里完成操作，点击 **Save & Finish**。TabRetake 会把步骤保存到 `demo.json`，把成片写入 `demo/`。如果草稿包含手工占位步骤（如文件上传、原生日期/时间选择器或未解析的 iframe）或未解析/按位置匹配的列表选择器，重放会先以 `CAPTURE_INCOMPLETE` 停止，供你补齐 `demo.json` 后再运行。确认动图中没有隐私信息后，按 README 所在目录[调整嵌入代码中的路径](guide.zh-CN.md#发布-readme-动图)。
+
+应用需要登录时，可用 `tabretake plan --url http://localhost:3000 --login --save-state auth.json` 保存登录态。请把登录文件放在成片目录外，切勿提交或分享。
 
 在自己的项目上试过了？[告诉我们效果如何，或在哪一步遇到了困难](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml)。
 

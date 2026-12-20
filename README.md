@@ -15,7 +15,7 @@
 With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#guide-install) · <a name="browser-setup"></a>[Browser setup](docs/guide.md#guide-browser-setup)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.2
+npm install --global --include=optional @gnawbit/tabretake@0.7.3
 tabretake demo --preset daylight
 ```
 
@@ -30,7 +30,7 @@ If npm cannot find this version, [check the registry](docs/guide.md#guide-regist
 After installing the CLI, run this in your project for **Claude Code, Codex or Cursor**. The installer needs Node.js 22.20 or later in the 22.x series, or Node.js 24.
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill tabretake
 ```
 
 [Claude Code plugin and client selection](docs/guide.md#agent-setup) · [SKILL.md](SKILL.md)
@@ -44,6 +44,8 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 ```
 
 Walk through the task and click **Save & Finish**. TabRetake saves the steps in `demo.json` and exports to `demo/`. If the draft contains manual placeholders (such as file uploads, native date/time pickers or unresolved iframes) or unresolved/positional list selectors, replay stops with `CAPTURE_INCOMPLETE` so you can finish `demo.json` first. Check the GIF for private content, then [adapt the embed code](docs/guide.md#publish-a-readme-gif) to your README’s location.
+
+For a login-protected app, use `tabretake plan --url http://localhost:3000 --login --save-state auth.json`. Keep the session file private and outside your export directory.
 
 Tried this on your own app? [Tell us what worked or where you got stuck](https://github.com/gnawbit/tabretake/issues/new?template=first-demo.yml).
 
