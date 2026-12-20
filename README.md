@@ -21,6 +21,8 @@ tabretake demo --preset daylight
 
 Open `demo/demo.gif` and `demo/demo-9x16.mp4`. To record your own app, use an agent or the CLI directly.
 
+If npm cannot find this version, [check the registry](docs/guide.md#guide-registry). If the demo fails, run `tabretake doctor` to check the browser, media tools and fonts.
+
 ### Agent Skill
 
 > Use TabRetake to show how to create a task and move it to Doing at `http://localhost:3000`. Export a README GIF and a portrait video. Save the steps so we can rerun them after the redesign.

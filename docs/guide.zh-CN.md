@@ -14,6 +14,38 @@
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
 ```
 
+<a name="guide-registry"></a>
+
+### 国内镜像与官方源切换
+
+安装成功可跳过本节。以下命令二选一，`--registry` 只影响这次安装。免全局安装试跑时，把相同的 `--registry=…` 放在 `npm exec` 之后、`--yes` 之前。
+
+下载慢或连接超时，可以试用**国内镜像**。
+
+```bash
+npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.7.2
+```
+
+镜像报 `ETARGET`、`No matching version` 或本版 404 时，改用 **npm 官方源**。保留版本号，避免装到镜像里较旧的 `latest`。
+
+```bash
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.2
+```
+
+<a name="guide-install-checks"></a>
+
+### 检查首次安装
+
+全局安装后运行 `tabretake --version`，核对输出与安装命令中的版本一致。再运行 `tabretake doctor`，按失败项处理。没有错误时，在空目录运行 `tabretake demo --preset daylight`。
+
+| 现象 | 处理方式 |
+| --- | --- |
+| PowerShell 提示禁止运行 `.ps1` | 用 `npm.cmd` 和 `tabretake.cmd` 代替命令名，例如 `tabretake.cmd doctor` |
+| 全局安装报权限错误，或终端找不到 `tabretake` | 先用下方[免全局安装命令](#其他安装方式)试跑 |
+| `chromium` 报错 | 按[浏览器设置](#guide-browser-setup)安装浏览器。切换 npm 源不会改变 Chromium 的下载地址 |
+| `sharp`、`ffmpeg` 或 `ffprobe` 缺失 | 用上方带 `--include=optional` 的命令重装，再运行 `tabretake doctor` |
+| `font.cjk` 警告 | 中文字幕需要可用字体，检查 Windows 微软雅黑、macOS 苹方或 Linux Noto Sans CJK |
+
 <a name="guide-browser-setup"></a>
 
 ### 浏览器设置
@@ -23,19 +55,7 @@ TabRetake 可以使用本机的 Chrome 或 Edge。需要安装 Chromium 来录�
 - **Linux** 用 `tabretake setup --with-deps` 安装 Playwright 的 Chromium 及其系统依赖。
 - **Windows 或 macOS** 用 `tabretake setup` 安装 Playwright 的 Chromium。
 
-### 其他安装方式
-
-在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
-
-```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake -- tabretake demo --preset daylight
-```
-
-Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
-
-缺少内置 FFmpeg 或 ffprobe 时，TabRetake 会查找 PATH 中对应的可执行文件。原生 Windows ARM64 需要外部媒体二进制文件，也可通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定路径。
-
-若直连 Playwright 官方下载源较慢或超时，可使用 `--proxy <url>` 或指定国内镜像源：
+若 `tabretake setup` 下载 Chromium 超时，可使用 `--proxy <url>` 或仅为这次下载指定国内镜像。
 
 ```bash
 # macOS / Linux / Git Bash
@@ -44,8 +64,26 @@ PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright tabretake
 
 ```powershell
 # Windows PowerShell
-$env:PLAYWRIGHT_DOWNLOAD_HOST="https://cdn.npmmirror.com/binaries/playwright"; tabretake setup
+$previousHost = $env:PLAYWRIGHT_DOWNLOAD_HOST
+try {
+  $env:PLAYWRIGHT_DOWNLOAD_HOST = "https://cdn.npmmirror.com/binaries/playwright"
+  tabretake.cmd setup
+} finally {
+  $env:PLAYWRIGHT_DOWNLOAD_HOST = $previousHost
+}
 ```
+
+### 其他安装方式
+
+在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
+
+```bash
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.2 -- tabretake demo --preset daylight
+```
+
+Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
+
+缺少内置 FFmpeg 或 ffprobe 时，TabRetake 会查找 PATH 中对应的可执行文件。原生 Windows ARM64 需要外部媒体二进制文件，也可通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定路径。
 
 包名为 [`@gnawbit/tabretake`](https://www.npmjs.com/package/@gnawbit/tabretake)。
 旧版兼容性见[版本兼容性指南](compatibility.md)。v0.3.3 及更早版本使用旧名称 `demo-reel`。

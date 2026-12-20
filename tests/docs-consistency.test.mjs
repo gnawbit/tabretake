@@ -102,6 +102,33 @@ test("package, plugin, skill, docs and site pages stay on the same version", asy
   }
 });
 
+test("first-run npm examples pin the release and keep registry overrides local", async () => {
+  const { name, version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  const spec = `${name}@${version}`;
+  for (const file of ["README.md", "docs/README.zh-CN.md", "docs/guide.md", "docs/guide.zh-CN.md", "SKILL.md"]) {
+    const text = await readFile(path.join(root, file), "utf8");
+    const commands = [...text.matchAll(/\bnpm (?:install|exec) [^\r\n`]+/g)]
+      .map(([command]) => command).filter(command => command.includes(name));
+    assert.ok(commands.length, `Missing install command in ${file}`);
+    for (const command of commands) {
+      const args = command.split(/\s+/);
+      assert.ok(args.includes(spec) || args.includes(`--package=${spec}`), `${file}: ${command}`);
+      assert.ok(args.includes("--include=optional"), `${file}: ${command}`);
+    }
+    assert.doesNotMatch(text, /\bnpm config set registry\b/, file);
+    if (file === "docs/README.zh-CN.md") {
+      assert.ok(commands.some(command => command.startsWith("npm exec ") &&
+        command.includes(`--package=${spec} -- tabretake demo`)), "Keep the pinned one-command demo");
+    }
+    if (file === "docs/guide.zh-CN.md") {
+      for (const host of ["registry.npmmirror.com", "registry.npmjs.org"]) {
+        assert.ok(commands.some(command => command.split(/\s+/).includes(`--registry=https://${host}`)),
+          `Missing one-off install for ${host}`);
+      }
+    }
+  }
+});
+
 test("internal documentation links resolve to files and Markdown fragments", async () => {
   const anchorsByFile = new Map();
   const docs = [

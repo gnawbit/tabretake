@@ -57,6 +57,11 @@ For older releases, including `demo-reel` through v0.3.3, see
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
 If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.2`.
+If a mirror cannot find this release (`ETARGET` or 404), retry the same command
+with `--registry=https://registry.npmjs.org`. For slow npm downloads in China,
+offer `--registry=https://registry.npmmirror.com` for this install only.
+Keep the version pinned and check `tabretake --version` before recording.
+
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup`. On Linux, use `tabretake setup --with-deps` to install Chromium

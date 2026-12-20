@@ -12,14 +12,24 @@
 
 <a name="安装"></a><a name="先跑内置示例"></a>
 
-推荐使用 Node.js 22 或 24，搭配 Chrome 或 Edge。在空目录里试录内置应用。[安装选项](guide.zh-CN.md#guide-install) · <a name="浏览器设置"></a>[浏览器设置](guide.zh-CN.md#guide-browser-setup)
+推荐使用 **Node.js 22 或 24**，搭配本机的 Chrome 或 Edge。没有可用浏览器时，先安装下方的 CLI，再<a name="浏览器设置"></a>[配置 Chromium](guide.zh-CN.md#guide-browser-setup)。
+
+想先看效果？在空目录运行这一条命令，**无需全局安装**。
+
+```bash
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.2 -- tabretake demo --preset daylight
+```
+
+打开 `demo/demo.gif` 看动图，打开 `demo/demo-9x16.mp4` 看竖屏视频。
+
+**录自己的应用前**，全局安装并检查浏览器、渲染组件和字体。
 
 ```bash
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
-tabretake demo --preset daylight
+tabretake doctor
 ```
 
-打开 `demo/demo.gif` 和 `demo/demo-9x16.mp4` 查看成片。录自己的应用时，可以交给编程助手，也可以自己操作浏览器。
+遇到问题时可[临时切换国内镜像或官方源](guide.zh-CN.md#guide-registry)，或[按检查结果排查](guide.zh-CN.md#guide-install-checks)。检查通过后即可[录自己的网页](#录自己的网页)。
 
 ### Agent Skill
 

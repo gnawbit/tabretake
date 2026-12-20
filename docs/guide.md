@@ -14,6 +14,18 @@ Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 
 npm install --global --include=optional @gnawbit/tabretake@0.7.2
 ```
 
+<a name="guide-registry"></a>
+
+### Registry and version checks
+
+If a mirror reports `ETARGET`, `No matching version` or a 404 for this release, retry the same version from npm. This registry override applies to one command.
+
+```bash
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.2
+```
+
+For slow downloads in China, see the [npmmirror instructions](guide.zh-CN.md#国内镜像与官方源切换). Check `tabretake --version` and run `tabretake doctor` before retrying the demo. Browser downloads use a separate host.
+
 <a name="guide-browser-setup"></a>
 
 ### Browser setup
@@ -24,19 +36,6 @@ for browser recording, set it up before running the demo.
 - **Linux** — `tabretake setup --with-deps` installs Playwright's Chromium and its system dependencies.
 - **Windows or macOS** — `tabretake setup` installs Playwright's Chromium.
 
-### Other installation options
-
-Run `tabretake demo` from your working directory to generate output in
-`./demo`. With a working browser, you can try the demo without a global install:
-
-```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake -- tabretake demo --preset daylight
-```
-
-Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
-
-TabRetake uses FFmpeg and ffprobe from PATH when their bundled binaries are unavailable. Native Windows ARM64 requires external media binaries. To select specific executables, set `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH`.
-
 If downloading Chromium is slow or times out in restricted networks, pass `--proxy <url>`
 or use a Playwright download mirror:
 
@@ -45,7 +44,30 @@ or use a Playwright download mirror:
 PLAYWRIGHT_DOWNLOAD_HOST=https://cdn.npmmirror.com/binaries/playwright tabretake setup
 ```
 
-(In Windows PowerShell: `$env:PLAYWRIGHT_DOWNLOAD_HOST="https://cdn.npmmirror.com/binaries/playwright"; tabretake setup`)
+In Windows PowerShell, restore the previous download host after setup.
+
+```powershell
+$previousHost = $env:PLAYWRIGHT_DOWNLOAD_HOST
+try {
+  $env:PLAYWRIGHT_DOWNLOAD_HOST = "https://cdn.npmmirror.com/binaries/playwright"
+  tabretake.cmd setup
+} finally {
+  $env:PLAYWRIGHT_DOWNLOAD_HOST = $previousHost
+}
+```
+
+### Other installation options
+
+Run `tabretake demo` from your working directory to generate output in
+`./demo`. With a working browser, you can try the demo without a global install:
+
+```bash
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.2 -- tabretake demo --preset daylight
+```
+
+Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
+
+TabRetake uses FFmpeg and ffprobe from PATH when their bundled binaries are unavailable. Native Windows ARM64 requires external media binaries. To select specific executables, set `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH`.
 
 The npm package is [`@gnawbit/tabretake`](https://www.npmjs.com/package/@gnawbit/tabretake).
 See [compatibility](compatibility.md) for older releases, including `demo-reel` through v0.3.3.
