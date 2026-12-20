@@ -825,3 +825,399 @@ test("capture writes a portable frame selector for cross-origin iframes", { time
   await executeRecord({ config: storyPath, headless: true }, { command: "preview" });
   assert.equal(clicks.length, 2, "the captured frame selector must replay inside the iframe");
 });
+
+test("capture omits within:null for unique controls in unlabeled li/article while keeping ambiguity and table guards", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-item1-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let reversed = false;
+  const submitted = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    if (reqUrl.pathname === "/submit") {
+      submitted.push(Object.fromEntries(reqUrl.searchParams.entries()));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    const menuItems = [
+      '<li><button type="button" onclick="window.lastAction=\'export\'">Export</button></li>',
+      '<li><button type="button" onclick="window.lastAction=\'settings\'">Settings</button></li>',
+      '<li><input name="work_email" placeholder="Work email"></li>',
+      '<li><input id="workspace-slug" aria-label="Workspace slug"></li>',
+    ];
+    const articles = [
+      `<article>
+        <input name="headline" placeholder="Headline">
+        <textarea aria-label="Summary"></textarea>
+        <select name="visibility" size="2"><option value="draft" selected>Draft</option><option value="public">Public</option></select>
+        <button type="button" onclick="fetch('/submit?' + new URLSearchParams({
+          action: window.lastAction || '',
+          email: document.querySelector('[name=work_email]').value,
+          slug: document.getElementById('workspace-slug').value,
+          headline: document.querySelector('[name=headline]').value,
+          summary: document.querySelector('textarea').value,
+          visibility: document.querySelector('select[name=visibility]').value
+        }))">Publish</button>
+      </article>`,
+      '<article><button type="button" onclick="window.lastAction=\'archive\'">Archive</button></article>',
+    ];
+    if (reversed) {
+      menuItems.reverse();
+      articles.reverse();
+    }
+    res.end(`<!doctype html>
+      <ul id="toolbar">${menuItems.join("")}</ul>
+      <section id="cards">${articles.join("")}</section>
+      <ul id="ambiguous-list">
+        <li id="row-0"><button type="button" data-testid="open-0" class="primary">Open</button><input id="note-0" data-testid="field-0" name="items[0].note" placeholder="Note"></li>
+        <li id="row-1"><button type="button" data-testid="open-1">Open</button><input id="note-1" data-testid="field-1" name="items[1].note" placeholder="Note"></li>
+        <li><input type="email" class="only-email"></li>
+        <li><input type="text"></li>
+      </ul>
+      <table id="grid">
+        <tr><td>1</td><td><button type="button">Row Action</button></td><td><input name="row_qty"></td></tr>
+        <tr><td>2</td><td><ul><li><button type="button">Nested Table Action</button></li></ul></td><td></td></tr>
+      </table>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. Unique named buttons and unique stable fields in unlabeled li/article replay safely even after reordering.
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.getByRole("button", { name: "Export" }).click();
+      await page.locator('input[name="work_email"]').fill("demo@example.test");
+      await page.locator("#workspace-slug").fill("tabretake");
+      await page.locator('input[name="headline"]').fill("Release 0.7.3");
+      await page.locator('textarea[aria-label="Summary"]').fill("Stable locators");
+      await page.locator('select[name="visibility"]').press("ArrowDown");
+      const done = page.waitForResponse((response) => new URL(response.url()).pathname === "/submit");
+      await page.getByRole("button", { name: "Publish" }).click();
+      await done;
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+
+  assert.equal(inspectConfig(story, { kind: "story" }).ok, true);
+  assert.equal(story.steps.every((step) => !("within" in step)), true, "unique controls in unlabeled li/article must not emit within:null");
+  assert.deepEqual(story.steps.map((step) => step.action), ["click", "type", "type", "type", "type", "select", "click"]);
+
+  const storyPath = path.join(dir, "unique-li-article.json");
+  await writeFile(storyPath, JSON.stringify({ ...story, initialWait: 0, tail: 50 }, null, 2));
+  reversed = true;
+  submitted.length = 0;
+  await executeRecord({ config: storyPath, headless: true, out: dir }, { command: "preview" });
+  assert.deepEqual(submitted, [{
+    action: "export",
+    email: "demo@example.test",
+    slug: "tabretake",
+    headline: "Release 0.7.3",
+    summary: "Stable locators",
+    visibility: "public",
+  }]);
+
+  // 2. Ambiguous/indexed list controls, loose-only fields, and table rows MUST keep within:null and fail closed.
+  reversed = false;
+  const guarded = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.locator('[data-testid="open-0"]').click();
+      await page.locator('[data-testid="field-0"]').fill("ambiguous");
+      await page.locator("input.only-email").fill("loose@example.test");
+      await page.getByRole("button", { name: "Row Action" }).click();
+      await page.locator('input[name="row_qty"]').fill("5");
+      await page.getByRole("button", { name: "Nested Table Action" }).click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.equal(guarded.story.steps.length, 6);
+  for (const [index, step] of guarded.story.steps.entries()) {
+    assert.equal(step.within, null, `guarded step ${index + 1} (${step.selector || step.name}) must keep within:null`);
+    const singlePath = path.join(dir, `guarded-${index}.json`);
+    await writeFile(singlePath, JSON.stringify({ ...guarded.story, initialWait: 0, tail: 20, steps: [step] }));
+    await assert.rejects(
+      executeRecord({ config: singlePath, headless: true, out: dir }, { command: "preview" }),
+      { code: "TARGET_AMBIGUOUS" },
+    );
+  }
+});
+
+test("capture serializes async iframe resolution across steps, undo, finish, and skips unresolved frames", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-item2-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const hits = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    if (reqUrl.pathname === "/hit") {
+      hits.push(reqUrl.searchParams.get("where"));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (reqUrl.pathname === "/frame") {
+      return res.end(`<!doctype html>
+        <button id="act" type="button" onclick="fetch('/hit?where=frame-act')">Action</button>
+        <button id="self-close" type="button" onclick="fetch('/hit?where=frame-close'); window.frameElement?.remove();">Self Close</button>`);
+    }
+    res.end(`<!doctype html>
+      <iframe id="child" src="/frame" style="width:280px;height:140px"></iframe>
+      <button id="act" type="button" onclick="fetch('/hit?where=main-act')">Action</button>
+      <button id="host-first" type="button" onclick="fetch('/hit?where=host-first')">Host First</button>
+      <button id="host-next" type="button" onclick="fetch('/hit?where=host-next')">Host Next</button>
+      <button id="self-close" type="button" onclick="fetch('/hit?where=main-self-close')">Self Close</button>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. Controllable delay: cross-frame order (iframe -> main) must not invert, and immediate finish must wait for in-flight frame resolution.
+  const ordered = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      const orig = child.frameElement.bind(child);
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      child.frameElement = async () => {
+        await gate;
+        return orig();
+      };
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#host-next").click();
+      const saveClick = page.locator("#__tabretake_capture_hud #save").click();
+      setTimeout(release, 120);
+      await saveClick;
+    },
+  });
+  assert.deepEqual(
+    ordered.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["#child", "Action"], ["main", "Host Next"]],
+  );
+  const orderedPath = path.join(dir, "ordered.json");
+  await writeFile(orderedPath, JSON.stringify({ ...ordered.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: orderedPath, headless: true, out: dir }, { command: "preview" });
+  assert.deepEqual(hits, ["frame-act", "host-next"]);
+
+  // 2. Controllable delay: undo right after an in-flight iframe step must pop the iframe step, not the earlier main step.
+  const undone = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      const orig = child.frameElement.bind(child);
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      child.frameElement = async () => {
+        await gate;
+        return orig();
+      };
+      await page.locator("#host-first").click();
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#__tabretake_capture_hud #undo").click();
+      const saveClick = page.locator("#__tabretake_capture_hud #save").click();
+      setTimeout(release, 120);
+      await saveClick;
+    },
+  });
+  assert.deepEqual(
+    undone.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["main", "Host First"]],
+  );
+
+  // 3. Controllable delay: immediate finish after a single delayed iframe step must wait and keep the step.
+  const immediateFinish = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      const orig = child.frameElement.bind(child);
+      child.frameElement = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 140));
+        return orig();
+      };
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(
+    immediateFinish.story.steps.map((step) => [step.action, step.frame, step.name]),
+    [["click", "#child", "Action"]],
+  );
+
+  // 4. Real page immediate operations (no artificial delay, no waitForTimeout) preserve order and replay cleanly.
+  const realImmediate = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#host-next").click();
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.deepEqual(
+    realImmediate.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["#child", "Action"], ["main", "Host Next"]],
+  );
+  const realPath = path.join(dir, "real-immediate.json");
+  await writeFile(realPath, JSON.stringify({ ...realImmediate.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: realPath, headless: true, out: dir }, { command: "preview" });
+  assert.deepEqual(hits, ["frame-act", "host-next"]);
+
+  // 5. Unresolved iframe must warn and skip instead of writing a frame-less step that clicks the main page.
+  const warnings = [];
+  let hudNote = "";
+  const unresolved = await runCaptureSession({
+    url,
+    headless: true,
+    reporter: { log() {}, warn(msg) { warnings.push(msg); } },
+    onReady: async ({ page }) => {
+      const child = page.frames().find((frame) => frame !== page.mainFrame());
+      child.frameElement = async () => null;
+      await page.frameLocator("#child").locator("#act").click();
+      await page.locator("#host-next").click();
+      hudNote = await page.locator("#__tabretake_capture_hud").evaluate((host) => host.shadowRoot.getElementById("note").textContent);
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+  assert.ok(warnings.some((msg) => /iframe|frame/i.test(msg)), "unresolved iframe must emit a warning");
+  assert.match(hudNote, /iframe|frame/i);
+  assert.deepEqual(
+    unresolved.story.steps.map((step) => [step.frame || "main", step.name]),
+    [["main", "Host Next"]],
+    "unresolved iframe interaction must not produce a frame-less step targeting the main page",
+  );
+  const unresolvedPath = path.join(dir, "unresolved.json");
+  await writeFile(unresolvedPath, JSON.stringify({ ...unresolved.story, initialWait: 0, tail: 50 }, null, 2));
+  hits.length = 0;
+  await executeRecord({ config: unresolvedPath, headless: true, out: dir }, { command: "preview" });
+  assert.deepEqual(hits, ["host-next"]);
+});
+
+test("capture replays range via pointer/keyboard and skips file/color/date/time without leaking filenames", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-item3-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const states = [];
+  const server = createServer((req, res) => {
+    const reqUrl = new URL(req.url, "http://localhost");
+    if (reqUrl.pathname === "/state") {
+      states.push(Object.fromEntries(reqUrl.searchParams.entries()));
+      return res.writeHead(204).end();
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html>
+      <input id="title" name="title" placeholder="Title">
+      <input id="vol" type="range" min="0" max="100" step="1" value="20" style="width:200px;border:2px solid #999;padding:4px">
+      <input id="gain" type="range" min="0" max="100" step="1" value="10" style="width:200px">
+      <input id="tint" type="color" value="#112233">
+      <input id="day" type="date">
+      <input id="clock" type="time">
+      <label for="doc">Attach file</label>
+      <input id="doc" type="file">
+      <button id="submit" type="button">Apply</button>
+      <script>
+        submit.onclick = () => fetch('/state?' + new URLSearchParams({
+          title: title.value,
+          vol: vol.value,
+          gain: gain.value,
+          tint: tint.value,
+          day: day.value,
+          clock: clock.value,
+          doc: doc.value,
+        }));
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const secretFileName = "private-invoice-9981.txt";
+  const sampleFile = path.join(dir, secretFileName);
+  await writeFile(sampleFile, "demo-only");
+
+  const warnings = [];
+  const hudNotes = [];
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    reporter: { log() {}, warn(msg) { warnings.push(msg); } },
+    onReady: async ({ page }) => {
+      const readNote = () => page.locator("#__tabretake_capture_hud").evaluate((host) => host.shadowRoot.getElementById("note").textContent);
+      await page.locator("#title").fill("Audio Mix");
+
+      // Range 1: click on track + keyboard ArrowRight x 2
+      const volBox = await page.locator("#vol").boundingBox();
+      await page.mouse.click(volBox.x + volBox.width * 0.65, volBox.y + volBox.height / 2);
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+
+      // Range 2: drag thumb horizontally
+      const gainBox = await page.locator("#gain").boundingBox();
+      await page.mouse.move(gainBox.x + gainBox.width * 0.12, gainBox.y + gainBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(gainBox.x + gainBox.width * 0.8, gainBox.y + gainBox.height / 2, { steps: 10 });
+      await page.mouse.up();
+
+      // Unsupported native pickers: color, date, time
+      await page.locator("#tint").fill("#33aa55");
+      hudNotes.push(await readNote());
+      await page.locator("#day").fill("2026-12-20");
+      hudNotes.push(await readNote());
+      await page.locator("#clock").fill("14:30");
+      hudNotes.push(await readNote());
+
+      // File input: must never leak filename or auto-record upload/type/click
+      await page.locator("#doc").setInputFiles(sampleFile);
+      hudNotes.push(await readNote());
+
+      const submitted = page.waitForResponse((response) => new URL(response.url()).pathname === "/state");
+      await page.locator("#submit").click();
+      await submitted;
+      await page.locator("#__tabretake_capture_hud #save").click();
+    },
+  });
+
+  assert.equal(inspectConfig(story, { kind: "story" }).ok, true);
+  const serialized = JSON.stringify(story);
+  assert.equal(serialized.includes(secretFileName), false, "captured story must never contain selected file names");
+  assert.equal(serialized.includes("fakepath"), false, "captured story must never contain fakepath");
+  assert.equal(story.steps.some((step) => step.action === "upload"), false, "capture must not auto-generate upload steps");
+  assert.equal(story.steps.some((step) => step.action === "type" && ["#vol", "#gain", "#tint", "#day", "#clock", "#doc"].includes(step.selector)), false,
+    "range/color/date/time/file must never be recorded as type steps");
+  assert.equal(story.steps.some((step) => ["#tint", "#day", "#clock", "#doc"].includes(step.selector)), false,
+    "unsupported native pickers and file inputs must not emit broken click/type steps");
+  assert.deepEqual(
+    story.steps.map((step) => step.action),
+    ["type", "click", "press", "press", "drag", "click"],
+  );
+  assert.ok(story.steps[1].position, "range track click must capture position");
+  assert.equal(story.steps[2].key, "ArrowRight");
+  assert.equal(story.steps[3].key, "ArrowRight");
+  assert.equal(story.steps[4].selector, "#gain");
+  assert.ok(story.steps[4].from && story.steps[4].dx > 0, "range drag must capture from and dx");
+  assert.ok(warnings.some((msg) => /color/i.test(msg)), "color input must emit a warning");
+  assert.ok(warnings.some((msg) => /date/i.test(msg)), "date input must emit a warning");
+  assert.ok(warnings.some((msg) => /time/i.test(msg)), "time input must emit a warning");
+  assert.ok(warnings.some((msg) => /upload|--allow-upload/i.test(msg)), "file input must emit a manual upload hint");
+  assert.ok(hudNotes.some((note) => /upload|--allow-upload/i.test(note)), "HUD must show manual upload guidance for file input");
+
+  const capturedState = states[0];
+  assert.ok(Number(capturedState.vol) > 50, `expected captured vol > 50, got ${capturedState.vol}`);
+  assert.ok(Number(capturedState.gain) > 50, `expected captured gain > 50, got ${capturedState.gain}`);
+
+  const storyPath = path.join(dir, "special-inputs.json");
+  await writeFile(storyPath, JSON.stringify({ ...story, initialWait: 0, tail: 50 }, null, 2));
+  states.length = 0;
+  await executeRecord({ config: storyPath, headless: true, out: dir }, { command: "preview" });
+  assert.equal(states.length, 1);
+  assert.equal(states[0].title, capturedState.title);
+  assert.equal(states[0].vol, capturedState.vol, "replayed range click+keyboard must reach the exact captured value");
+  assert.equal(states[0].gain, capturedState.gain, "replayed range drag must reach the exact captured value");
+  assert.equal(states[0].tint, "#112233", "skipped color input must remain untouched");
+  assert.equal(states[0].day, "", "skipped date input must not be corrupted");
+  assert.equal(states[0].clock, "", "skipped time input must remain untouched");
+  assert.equal(states[0].doc, "", "skipped file input must never upload automatically");
+});

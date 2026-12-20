@@ -229,6 +229,7 @@ function installCaptureScript(context) {
         if (res && typeof res.count === "number") {
           stepCount = res.count;
           lastSummary = res.lastSummary || "";
+          if (typeof res.note === "string") statusNote = res.note;
           syncHud();
         }
       }
@@ -295,6 +296,70 @@ function installCaptureScript(context) {
         (includeContent ? cleanText(el.innerText || el.textContent) : "");
     }
 
+    function uniqueNamedControlLocator(target, tag, role, allowLink = false) {
+      if (role !== "button" && !(allowLink && role === "link")) return null;
+      const getName = (node) => cleanText(
+        node.getAttribute("aria-label") || (node.tagName === "INPUT" ? node.value : node.innerText),
+      );
+      const name = getName(target);
+      // Icon fonts can supply visible glyph text that is hidden from the accessibility tree.
+      const icon = target.querySelector('[aria-hidden="true"]');
+      if (!target.hasAttribute("aria-label") && !target.hasAttribute("aria-labelledby") &&
+          name && icon && cleanText(icon.textContent) === name) {
+        if ([...document.querySelectorAll(tag + ' [aria-hidden="true"]')].filter(
+          (el) => cleanText(el.textContent) === name,
+        ).length === 1) {
+          return { selector: tag + ':has([aria-hidden="true"]:text-is(' + JSON.stringify(name) + '))' };
+        }
+        return null;
+      }
+      if (name && name.length <= 40 && !target.hasAttribute("aria-labelledby")) {
+        const selector = role === "button"
+          ? 'button:not([role]), [role="button"], input[type="button"]:not([role]), input[type="submit"]:not([role]), input[type="reset"]:not([role])'
+          : 'a[href]:not([role]), [role="link"]';
+        const matches = [...document.querySelectorAll(selector)].filter((node) => getName(node) === name);
+        if (matches.length === 1 && matches[0] === target) return { role, name };
+      }
+      return null;
+    }
+
+    function isIndexedAttr(attr, value, peers) {
+      if (/(?:^|[-_.\[])(?:row|item|listitem|field|input|cell|col|entry|option|idx|index)[-_.]?\d+(?:\]|$)/i.test(value)) {
+        return true;
+      }
+      if (!peers.length || !/\d/.test(value)) return false;
+      const template = value.replace(/\d+/g, "#");
+      const peerSelector = `[${attr}]`;
+      return peers.some((peer) => [...peer.querySelectorAll(peerSelector)].some((node) => {
+        const other = node.getAttribute(attr);
+        return other && other !== value && other.replace(/\d+/g, "#") === template;
+      }));
+    }
+
+    function uniqueStableFieldLocator(target, tag, peers) {
+      const inputType = tag === "input" ? (target.getAttribute("type") || "").toLowerCase() : "";
+      if (tag === "input" && ["button", "submit", "reset", "image"].includes(inputType)) return null;
+      const isField = tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
+      if (!isField) return null;
+      for (const attr of ["data-testid", "data-test", "data-cy"]) {
+        const value = target.getAttribute(attr);
+        if (!value || isIndexedAttr(attr, value, peers)) continue;
+        const sel = `[${attr}="${escapeAttr(value)}"]`;
+        if (document.querySelectorAll(sel).length === 1) return { selector: sel };
+      }
+      for (const attr of ["name", "placeholder", "aria-placeholder", "aria-label"]) {
+        const value = target.getAttribute(attr);
+        if (!value || isIndexedAttr(attr, value, peers)) continue;
+        const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
+        if (document.querySelectorAll(sel).length === 1) return { selector: sel };
+      }
+      if (target.id && !/\d/.test(target.id) && !/^:r[0-9a-z]+:$/i.test(target.id)) {
+        const sel = `#${CSS.escape(target.id)}`;
+        if (document.querySelectorAll(sel).length === 1) return { selector: sel };
+      }
+      return null;
+    }
+
     function rowLocator(target, tag, role) {
       let row = target.closest('li, tr, article, [role="listitem"], [role="row"]');
       const semanticRow = Boolean(row);
@@ -352,11 +417,17 @@ function installCaptureScript(context) {
           if (document.querySelectorAll(selector).length === 1) { within = selector; break; }
         }
       }
-      // Unlabeled layout divs also repeat around standalone toolbar commands.
-      if (!semanticRow && !within && role === "button") {
-        const name = cleanText(target.getAttribute("aria-label") || target.innerText);
-        if (name && [...document.querySelectorAll('button, [role="button"]')].filter(el =>
-          cleanText(el.getAttribute("aria-label") || el.innerText) === name).length === 1) return null;
+      // Unlabeled layout divs, nav/menu lists, and standalone cards can wrap unique controls.
+      // Table rows stay strictly guarded so row-less cells and controls fail closed.
+      const inTableRow = Boolean(row.closest('tr, [role="row"]'));
+      const standaloneContainer = !inTableRow && (!semanticRow || rowTag === "li" || rowTag === "article");
+      if (!within && standaloneContainer) {
+        const uniqueControl = uniqueNamedControlLocator(target, tag, role, semanticRow);
+        if (uniqueControl) return uniqueControl;
+        if (semanticRow) {
+          const uniqueField = uniqueStableFieldLocator(target, tag, peers);
+          if (uniqueField) return uniqueField;
+        }
       }
       if (target === row) return { within, selector: ":scope" };
       const name = cleanText(target.getAttribute("aria-label") || target.innerText);
@@ -395,22 +466,8 @@ function installCaptureScript(context) {
           if (document.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel } };
         }
       }
-      if (role === "button" || role === "link") {
-        const getName = (node) => cleanText(node.getAttribute("aria-label") || node.innerText);
-        const name = getName(target);
-        // Icon fonts can supply visible glyph text that is hidden from the accessibility tree.
-        const icon = target.querySelector('[aria-hidden="true"]');
-        if (!target.hasAttribute("aria-label") && !target.hasAttribute("aria-labelledby") &&
-            name && icon && cleanText(icon.textContent) === name &&
-            [...document.querySelectorAll(tag + ' [aria-hidden="true"]')].filter(el => cleanText(el.textContent) === name).length === 1) {
-          return { target, locator: { selector: tag + ':has([aria-hidden="true"]:text-is(' + JSON.stringify(name) + '))' } };
-        }
-        if (name && name.length <= 40 && !target.hasAttribute("aria-labelledby")) {
-          const selector = role === "button" ? 'button:not([role]), [role="button"]' : 'a[href]:not([role]), [role="link"]';
-          const matches = [...document.querySelectorAll(selector)].filter((node) => getName(node) === name);
-          if (matches.length === 1 && matches[0] === target) return { target, locator: { role, name } };
-        }
-      }
+      const namedControl = uniqueNamedControlLocator(target, tag, role, true);
+      if (namedControl) return { target, locator: namedControl };
       if (target.id && document.querySelectorAll(`#${CSS.escape(target.id)}`).length === 1) {
         return { target, locator: { selector: `#${CSS.escape(target.id)}` } };
       }
@@ -500,6 +557,35 @@ function installCaptureScript(context) {
     if (document.documentElement) mountHud();
     window.addEventListener("DOMContentLoaded", mountHud, true);
 
+    const UNSUPPORTED_INPUT_TYPES = new Set(["color", "date", "time", "datetime-local", "month", "week"]);
+    const RANGE_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+    const getInputType = (el) => (el?.tagName === "INPUT" ? (el.getAttribute("type") || "text").toLowerCase() : "");
+
+    function skipSpecialInput(el, { notifyPassword = true } = {}) {
+      const inputType = getInputType(el);
+      if (inputType === "password") {
+        if (notifyPassword) {
+          statusNote = "Password input ignored; use --login or --storage-state for authenticated demos.";
+          syncHud();
+          report({ kind: "password-skipped" });
+        }
+        return true;
+      }
+      if (inputType === "file") {
+        statusNote = "File input ignored; add a manual upload step with --allow-upload to replay file uploads.";
+        syncHud();
+        report({ kind: "file-skipped" });
+        return true;
+      }
+      if (UNSUPPORTED_INPUT_TYPES.has(inputType)) {
+        statusNote = `Native ${inputType} input ignored; browser pickers cannot be replayed reliably yet.`;
+        syncHud();
+        report({ kind: "unsupported-input", inputType });
+        return true;
+      }
+      return false;
+    }
+
     let pendingEditableInput = null;
     window.addEventListener("keydown", (event) => {
       flushEditableInput();
@@ -511,9 +597,11 @@ function installCaptureScript(context) {
         return;
       }
       const tab = event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey;
+      const rangeKey = getInputType(event.target) === "range" && RANGE_KEYS.has(event.key) &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
       const editable = event.target?.isContentEditable || event.target?.matches?.("input, textarea, select");
       const undoRedo = !editable && (event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key);
-      if (!tab && event.key !== "Enter" && event.key !== "Escape" && event.key !== "F2" && !undoRedo) return;
+      if (!tab && !rangeKey && event.key !== "Enter" && event.key !== "Escape" && event.key !== "F2" && !undoRedo) return;
       const keys = [];
       if (event.ctrlKey) keys.push("Control");
       if (event.altKey) keys.push("Alt");
@@ -531,14 +619,10 @@ function installCaptureScript(context) {
     function recordText(el, insertedLineBreak = false) {
       if (!el || el.nodeType !== 1) return;
       if (el.tagName === "SELECT") return;
-      const inputType = (el.getAttribute?.("type") || "").toLowerCase();
-      if (inputType === "password") {
-        statusNote = "Password input ignored; use --login or --storage-state for authenticated demos.";
-        syncHud();
-        report({ kind: "password-skipped" });
-        return;
-      }
-      if (inputType === "checkbox" || inputType === "radio" || inputType === "button" || inputType === "submit") {
+      if (skipSpecialInput(el)) return;
+      const inputType = getInputType(el);
+      if (inputType === "checkbox" || inputType === "radio" || inputType === "button" ||
+          inputType === "submit" || inputType === "reset" || inputType === "image" || inputType === "range") {
         return;
       }
       const isEditable = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
@@ -581,7 +665,7 @@ function installCaptureScript(context) {
     }, true);
     document.addEventListener("keyup", () => flushEditableInput(), true);
 
-    let canvasDrag = null;
+    let pointerDrag = null;
     // Pinning a field must not focus it or start an app gesture before click arrives.
     for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
       window.addEventListener(type, (event) => {
@@ -598,6 +682,9 @@ function installCaptureScript(context) {
       return { x: coordinate(event.clientX - drag.x), y: coordinate(event.clientY - drag.y) };
     }
     function pointerPosition(target, event) {
+      if (event.target === target && Number.isFinite(event.offsetX) && Number.isFinite(event.offsetY)) {
+        return { x: coordinate(event.offsetX), y: coordinate(event.offsetY) };
+      }
       const box = target.getBoundingClientRect();
       const style = getComputedStyle(target);
       return {
@@ -618,6 +705,10 @@ function installCaptureScript(context) {
       }
       if (!focusMode && event.detail > 0 && target.matches("canvas")) {
         return { target, locator: { ...canvasLocator(target), position: pointerPosition(target, event) } };
+      }
+      if (!focusMode && event.detail > 0 && getInputType(target) === "range") {
+        const built = buildLocator(target);
+        return { target: built.target, locator: { ...built.locator, position: pointerPosition(built.target, event) } };
       }
       return buildLocator(target);
     }
@@ -642,7 +733,12 @@ function installCaptureScript(context) {
       if (el.nodeType !== 1) return;
       const canvas = el.closest("canvas");
       if (canvas) {
-        canvasDrag = { ...dragOrigin(canvas, canvasLocator(canvas), event), pointer: event.pointerId, points: [] };
+        pointerDrag = { ...dragOrigin(canvas, canvasLocator(canvas), event), pointer: event.pointerId, points: [] };
+        return;
+      }
+      if (getInputType(el) === "range") {
+        const { target, locator } = buildLocator(el);
+        pointerDrag = { ...dragOrigin(target, locator, event), pointer: event.pointerId, points: [] };
         return;
       }
       const { target, locator } = buildLocator(el);
@@ -650,21 +746,21 @@ function installCaptureScript(context) {
     }, true);
 
     document.addEventListener("pointermove", (event) => {
-      if (canvasDrag?.pointer !== event.pointerId) return;
-      const point = offsetFromStart(canvasDrag, event);
-      const previous = canvasDrag.points.at(-1);
-      if (point.x !== previous?.x || point.y !== previous?.y) canvasDrag.points.push(point);
+      if (pointerDrag?.pointer !== event.pointerId) return;
+      const point = offsetFromStart(pointerDrag, event);
+      const previous = pointerDrag.points.at(-1);
+      if (point.x !== previous?.x || point.y !== previous?.y) pointerDrag.points.push(point);
     }, true);
 
     document.addEventListener("pointercancel", (event) => {
-      if (canvasDrag?.pointer === event.pointerId) canvasDrag = null;
+      if (pointerDrag?.pointer === event.pointerId) pointerDrag = null;
     }, true);
 
     document.addEventListener("pointerup", (event) => {
       if (event.isPrimary) pointerOrigin = null;
-      if (canvasDrag?.pointer !== event.pointerId) return;
-      const drag = canvasDrag;
-      canvasDrag = null;
+      if (pointerDrag?.pointer !== event.pointerId) return;
+      const drag = pointerDrag;
+      pointerDrag = null;
       const end = offsetFromStart(drag, event);
       if (Math.hypot(end.x, end.y) < 3 && !drag.points.some(({ x, y }) => Math.hypot(x, y) >= 3)) return;
       const stride = Math.max(1, Math.ceil(drag.points.length / 256));
@@ -691,7 +787,9 @@ function installCaptureScript(context) {
     document.addEventListener("change", (event) => {
       if (!event.isTrusted || isHudEvent(event)) return;
       const el = event.target;
-      if (!el || el.tagName !== "SELECT") return;
+      if (!el) return;
+      if (skipSpecialInput(el)) return;
+      if (el.tagName !== "SELECT") return;
       const { target, locator } = buildLocator(el);
       const selectedOption = target.options?.[target.selectedIndex];
       const optionLabel = cleanText(selectedOption?.label || selectedOption?.textContent || target.value);
@@ -739,9 +837,9 @@ function installCaptureScript(context) {
       }
 
       const tag = target.tagName.toLowerCase();
-      const inputType = (target.getAttribute?.("type") || "").toLowerCase();
-      if (tag === "input" && inputType === "password") return;
-      const isInput = (tag === "input" && !["checkbox", "radio", "button", "submit", "reset"].includes(inputType)) ||
+      const inputType = getInputType(target);
+      if (skipSpecialInput(target, { notifyPassword: false })) return;
+      const isInput = (tag === "input" && !["checkbox", "radio", "button", "submit", "reset", "range", "image"].includes(inputType)) ||
         tag === "textarea" || target.isContentEditable;
       const isSelect = tag === "select";
       if (rawTarget !== target && rawTarget.closest("label")?.control === target) {
@@ -769,9 +867,7 @@ function installCaptureScript(context) {
       if (!rawTarget || rawTarget.nodeType !== 1) return;
       const { target, locator } = clickTarget(event);
       if (!locator.selector && !locator.name && !locator.text) return;
-      const tag = target.tagName.toLowerCase();
-      const inputType = (target.getAttribute?.("type") || "").toLowerCase();
-      if (tag === "input" && inputType === "password") return;
+      if (skipSpecialInput(target, { notifyPassword: false })) return;
       stepCount += 1;
       syncHud();
       report({
@@ -891,45 +987,96 @@ export async function runCaptureSession({
 
     let page;
     let frameWarned = false;
+    let fileWarned = false;
+    const unsupportedInputWarned = new Set();
+    let finishRequested = false;
+    let reportQueue = Promise.resolve();
+    const enqueueReport = (task) => {
+      const next = reportQueue.then(task, task);
+      reportQueue = next.catch(() => {});
+      return next;
+    };
 
     await context.exposeBinding("__tabretakeCaptureReport", async (source, payload) => {
       if (!payload || typeof payload !== "object") return { count: merged.length };
-      let note;
-      if (payload.kind === "step") {
-        let entry = payload;
-        if (source?.frame && page && source.frame !== page.mainFrame()) {
-          const resolved = await resolveFrameChain(source.frame, page.mainFrame());
-          if (resolved.unresolved) {
-            note = "Could not resolve iframe selector; replay may not target this nested frame.";
-            if (!frameWarned) {
-              frameWarned = true;
-              reporter?.warn?.("Warning: could not resolve selector for an iframe interaction; replay may require manual frame selector.");
+      if (payload.kind === "discard") {
+        finishRequested = true;
+        finish(true);
+        return { count: merged.length, lastSummary: "" };
+      }
+      if (payload.kind === "finish") {
+        finishRequested = true;
+        return enqueueReport(async () => {
+          finish(false);
+          const last = merged.at(-1);
+          return { count: merged.length, lastSummary: last ? `${last.action}` : "" };
+        });
+      }
+      if (finishRequested || settled) {
+        const last = merged.at(-1);
+        return { count: merged.length, lastSummary: last ? `${last.action}` : "" };
+      }
+
+      const isSubframe = Boolean(source?.frame && page && source.frame !== page.mainFrame());
+      // Start resolving the frame selector immediately before later steps can remove the iframe,
+      // then serialize state updates so steps, undo, and finish stay in arrival order.
+      const framePromise = payload.kind === "step" && isSubframe
+        ? resolveFrameChain(source.frame, page.mainFrame())
+        : null;
+
+      return enqueueReport(async () => {
+        if (settled) {
+          const last = merged.at(-1);
+          return { count: merged.length, lastSummary: last ? `${last.action}` : "" };
+        }
+        let note;
+        if (payload.kind === "step") {
+          let entry = payload;
+          let skip = false;
+          if (framePromise) {
+            const resolved = await framePromise;
+            if (resolved.unresolved || !resolved.frame) {
+              skip = true;
+              note = "Skipped iframe step: could not resolve a selector for this nested frame.";
+              if (!frameWarned) {
+                frameWarned = true;
+                reporter?.warn?.("Warning: skipped an iframe interaction because no selector could be resolved for its frame.");
+              }
+            } else {
+              entry = { ...payload, frame: resolved.frame };
             }
-          } else if (resolved.frame) {
-            entry = { ...payload, frame: resolved.frame };
+          }
+          if (!skip) pushCapturedEvent(merged, entry);
+        } else if (payload.kind === "undo") {
+          merged.pop();
+        } else if (payload.kind === "password-skipped") {
+          if (!passwordSkipped) {
+            passwordSkipped = true;
+            reporter?.log("Warning: password inputs are never written to story files; use --login / --storage-state.");
+          }
+          note = "Password input ignored; use --login or --storage-state for authenticated demos.";
+        } else if (payload.kind === "file-skipped") {
+          note = "File input ignored; add a manual upload step with --allow-upload to replay file uploads.";
+          if (!fileWarned) {
+            fileWarned = true;
+            reporter?.warn?.("Warning: file inputs are never written to story files; add a manual upload step with --allow-upload for demo files.");
+          }
+        } else if (payload.kind === "unsupported-input") {
+          const type = String(payload.inputType || "native");
+          note = `Native ${type} input ignored; browser pickers cannot be replayed reliably yet.`;
+          if (!unsupportedInputWarned.has(type)) {
+            unsupportedInputWarned.add(type);
+            reporter?.warn?.(`Warning: skipped <input type="${type}"> interaction; native ${type} pickers cannot be replayed reliably.`);
           }
         }
-        pushCapturedEvent(merged, entry);
-      } else if (payload.kind === "undo") {
-        merged.pop();
-      } else if (payload.kind === "password-skipped") {
-        if (!passwordSkipped) {
-          passwordSkipped = true;
-          reporter?.log("Warning: password inputs are never written to story files; use --login / --storage-state.");
+        const last = merged.at(-1);
+        const lastSummary = last ? `${last.action}` : "";
+        const hudState = { count: merged.length, lastSummary, ...(note ? { note } : {}) };
+        if (isSubframe) {
+          await page.evaluate((state) => window.__tabretakeSyncHud?.(state), hudState).catch(() => {});
         }
-        note = "Password input ignored; use --login or --storage-state for authenticated demos.";
-      } else if (payload.kind === "finish") {
-        finish(false);
-      } else if (payload.kind === "discard") {
-        finish(true);
-      }
-      const last = merged.at(-1);
-      const lastSummary = last ? `${last.action}` : "";
-      const hudState = { count: merged.length, lastSummary, ...(note ? { note } : {}) };
-      if (source?.frame && page && source.frame !== page.mainFrame()) {
-        await page.evaluate((state) => window.__tabretakeSyncHud?.(state), hudState).catch(() => {});
-      }
-      return hudState;
+        return hudState;
+      });
     });
 
     await installCaptureScript(context);
@@ -948,6 +1095,7 @@ export async function runCaptureSession({
       await onReady({ page, context, finish });
     }
     await done;
+    if (!discarded) await reportQueue;
     await context.close().catch(() => {});
   } finally {
     await browser.close().catch(() => {});
