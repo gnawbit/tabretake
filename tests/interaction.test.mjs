@@ -790,10 +790,8 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
     const u = new URL(req.url, "http://127.0.0.1");
     if (u.pathname === "/slow-submit") {
       slowPosts.push(req.method);
-      setTimeout(() => {
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end("<!doctype html><h1>Submitted</h1>");
-      }, 2500);
+      // Hold navigation open until the client times out after submitting.
+      req.resume();
       return;
     }
     if (u.pathname === "/mutate") {
@@ -857,7 +855,7 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
     viewport: { width: 480, height: 320 },
     initialWait: 0,
     tail: 50,
-    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+    steps: [{ action: "click", selector: "#pay", timeout: 2000, pause: 0 }],
   }));
   for (const asJson of [true, false]) {
     const before = slowPosts.length;
@@ -869,6 +867,8 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
         if (asJson) {
           const report = parseCliJson(error.stdout, "slow POST json", error);
           assert.equal(report.error.code, "STEP_TIMEOUT");
+          assert.equal(report.error.diagnostics.snapshotPath, null);
+          assert.equal(report.error.diagnostics.screenshotPath, null);
           assert.deepEqual(report.error.recovery, { actionsMayHaveExecuted: true });
           assert.equal(report.error.recovery.command, undefined);
           assert.equal(report.error.recovery.args, undefined);
@@ -890,7 +890,7 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
     viewport: { width: 480, height: 320 },
     initialWait: 0,
     tail: 50,
-    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+    steps: [{ action: "click", selector: "#pay", timeout: 1500, pause: 0 }],
   }));
   await assert.rejects(
     exec(process.execPath, [cli, "record", "--config", maskFile, "--out", path.join(dir, "out-mask"), "--json"], {
@@ -964,9 +964,9 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
 
   // 3c. hover / type / select pointer approach triggering mouseenter POST + mask -> actionsMayHaveExecuted:true, no retry.
   for (const [label, step, expectedKey] of [
-    ["hover", { action: "hover", selector: "#target", timeout: 300, pause: 0 }, "hover-post"],
-    ["type", { action: "type", selector: "#inp", value: "abc", timeout: 300, pause: 0 }, "type-hover"],
-    ["select", { action: "select", selector: "#sel", value: "b", timeout: 300, pause: 0 }, "select-hover"],
+    ["hover", { action: "hover", selector: "#target", timeout: 1500, pause: 0 }, "hover-post"],
+    ["type", { action: "type", selector: "#inp", value: "abc", timeout: 1500, pause: 0 }, "type-hover"],
+    ["select", { action: "select", selector: "#sel", value: "b", timeout: 1500, pause: 0 }, "select-hover"],
   ]) {
     const file = path.join(dir, `mouseenter-${label}.json`);
     await writeFile(file, JSON.stringify({

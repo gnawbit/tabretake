@@ -468,19 +468,27 @@ export async function executeRecord(values, { command = "record", reporter = cre
           : currentMayHaveExecuted
             ? { actionsMayHaveExecuted: true }
             : undefined;
-        const diag = await collectStepFailureDiagnostics({
-          page,
-          step,
-          index,
-          viewport,
-          outDir,
-          resolvedLocator,
-          code,
-          baseHint,
-          executionState,
-          priorActionsExecuted,
-          currentMayHaveExecuted,
-        });
+        // A pending navigation can block even locator.count() after a click
+        // times out. Close this failed take's page to cancel outstanding reads.
+        const stopDiagnostics = setTimeout(() => page.close().catch(() => {}), 4000);
+        let diag;
+        try {
+          diag = await collectStepFailureDiagnostics({
+            page,
+            step,
+            index,
+            viewport,
+            outDir,
+            resolvedLocator,
+            code,
+            baseHint,
+            executionState,
+            priorActionsExecuted,
+            currentMayHaveExecuted,
+          });
+        } finally {
+          clearTimeout(stopDiagnostics);
+        }
         throw commandError(code, diag.messageSuffix ? `${baseMessage}\n${diag.messageSuffix}` : baseMessage, {
           step: { index, action: step.action, path: `/steps/${index}` },
           ...(navigationError && error.status ? { status: error.status } : {}),

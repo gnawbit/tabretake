@@ -522,6 +522,8 @@ to your config.
 `setup`, `init`, `capture`, `plan`, `preview`, `record`, `render`, `run` and `mark` accept `--json` (one JSON result object on stdout, progress on stderr; `capabilities`, `doctor` and `validate` also support `--json`). JSON error reports include `error.stage`, `error.published` and `error.timeoutMs` when applicable.
 Navigation failures return `PAGE_UNREACHABLE` or `PAGE_HTTP_ERROR` without echoing sensitive URLs.
 For browser step failures, check `error.diagnostics` for the locator, page, viewport and saved `snapshotPath` / `screenshotPath` (`preview` and `record` save under `<out>/diagnostics/`, while `run` may save under a separate take directory—always follow the returned paths). Upload approval and file checks run before navigation and produce no browser snapshots.
+
+If a page stalls after a step fails, TabRetake closes it after four seconds of diagnostic collection. A missing snapshot or screenshot has a `null` path. Check the app state before repeating any action that may have taken effect.
 The snapshot omits accessibility link destinations and strips credentials, queries and fragments from HTTP(S) URLs in page text. Review both files before sharing since they can still include app content.
 Run manual `--login` in an interactive terminal without `--json`, then reuse `--storage-state` in automation.
 

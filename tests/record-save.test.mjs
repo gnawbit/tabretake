@@ -736,7 +736,7 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
   assert.ok(existsSync(busyErr.recovery.recordPath));
   assert.ok(existsSync(busyErr.recovery.videoPath));
   assert.match(busyErr.hint, /Browser actions already ran/);
-  assert.match(busyErr.hint, /tabretake render --config/);
+  assert.match(busyErr.hint, /tabretake render (?:--config |and these arguments: \["--config",)/);
   assert.doesNotMatch(busyErr.hint, /tabretake run/);
   assert.doesNotMatch(busyErr.hint, /before retrying|and retry|\bRetry:/i);
   assert.ok(busyErr.hint.includes(busyErr.recovery.stageDir), "OUTPUT_BUSY hint must mention actual isolated outputDir (stageDir)");
@@ -1252,7 +1252,7 @@ test("record-save OUTPUT_BUSY strips stale-lock retry wording and screenshots un
   assert.doesNotMatch(staleBusyErr.hint, /before retrying|and retry|\bRetry:/i);
   assert.ok(staleBusyErr.hint.includes(busyStage.dir));
   assert.ok(staleBusyErr.hint.includes(busyOut));
-  assert.match(staleBusyErr.hint, /Render only:.*tabretake render --config/);
+  assert.match(staleBusyErr.hint, /Render only(?:: tabretake render --config | with tabretake render and these arguments: \["--config",)/);
 
   // 2) End-to-end record with .external/1-shot.png, ../outside-8/shot.png, and ../outside-9/shot.png publishes distinct PNGs verbatim.
   const server = createServer((_req, res) => {

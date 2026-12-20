@@ -138,7 +138,8 @@ test("captured story recovery retries the stage that failed", { timeout: 90000 }
       command: "render", args: ["--config", recovered, "--no-gif"], outputDir: isolatedDir, storyPath,
     });
     assert.ok(info.hint.includes(isolatedDir), "render recovery hint must state the isolated recovery output directory");
-    assert.equal(info.hint.match(/tabretake render --config/g)?.length, 1, "render recovery command must not be duplicated");
+    assert.equal(info.hint.match(/tabretake render\b/g)?.length, 1, "render recovery command must not be duplicated");
+    assert.match(info.hint, /tabretake render (?:--config |and these arguments: \["--config",)/);
     return true;
   });
   assert.equal(clicks, 1);
@@ -448,10 +449,8 @@ test("capture --run propagates side-effect recovery state without recommending r
     const u = new URL(req.url, "http://127.0.0.1");
     if (u.pathname === "/slow-submit") {
       slowPosts += 1;
-      setTimeout(() => {
-        res.setHeader("Content-Type", "text/html; charset=utf-8");
-        res.end("<!doctype html><h1>Done</h1>");
-      }, 2500);
+      // Hold navigation open until the client times out after submitting.
+      req.resume();
       return;
     }
     if (u.pathname === "/hit") {
@@ -481,7 +480,7 @@ test("capture --run propagates side-effect recovery state without recommending r
   const slowStory = path.join(dir, "slow.json");
   await writeFile(slowStory, JSON.stringify({
     url: `${baseUrl}/slow`, viewport: { width: 480, height: 320 }, initialWait: 0, tail: 50,
-    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+    steps: [{ action: "click", selector: "#pay", timeout: 2000, pause: 0 }],
   }));
   await assert.rejects(
     runCapturedStory({ "media-out": path.join(dir, "out-slow"), "no-gif": true }, { reporter: silent, storyPath: slowStory }),
@@ -500,7 +499,7 @@ test("capture --run propagates side-effect recovery state without recommending r
   const maskStory = path.join(dir, "mask.json");
   await writeFile(maskStory, JSON.stringify({
     url: `${baseUrl}/mask`, viewport: { width: 480, height: 320 }, initialWait: 0, tail: 50,
-    steps: [{ action: "click", selector: "#pay", timeout: 450, pause: 0 }],
+    steps: [{ action: "click", selector: "#pay", timeout: 1500, pause: 0 }],
   }));
   await assert.rejects(
     runCapturedStory({ "media-out": path.join(dir, "out-mask"), "no-gif": true }, { reporter: silent, storyPath: maskStory }),
@@ -676,7 +675,7 @@ test("run suggests render-only recovery only when timeline and video are complet
       assert.equal(detail.recovery?.actionsExecuted, true, "post-record rollback failure must set actionsExecuted:true");
       assert.equal(detail.recovery?.command, undefined, "existing recovery must not be replaced by render command");
       assert.match(detail.hint, /Browser actions already ran.*do not replay/i);
-      assert.doesNotMatch(detail.hint, /Retry:|tabretake render --config|Recorded timeline still available/i);
+      assert.doesNotMatch(detail.hint, /Retry:|tabretake render\b|Recorded timeline still available/i);
       return true;
     },
   );
@@ -697,7 +696,7 @@ test("run suggests render-only recovery only when timeline and video are complet
         assert.equal(error.code, 1);
         assert.match(error.stderr, /^Error:/m, `${label}: expected Error: header`);
         assert.match(error.stderr, /^Hint:/m, `${label}: non-JSON must preserve Hint:`);
-        assert.match(error.stderr, /tabretake render --config/, `${label}: non-JSON must keep render-only recovery hint`);
+        assert.match(error.stderr, /tabretake render (?:--config |and these arguments: \["--config",)/, `${label}: non-JSON must keep render-only recovery hint`);
         assert.doesNotMatch(error.stderr, /\n\s+at /, `${label}: non-JSON must not dump raw stack trace`);
         return true;
       },

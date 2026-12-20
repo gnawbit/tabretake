@@ -504,6 +504,8 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 
 `setup`、`init`、`capture`、`plan`、`preview`、`record`、`render`、`run`、`mark` 均支持 `--json`（标准输出返回结果对象，进度写入 stderr；`capabilities`、`doctor`、`validate` 同样支持 `--json`）。适用时，JSON 错误报告会透传 `error.stage`、`error.published` 和 `error.timeoutMs`。
 导航异常返回 `PAGE_UNREACHABLE` 或 `PAGE_HTTP_ERROR`，且不回显敏感 URL。浏览器操作失败时，可在 `--json` 的 `error.diagnostics` 中查看定位信息、页面和视口，以及实际保存路径 `snapshotPath`、`screenshotPath`（`preview` 和 `record` 写入 `<out>/diagnostics/`，`run` 可能写入独立暂存目录，始终以返回路径为准）。上传授权与文件检查在访问网页前完成，失败时没有浏览器快照。
+
+步骤失败后，如果页面卡住，TabRetake 会在采集诊断信息 4 秒后关闭页面。未保存的快照或截图路径为 `null`。如果操作可能已经生效，请先核实应用状态，避免重复提交。
 文本快照省略可访问性树的链接地址，并剔除页面文本中 HTTP(S) 地址的凭据、查询参数和片段。两个文件仍可能包含页面内容，公开分享前都应检查。
 手动 `--login` 需在交互终端运行且不带 `--json`，自动调用使用 `--storage-state`。
 

@@ -232,6 +232,7 @@ async function capturePageSnapshot(page, step, snapshotPath, meta) {
     ? await frameBodyLocator.ariaSnapshot({ timeout: 2000 }).catch(() => "")
     : "";
   const rawVisibleText = await page.evaluate(() => String(document.body?.innerText || "").replace(/\r\n/g, "\n").trim()).catch(() => "");
+  if (page.isClosed()) return null;
 
   const ariaTree = redactAriaSnapshot(rawAriaTree, secrets);
   const frameTree = redactAriaSnapshot(rawFrameTree, secrets);
@@ -370,14 +371,14 @@ export async function collectStepFailureDiagnostics({
   const snapshotTarget = path.join(diagnosticsDir, `${prefix}-snapshot.txt`);
   const screenshotTarget = path.join(diagnosticsDir, `${prefix}-failure.png`);
 
-  const snapshotPath = await capturePageSnapshot(page, step, snapshotTarget, {
+  const snapshotPath = page.isClosed() ? null : await capturePageSnapshot(page, step, snapshotTarget, {
     stepIndex: index,
     action: step.action,
     locator,
     page: pageInfo,
     viewport: view,
   });
-  const screenshotPath = await page.screenshot({ path: screenshotTarget, timeout: 3000 })
+  const screenshotPath = page.isClosed() ? null : await page.screenshot({ path: screenshotTarget, timeout: 3000 })
     .then(() => screenshotTarget)
     .catch(() => null);
 

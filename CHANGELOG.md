@@ -6,6 +6,7 @@
 - Keep incomplete captures as editable drafts. Block replay before opening the app when a manual step or list target still needs attention.
 - Wait for dynamic controls and results within the step timeout. Require one exact visible match for `strictTarget` steps and stop typing if focus moves.
 - Check iframe overlays and confirm clicks on moving controls. If a click may have taken effect, stop without retrying it.
+- Bound diagnostic collection after a failed step so an unresponsive form submission cannot keep the recording open indefinitely.
 - Check output and login state paths before browsing. Use `plan --login --save-state <file>` to choose a separate session file.
 - Protect previous recordings, screenshots and exports on failure. Recover saved footage with `render` when available and reject video offsets beyond the footage.
 - Restore links to earlier README sections and add Chinese first-run instructions for npm mirrors and browser downloads.
