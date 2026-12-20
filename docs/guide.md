@@ -2,16 +2,14 @@
 
 [Back to the README](../README.md) · [简体中文](guide.zh-CN.md)
 
-The updated pointer caption timing and automatic framing below apply to the development checkout. With npm 0.7.1, captions start at action completion. Use `zoom: false` to preserve a wide shot.
-
 [Install](#install) · [Agent setup](#agent-setup) · [Quickstart](#quickstart) · [Publish a GIF](#publish-a-readme-gif) · [Story file](#the-story-file) · [Commands](#commands) · [Login](#login-and-protected-pages) · [Existing recordings](#use-an-existing-screen-recording) · [FAQ](#faq)
 
 ## Install
 
-Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.1.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.2.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.1
+npm install --global --include=optional @gnawbit/tabretake@0.7.2
 ```
 
 ### Browser setup
@@ -64,7 +62,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -75,7 +73,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.1"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.2"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -98,7 +96,7 @@ the video and the moments to highlight instead.
 Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.1
+npm install --global --include=optional @gnawbit/tabretake@0.7.2
 tabretake demo --preset daylight
 ```
 
@@ -259,7 +257,7 @@ and browser step failures can save diagnostics. [File uploads](#file-uploads) re
 Add `--headless --json` for automation and `--storage-state auth.json`
 for authenticated flows.
 
-In the development checkout, new browser recordings can frame a final result automatically. Without a manual `focus`, the recorder looks for a unique element in the final `waitFor` or a single changed status, alert, live region or `output` after an action such as a click or Enter. The target must be on screen and stable at both ends of the tail. The tail must allow the transition plus 500 ms. Set `zoom: false` on the final action or element wait to opt out. Re-rendering an old recording cannot detect a new result.
+New browser recordings can frame a final result automatically. Without a manual `focus`, the recorder looks for a unique element in the final `waitFor` or a single changed status, alert, live region or `output` after an action such as a click or Enter. The target must be on screen and stable at both ends of the tail. The tail must allow the transition plus 500 ms. Set `zoom: false` on the final action or element wait to opt out. Re-rendering an old recording cannot detect a new result.
 
 For a specific shot or a result caption, wait for the result and focus the camera on it.
 The target is measured after scrolling into view. A focus step holds that
@@ -338,7 +336,7 @@ In new browser recordings the pointer fades out over 220 ms after 860 ms of inac
 
 With `--readme`, a click followed by a nearby click or selection with `"zoom": false` can hold the zoom until the second action finishes. This requires a visible target and time to zoom out before the next move. Use `"zoom": false` on both steps for a fixed overview.
 
-In the development checkout, the default camera holds on nearby controls that fit the current shot. Transitions normally take 0.35 seconds. Long pans between zoomed shots can take up to 0.6 seconds when time allows. To fix the duration, set top-level
+The default camera holds on nearby controls that fit the current shot. Transitions normally take 0.35 seconds. Long pans between zoomed shots can take up to 0.6 seconds when time allows. To fix the duration, set top-level
 `"zoomDuration": 0.5` in a story or marks config, or override it with
 `render --config demo/record.json --zoom-duration 0.5`. Use `0` for immediate
 cuts and `"zoom": false` to reset to the layout’s starting view. Rapid clicks

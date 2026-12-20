@@ -2,16 +2,14 @@
 
 [返回首页](README.zh-CN.md) · [English](guide.md)
 
-下文的指针操作字幕提前显示和自动取景改进仅适用于开发版。npm 0.7.1 在动作完成后显示字幕，需要保留全景时可设置 `zoom: false`。
-
 [安装](#安装) · [配置编程助手](#配置编程助手) · [快速开始](#快速开始) · [发布动图](#发布-readme-动图) · [故事文件](#故事文件) · [命令](#命令) · [登录](#登录和受保护页面) · [已有录屏](#用已有录屏) · [常见问题](#常见问题)
 
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.1。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.2。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.1
+npm install --global --include=optional @gnawbit/tabretake@0.7.2
 ```
 
 ### 浏览器设置
@@ -64,7 +62,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -74,7 +72,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.1"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.2"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -95,7 +93,7 @@ claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.1"
 推荐使用 Node.js 22 或 24，在一个空目录打开终端。已有 Chrome 或 Edge 时，运行下面两条命令即可。如需安装浏览器，先执行第一条命令，再按[浏览器安装说明](#浏览器设置)配置好环境，然后执行第二条。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.1
+npm install --global --include=optional @gnawbit/tabretake@0.7.2
 tabretake demo --preset daylight
 ```
 
@@ -251,7 +249,7 @@ demo/
 已有录制会保留。`screenshot` 步骤会保存截图，浏览器操作失败时可能保存诊断文件。[上传文件](#上传文件)即使在预览时也需要明确授权。
 自动化可加 `--headless --json`，登录后流程可加 `--storage-state auth.json`。
 
-开发版重新录制浏览器故事时，若没有手动 `focus`，会尝试聚焦末尾 `waitFor` 唯一匹配的元素，或点击、回车等操作后唯一变化的状态提示、警告、实时区域或 `output`。目标在片尾停留的起止两次检查中须完整入屏且位置稳定。停留时间至少要容纳转场和额外 500 毫秒。可在最后的操作或元素等待步骤设置 `zoom: false` 关闭自动聚焦。仅重渲染旧录像无法识别新结果。
+重新录制浏览器故事时，若没有手动 `focus`，会尝试聚焦末尾 `waitFor` 唯一匹配的元素，或点击、回车等操作后唯一变化的状态提示、警告、实时区域或 `output`。目标在片尾停留的起止两次检查中须完整入屏且位置稳定。停留时间至少要容纳转场和额外 500 毫秒。可在最后的操作或元素等待步骤设置 `zoom: false` 关闭自动聚焦。仅重渲染旧录像无法识别新结果。
 
 需要指定取景或结果字幕时，先等待结果出现，再把镜头聚焦到结果元素。
 聚焦坐标在目标滚入视口后测量，在 `pause` 期间保持；后续布局变化后可再加一个聚焦步骤。
@@ -328,7 +326,7 @@ demo/
 
 使用 `--readme` 时，如果点击后紧接着在附近点击或选择选项，且第二步设了 `"zoom": false`，镜头会在目标仍在画面内、回退时间充足时等到第二步完成再拉回。两步都设为 `"zoom": false` 可保持全景。
 
-开发版默认尽量保持镜头稳定，让画面内相邻控件共用一个镜头。转场通常用 0.35 秒，放大后跨区域平移时可按可用时间延长至 0.6 秒。要固定时长，可在故事或录屏标记配置顶层设置
+默认尽量保持镜头稳定，让画面内相邻控件共用一个镜头。转场通常用 0.35 秒，放大后跨区域平移时可按可用时间延长至 0.6 秒。要固定时长，可在故事或录屏标记配置顶层设置
 `"zoomDuration": 0.5`，或用 `render --config demo/record.json --zoom-duration 0.5`
 覆盖。设为 `0` 可直接切换；步骤中的 `"zoom": false` 会恢复当前布局的初始构图。
 连续点击会从当前镜头位置接续。

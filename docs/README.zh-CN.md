@@ -15,7 +15,7 @@
 推荐使用 Node.js 22 或 24，搭配 Chrome 或 Edge。在空目录里试录内置应用。[安装选项](guide.zh-CN.md#安装)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.1
+npm install --global --include=optional @gnawbit/tabretake@0.7.2
 tabretake demo --preset daylight
 ```
 
@@ -28,7 +28,7 @@ tabretake demo --preset daylight
 装好 CLI 后，在项目目录为 **Claude Code、Codex 或 Cursor** 安装 Skill。使用 Node.js 22.x 时需要 22.20 或更高版本，也可以直接用 Node.js 24。
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.1" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.2" --skill tabretake
 ```
 
 [Claude Code 插件与客户端选择](guide.zh-CN.md#配置编程助手) · [SKILL.md](../SKILL.md)

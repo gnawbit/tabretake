@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.2
+
+- Glide the pointer between controls in new recordings and remeasure click targets after waiting for them to become actionable.
+- Start pointer captions up to 0.6 seconds before the action completes. Fullscreen portrait captions automatically avoid recorded controls and focus targets unless `vertical.captionY` is set. Check `CAPTION_TARGET_OVERLAP` for unresolved conflicts.
+- Frame a unique, stable result at the end of new browser recordings when possible. Manual `focus` steps and a final `zoom: false` take precedence.
+- Fit visible focus targets in both layouts, keep nearby controls in one shot and ease longer pans. Check `FOCUS_TARGET_CROPPED` when the target cannot fit.
+- Reduce GIF noise on flat interface backgrounds while keeping the same default dimensions and frame rates.
+
 ## 0.7.1
 
 - Enlarge landscape recordings while reserving room for wrapped captions. Frameless windows gain rounded corners, a thin outline and a shadow.

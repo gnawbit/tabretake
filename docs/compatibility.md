@@ -9,6 +9,7 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 
 ## Behavioral Changes by Release
 
+* **v0.7.2** adjusts pointer caption timing, camera motion and GIF encoding when re-rendering. Fullscreen captions use action points if an old timeline lacks control bounds. Record again for smoother pointer movement, measured controls and automatic result framing. Set `vertical.captionY` to keep captions fixed.
 * **v0.7.1** gives landscape videos more room for the app. Frameless landscape windows have rounded corners and a subtle outline. Re-rendering applies the new framing and rounded captions to existing footage. Cursor fading requires a new browser recording. Omit `captionDuration` when using 0.7.0 or earlier.
 * **v0.7.0** adds `upload`, `scale: 3`, fullscreen portrait video and end cards. Existing stories default to the card layout. Approve each upload separately with `--allow-upload` for `preview`, `record` and `run`. These checks run before navigation.
 * **v0.6.1** improves CJK and Korean font selection and reports resized portrait text and font fallback.

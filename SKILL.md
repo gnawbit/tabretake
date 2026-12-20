@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.7.1"
+  version: "0.7.2"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -32,17 +32,13 @@ For repeated controls, keep the captured `within` item selector. If replay repor
 
 After `waitFor`, use a `focus` step with a selector, caption and pause to frame a
 result instead of the last clicked control. Inspect the rendered clip for framing.
-In the development checkout, new recordings without a manual `focus` can frame a
+New recordings without a manual `focus` can frame a
 unique final `waitFor` element or a single changed status automatically. Set
 `zoom: false` on the final action or element wait to skip this shot.
 For a stable overview, set `zoom: false` on both the menu trigger and the option.
 Native `select` sets the chosen value without opening the system menu.
 Show the resulting state.
 An idle cursor fades in new browser recordings. Re-record to change a baked-in cursor.
-
-The earlier pointer captions and expanded focus fitting described here apply to
-the development checkout. The published 0.7.1 CLI starts captions at completion.
-Use `zoom: false` for a wide result on that version.
 
 For repeated takes with persistent app data, declare fictional defaults in the
 story's `variables`, use `{{name}}` in a `type` value and a scoped visible-text `matchText`
@@ -60,7 +56,7 @@ For older releases, including `demo-reel` through v0.3.3, see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.1`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.2`.
 When Playwright Chromium is absent, TabRetake automatically falls back to local
 Chrome or Edge (`--browser auto`), or you can install pinned Chromium via
 `tabretake setup`. On Linux, use `tabretake setup --with-deps` to install Chromium
@@ -129,7 +125,7 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    pass `--scale 2` for HiDPI Retina recording when zooming in.
    For a 360×640 phone viewport, use `--scale 3 --vertical` and
    `vertical.layout: "fullscreen"`. Leave `vertical.captionY` unset for automatic
-   target avoidance in the development checkout. Set 0–1660 for a fixed position.
+   target avoidance. Set 0–1660 for a fixed position.
    Check `CAPTION_TARGET_OVERLAP` at the reported time.
    An optional end card (`vertical.outro.lines`) covers at most half the clip.
    Check `OUTRO_SHORTENED` and choose an earlier poster to show the app.
