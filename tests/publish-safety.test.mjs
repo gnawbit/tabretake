@@ -435,7 +435,7 @@ test("capture --run post-publish cleanup failure reports render stage and output
         recovery: error.recovery,
         hint: error.hint,
       }));
-      process.exit(1);
+      process.exitCode = 1;
     }
   `;
 
@@ -443,10 +443,23 @@ test("capture --run post-publish cleanup failure reports render stage and output
   await assert.rejects(
     exec(process.execPath, [
       "--import", `data:text/javascript,${encodeURIComponent(preload)}`,
+      "--input-type=module",
       "-e", runner,
     ], { cwd: dir, windowsHide: true, timeout: 60000 }),
     (error) => {
-      detail = JSON.parse(error.stdout);
+      const stdout = String(error.stdout ?? "").trim();
+      const stderr = String(error.stderr ?? "").trim();
+      assert.ok(
+        stdout,
+        `Expected JSON error output on stdout (exit code ${error.code}).${stderr ? `\nstderr:\n${stderr}` : ""}`,
+      );
+      try {
+        detail = JSON.parse(stdout);
+      } catch (parseError) {
+        assert.fail(
+          `Invalid JSON on stdout (${parseError.message}).\nstdout:\n${stdout}${stderr ? `\nstderr:\n${stderr}` : ""}`,
+        );
+      }
       return true;
     },
   );
