@@ -20,7 +20,8 @@ jobs:
           - os: macos-latest
             node: "24"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Windows also installs Media Foundation before the browser tests.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
     steps:
       - uses: actions/checkout@v4
 
