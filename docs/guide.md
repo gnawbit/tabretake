@@ -338,7 +338,7 @@ In new browser recordings the pointer fades out over 220 ms after 860 ms of inac
 
 With `--readme`, a click followed by a nearby click or selection with `"zoom": false` can hold the zoom until the second action finishes. This requires a visible target and time to zoom out before the next move. Use `"zoom": false` on both steps for a fixed overview.
 
-Click zooms ease between targets over 0.35 seconds. Set top-level
+In the development checkout, the default camera holds on nearby controls that fit the current shot. Transitions normally take 0.35 seconds. Long pans between zoomed shots can take up to 0.6 seconds when time allows. To fix the duration, set top-level
 `"zoomDuration": 0.5` in a story or marks config, or override it with
 `render --config demo/record.json --zoom-duration 0.5`. Use `0` for immediate
 cuts and `"zoom": false` to reset to the layout’s starting view. Rapid clicks

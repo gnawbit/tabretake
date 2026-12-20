@@ -2,10 +2,24 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 const ease = (progress) => (1 - Math.cos(Math.PI * clamp(progress, 0, 1))) / 2;
 const number = (value) => Number(value.toFixed(8)).toString();
 
+// Interpolate the scaled image offsets, so a point pinned to an edge stays
+// there throughout a zoom. The FFmpeg expressions below use the same space.
+const offset = (shot, key) => key === "z" ? shot.z : shot[key] * shot.z;
+function sample(move, seconds) {
+  const { from, to, start, duration } = move;
+  if (!duration || seconds >= start + duration) return to;
+  const progress = ease((seconds - start) / duration);
+  const at = key => offset(from, key) + (offset(to, key) - offset(from, key)) * progress;
+  const z = at("z");
+  return { z, x: at("x") / z, y: at("y") / z };
+}
+
 export function planCamera({
   events, durationSec, videoW, videoH, contentW, contentH,
-  scale = 1, zoom = 1.28, focusZoom, transition = 0.35, readme = false, explicitZoom = false, portrait = false,
+  scale = 1, zoom = 1.28, focusZoom, transition, readme = false, explicitZoom = false, portrait = false,
 }) {
+  const automatic = transition === undefined && !explicitZoom;
+  transition ??= 0.35;
   if (transition > 0) transition = Math.max(transition, 1 / 30);
   // Work at twice the output size so integer crop positions move in half pixels.
   const width = contentW * 2;
@@ -52,10 +66,7 @@ export function planCamera({
         event.tEnd + transition * 1000 <= (actions[index + 1]?.t ?? durationSec * 1000)) {
       start = event.tEnd / 1000;
     }
-    const from = previous ? Object.fromEntries(["z", "x", "y"].map((key) => [
-      key, previous.from[key] + (previous.to[key] - previous.from[key]) *
-        (transition === 0 ? 1 : ease((start - previous.start) / transition)),
-    ])) : overview;
+    const from = previous ? sample(previous, start) : overview;
     const isFocus = event.action === "focus";
     const target = isFocus ? event.focusBounds : undefined;
     const bounds = explicitZoom ? undefined : target;
@@ -77,14 +88,32 @@ export function planCamera({
       if (dx + target.width * cssToX / 2 > width / (2 * to.z) + 1 ||
           dy + target.height * cssToY / 2 > height / (2 * to.z) + 1) cropped.push(event.t);
     }
-    moves.push({ start, from, to });
+    const travel = Math.max(Math.abs(to.x - from.x) / width, Math.abs(to.y - from.y) / height) * z;
+    // Don't chase nearby controls after the previous move has settled. Keep
+    // the whole measured control inside the shot with a 5% margin.
+    if (automatic && ordinary && previous && start >= previous.start + previous.duration &&
+        prior.zoom !== false && !["mark", "focus"].includes(prior.action) && from.z === z && travel <= 0.25) {
+      const box = event.focusBounds ?? { x, y, width: 0, height: 0 };
+      const fits = (a, b, center, span) => Math.max(center - a, b - center) * z <= 0.45 * span;
+      if (fits(left + box.x * cssToX, left + (box.x + box.width) * cssToX, from.x, width) &&
+          fits(top + box.y * cssToY, top + (box.y + box.height) * cssToY, from.y, height)) continue;
+    }
+    // Give long pans room to slow down, without delaying a click, the next
+    // keyframe or the final half-second hold. Explicit durations stay fixed.
+    let duration = transition;
+    if (automatic && from.z > baseZoom && to.z > baseZoom && travel > 0.15) {
+      const deadline = Math.min(actions[index + 1]?.t / 1000 || durationSec - 0.5,
+        event.tEnd > event.t ? event.tEnd / 1000 : Infinity);
+      duration = Math.max(transition, Math.min(0.6, transition + travel - 0.15, deadline - start));
+    }
+    moves.push({ start, from, to, duration });
   }
   return { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped, cssToX, cssToY };
 }
 
 export function buildCameraFilter(options) {
   const { videoOffset = 0, durationSec, contentW, contentH } = options;
-  const { transition, width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped,
+  const { width, height, sourceW, sourceH, left, top, baseZoom, overview, moves, cropped,
     cssToX, cssToY } = planCamera(options);
 
   // Fast path: when source matches content aspect and no zoom/pan occurs, skip 2x zoompan.
@@ -96,15 +125,13 @@ export function buildCameraFilter(options) {
   // needs intermediate frames and interrupted moves, not just the destination.
   function project(event, seconds) {
     const move = moves.findLast(m => m.start <= seconds);
-    const progress = !move || !transition ? 1 : ease((seconds - move.start) / transition);
-    const at = key => move ? move.from[key] + (move.to[key] - move.from[key]) * progress : overview[key];
-    const z = at("z");
+    const { x, y, z } = move ? sample(move, seconds) : overview;
     const sx = isStaticOverview ? contentW * (options.scale ?? 1) / options.videoW : cssToX * z / 2;
     const sy = isStaticOverview ? contentH * (options.scale ?? 1) / options.videoH : cssToY * z / 2;
     const box = event.focusBounds ?? { x: event.x, y: event.y, width: 0, height: 0 };
     return {
-      x: box.x * sx + (isStaticOverview ? 0 : contentW / 2 + (left - at("x")) * z / 2),
-      y: box.y * sy + (isStaticOverview ? 0 : contentH / 2 + (top - at("y")) * z / 2),
+      x: box.x * sx + (isStaticOverview ? 0 : contentW / 2 + (left - x) * z / 2),
+      y: box.y * sy + (isStaticOverview ? 0 : contentH / 2 + (top - y) * z / 2),
       width: box.width * sx, height: box.height * sy,
     };
   }
@@ -123,11 +150,12 @@ export function buildCameraFilter(options) {
   }
 
   const expression = (key) => moves.reduce((prior, move) => {
-    const progress = `(1-cos(PI*clip((on/30-${number(move.start)})/${number(transition)},0,1)))/2`;
-    const value = transition === 0 ? number(move.to[key]) :
-      `${number(move.from[key])}+(${number(move.to[key] - move.from[key])})*(${progress})`;
+    const progress = `(1-cos(PI*clip((on/30-${number(move.start)})/${number(move.duration)},0,1)))/2`;
+    const from = offset(move.from, key), to = offset(move.to, key);
+    const value = move.duration === 0 || from === to ? number(to) :
+      `${number(from)}+(${number(to - from)})*(${progress})`;
     return `if(gte(on/30,${number(move.start)}),${value},${prior})`;
-  }, number(overview[key]));
+  }, number(offset(overview, key)));
 
   return {
     moves, cropped, project,
@@ -136,8 +164,8 @@ export function buildCameraFilter(options) {
       "setpts=PTS-STARTPTS", "fps=30", "format=yuv444p",
       `scale=${sourceW}:${sourceH}:flags=lanczos`,
       `pad=${width}:${height}:${left}:${top}`,
-      `zoompan=z='${expression("z")}':x='(${expression("x")})-iw/zoom/2':` +
-        `y='(${expression("y")})-ih/zoom/2':d=1:s=${contentW}x${contentH}:fps=30`,
+      `zoompan=z='${expression("z")}':x='((${expression("x")})-iw/2)/zoom':` +
+        `y='((${expression("y")})-ih/2)/zoom':d=1:s=${contentW}x${contentH}:fps=30`,
       "setsar=1",
     ].join(","),
   };

@@ -7,6 +7,46 @@ import sharp from "sharp";
 import { buildCameraFilter, planCamera } from "../scripts/lib/camera.mjs";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 
+test("default camera holds nearby controls but follows a clipped control or deliberate shot", () => {
+  const first = { t: 100, action: "click", x: 1100, y: 340 };
+  const next = { t: 1200, action: "click", x: 1060, y: 378 };
+  const source = { videoW: 1280, videoH: 720, contentW: 1280, contentH: 720,
+    durationSec: 4, events: [first, next] };
+  for (const readme of [true, false]) {
+    assert.equal(planCamera({ ...source, readme }).moves.length, 1);
+  }
+  for (const change of [
+    { x: 80 }, { action: "mark" }, { action: "focus" }, { zoom: false },
+    { focusBounds: { x: 870, y: 350, width: 390, height: 56 } },
+  ]) assert.equal(planCamera({ ...source, events: [first, { ...next, ...change }] }).moves.length, 2);
+  for (const override of [{ transition: 0 }, { transition: 0.5 }, { explicitZoom: true }]) {
+    assert.equal(planCamera({ ...source, ...override }).moves.length, 2);
+  }
+});
+
+test("long default pans use spare time without moving the next shot or shortening the final hold", () => {
+  const events = [{ t: 0, action: "click", x: 1100, y: 360 },
+    { t: 1200, action: "focus", x: 210, y: 360 }];
+  const source = { videoW: 1280, videoH: 720, contentW: 1280, contentH: 720, durationSec: 4, events };
+  const pan = opts => planCamera({ ...source, ...opts }).moves[1];
+  assert.ok(pan().duration > 0.45 && pan().duration <= 0.6);
+  assert.equal(pan({ transition: 0.35 }).duration, 0.35);
+  assert.equal(pan({ durationSec: 2.05 }).duration, 0.35);
+  assert.ok(pan({ events: [...events, { ...events[0], t: 1600 }] }).duration <= 0.401);
+  const camera = buildCameraFilter(source);
+  assert.ok(camera.project(events[1], 1.55).x < camera.project(events[1], 1.9).x);
+});
+
+test("a zoom anchored at the right edge stays there even when interrupted", () => {
+  const edge = { x: 640, y: 180 };
+  const source = { videoW: 640, videoH: 360, contentW: 640, contentH: 360, durationSec: 2,
+    zoom: 2, transition: 0.6, events: [{ t: 0, action: "focus", ...edge }, { t: 300, zoom: false }] };
+  const camera = buildCameraFilter(source);
+  for (const seconds of [0, 0.15, 0.299, 0.3, 0.6, 0.95]) {
+    assert.ok(Math.abs(camera.project(edge, seconds).x - 640) < 0.01);
+  }
+});
+
 test("README stabilizes rapid nearby actions but preserves focus, marks, cuts and distant moves", () => {
   const options = {
     videoW: 800, videoH: 400, contentW: 400, contentH: 200, durationSec: 3, zoom: 2,
@@ -171,6 +211,10 @@ test("camera eases into a click and back without cutting time", { timeout: 60000
 
   const rapid = await draw([{ t: 500, x: 250, y: 90 }, { t: 650, zoom: false }], 0.35, "rapid.rgb");
   assert.ok(Math.abs(marker(rapid, 20).w - marker(rapid, 19).w) < 4, "an interrupted transition must continue from its current scale");
+
+  const edge = await draw([{ t: 500, x: 320, y: 90 }], 0.4, "edge.rgb");
+  const midpoint = (marker(edge, 15).x + marker(edge, 27).x) / 2;
+  assert.ok(Math.abs(marker(edge, 21).x - midpoint) < 2, "zoom and pan must reach the screen midpoint together");
 });
 
 test("camera preserves shapes when the source aspect ratio differs", { timeout: 60000 }, async (t) => {

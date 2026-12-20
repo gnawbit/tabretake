@@ -51,7 +51,7 @@ Options:
   --browser           Browser channel: auto (default), chromium, chrome or msedge.
   --preset            Brand theme preset: ${PRESET_NAMES.join(", ")}.
   --poster-at         Choose the poster time in output seconds, e.g. 4.5.
-  --zoom-duration     Ease between click targets in seconds (default 0.35; 0 for cuts).
+  --zoom-duration     Set transition seconds (default 0.35, up to 0.6 for long pans, 0 for cuts).
 `;
 
 export async function main(argv) {

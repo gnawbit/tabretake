@@ -633,9 +633,9 @@ export async function executeRender(values, {
   const useDefaultPortraitFocus = videoW > videoH && values.zoom === undefined &&
     values["vertical-zoom"] === undefined && record.config?.vertical?.zoom === undefined;
   const zoomDuration = values["zoom-duration"] === undefined
-    ? (record.config?.zoomDuration ?? 0.35)
+    ? record.config?.zoomDuration
     : (values["zoom-duration"].trim() === "" ? NaN : Number(values["zoom-duration"]));
-  if (typeof zoomDuration !== "number" || !Number.isFinite(zoomDuration) || zoomDuration < 0) {
+  if (zoomDuration !== undefined && (!Number.isFinite(zoomDuration) || zoomDuration < 0)) {
     throw new Error("zoomDuration / --zoom-duration must be a non-negative number of seconds");
   }
   const font = values["no-captions"] ? null : findFont();
