@@ -9,8 +9,8 @@ import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
 import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer, placeFullscreenCaptions } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
-import { createReporter } from "./lib/report.mjs";
-import { beginTake, publishTake } from "./lib/take.mjs";
+import { commandError, createReporter } from "./lib/report.mjs";
+import { beginTake, checkTakeInputConflicts, publishTake } from "./lib/take.mjs";
 import { hexToRgb, resolveTheme } from "./lib/themes.mjs";
 
 const LAYOUTS = {
@@ -514,6 +514,19 @@ async function renderLayout({
     warnings: [...captionWarnings, ...chrome.warnings, ...outro.warnings], artifacts, logs, gif };
 }
 
+async function hasSourceFrameAt(videoPath, videoOffset) {
+  const { stdout } = await ffmpeg([
+    "-ss", videoOffset.toFixed(6),
+    "-i", videoPath,
+    "-map", "0:v:0",
+    "-an",
+    "-frames:v", "1",
+    "-f", "framemd5",
+    "-",
+  ]);
+  return stdout.split(/\r?\n/).some((line) => line && !line.startsWith("#"));
+}
+
 function marksToEvents(marks, videoW, videoH) {
   return marks
     .map((mark) => {
@@ -585,6 +598,10 @@ export async function executeRender(values, {
       : path.resolve(recordDir, record.video);
   }
 
+  if (!takeDir) {
+    await checkTakeInputConflicts(outDir, [configPath], { writesRecord: false });
+  }
+
   const hostname =
     record.config?.displayUrl ||
     (() => {
@@ -599,7 +616,22 @@ export async function executeRender(values, {
     videoMeta || (await probeVideoMeta(videoPath));
   if (hasAudio) reporter.warn("This recording contains audio. Exported MP4s are silent.");
 
-  const videoOffset = Math.max(0, Number(record.videoOffset || 0));
+  const rawOffset = record.videoOffset ?? 0;
+  const videoOffset = typeof rawOffset === "number" ? rawOffset : Number(rawOffset);
+  if (!Number.isFinite(videoOffset) || videoOffset < 0 || videoOffset >= videoDurationSec) {
+    throw commandError(
+      "INVALID_VIDEO_OFFSET",
+      `videoOffset (${Number.isFinite(videoOffset) ? videoOffset.toFixed(3) : rawOffset}s) must be at least 0 and less than video duration (${videoDurationSec.toFixed(3)}s).`,
+      { hint: "Re-record the story or lower videoOffset in record.json so it falls inside the source video." },
+    );
+  }
+  if (videoOffset > 0 && !(await hasSourceFrameAt(videoPath, videoOffset))) {
+    throw commandError(
+      "INVALID_VIDEO_OFFSET",
+      `videoOffset (${videoOffset.toFixed(3)}s) falls after the last video frame in ${path.basename(videoPath)} (duration ${videoDurationSec.toFixed(3)}s).`,
+      { hint: "Re-record the story or lower videoOffset in record.json so at least one source frame remains." },
+    );
+  }
   const timelineDuration = Number(record.duration || videoDurationSec - videoOffset);
   const durationSec = Math.max(
     0.5,
@@ -673,7 +705,7 @@ export async function executeRender(values, {
   })));
   const failed = settled.find(result => result.status === "rejected");
   if (failed) {
-    if (!takeDir) await rm(stage, { recursive: true, force: true });
+    if (!takeDir) await rm(stage, { recursive: true, force: true }).catch(() => {});
     throw failed.reason;
   }
   const results = settled.map(result => result.value);
@@ -693,7 +725,9 @@ export async function executeRender(values, {
       ...recordedArtifacts, ...results.flatMap(result => result.artifacts), ...(review?.artifacts || []),
     ]);
   } catch (error) {
-    if (!takeDir) await rm(stage, { recursive: true, force: true });
+    if (!takeDir && !error?.preserveStage) {
+      await rm(stage, { recursive: true, force: true }).catch(() => {});
+    }
     throw error;
   }
   const warnings = review?.warnings ?? layoutWarnings(results);

@@ -1,7 +1,7 @@
 import path from "node:path";
-import { readdir, rmdir } from "node:fs/promises";
+import { lstat, readdir, rmdir } from "node:fs/promises";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
-import { beginTake, checkReadmeOutputs } from "./lib/take.mjs";
+import { beginTake, checkReadmeOutputs, checkTakeInputConflicts } from "./lib/take.mjs";
 import { parseCommand } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
@@ -27,10 +27,12 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     return { ...rendered.summary, outputPath: rendered.outputPath };
   }
   const out = path.resolve(values.out || raw.out || "demo");
+  const screenshots = raw.steps.filter(step => step.action === "screenshot" && step.file)
+    .map(step => path.join(out, step.file));
+  const inputs = [configPath, ...screenshots];
+  await checkTakeInputConflicts(out, inputs, { writesRecord: true });
   if (values.readme) {
-    const screenshots = raw.steps.filter(step => step.action === "screenshot" && step.file)
-      .map(step => path.join(out, step.file));
-    await checkReadmeOutputs(out, values.vertical, [configPath, ...screenshots]);
+    await checkReadmeOutputs(out, values.vertical, inputs);
   }
   try {
     await checkRenderDependencies();
@@ -54,11 +56,19 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     return { ...rendered.summary, eventCount: recorded.summary.eventCount, outputPath: rendered.outputPath };
   } catch (error) {
     if (recordPath) {
-      const { command, args, hint } = captureReplayCommand(values, { recordPath });
-      error.recovery = { command, args };
-      error.hint = [error.hint, "Recording saved separately. Correct any invalid render settings before retrying.", hint].filter(Boolean).join("\n");
-    } else if (!(await readdir(takeDir)).length) {
-      await rmdir(takeDir);
+      const recordExists = await lstat(recordPath).then(info => info.isFile(), () => false);
+      if (recordExists) {
+        const { command, args, hint } = captureReplayCommand(values, { recordPath });
+        if (!error.recovery) {
+          error.recovery = { command, args };
+          error.hint = [error.hint, "Recording saved separately. Correct any invalid render settings before retrying.", hint].filter(Boolean).join("\n");
+        } else {
+          error.hint = [error.hint, `Recorded timeline still available at ${recordPath}.`, hint].filter(Boolean).join("\n");
+        }
+      }
+    } else if (!error?.preserveStage) {
+      const entries = await readdir(takeDir).catch(() => null);
+      if (entries && !entries.length) await rmdir(takeDir).catch(() => {});
     }
     throw error;
   }
