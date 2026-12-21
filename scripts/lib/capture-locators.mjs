@@ -76,18 +76,27 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     .replace(/[\n\r\f]/g, (char) => CSS.escape(char));
   const cleanText = (value) => String(value || "").replace(/\s+/g, " ").trim();
   const PUA_ONLY_RE = /^[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}\s]+$/u;
+  // A unique ID in this document can still be regenerated on every replay.
+  const UUID_RE = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/i;
+  const stableAttr = (el, attr) => {
+    const value = el.getAttribute(attr);
+    return value && !UUID_RE.test(value) ? value : null;
+  };
   const REACT_AUTO_ID_RE = /^:r[0-9a-z]+:$/i;
+  const unstableId = (id) => REACT_AUTO_ID_RE.test(id) || UUID_RE.test(id);
   const TRANSIENT_CLASS_RE = /^(?:active|inactive|hover|hovered|focus|focused|focus-visible|focus-within|selected|unselected|checked|unchecked|open|opened|closed|expanded|collapsed|pressed|disabled|enabled|current|loading|busy|dragging|highlighted|visited|dirty|touched|valid|invalid|error|is-[a-z-]+|has-[a-z-]+|aria-[a-z-]+|mui-(?:active|selected|checked|disabled|expanded|focused|focusvisible|error))$|(?:--|[-_])(?:active|selected|focused|hovered|current|checked|expanded|open|disabled)$/i;
   const stableClassesOf = (el, limit = Infinity) => {
     const out = [];
     for (const c of el?.classList || []) {
-      if (!c || TRANSIENT_CLASS_RE.test(c)) continue;
+      if (!c || UUID_RE.test(c) || TRANSIENT_CLASS_RE.test(c)) continue;
       out.push(c);
       if (out.length >= limit) break;
     }
     return out;
   };
   const ROLE_SELECTORS = {
+    spinbutton: 'input[type="number"], [role="spinbutton"]',
+    textbox: 'input, textarea, [role="textbox"]',
     button: 'button, [role~="button"], input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]',
     link: 'a[href], [role~="link"]',
     tab: '[role~="tab"]',
@@ -397,11 +406,14 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       return explicit;
     }
     const tag = el.tagName.toLowerCase();
+    if (tag === "textarea") return "textbox";
     if (tag === "button") return "button";
     if (tag === "a" && el.hasAttribute("href")) return "link";
     if (tag === "input") {
       const type = (el.getAttribute("type") || "text").toLowerCase();
       if (["button", "submit", "reset", "image"].includes(type)) return "button";
+      if (type === "number") return "spinbutton";
+      if (["text", "tel", "url", "email"].includes(type) && !el.hasAttribute("list")) return "textbox";
       if (type === "checkbox") return "checkbox";
       if (type === "radio") return "radio";
     }
@@ -421,7 +433,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
 
   function cssPath(el) {
     if (!el || el.nodeType !== 1) return "";
-    if (el.id && !REACT_AUTO_ID_RE.test(el.id) && doc.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
+    if (el.id && !unstableId(el.id) && doc.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
       return `#${CSS.escape(el.id)}`;
     }
     const classes = stableClassesOf(el, 2).map((name) => `.${CSS.escape(name)}`).join("");
@@ -432,7 +444,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     };
     if (uniquelyMatches(leaf)) return leaf;
     const anchor = el.parentElement?.closest("[id]");
-    if (anchor && !REACT_AUTO_ID_RE.test(anchor.id)) {
+    if (anchor && !unstableId(anchor.id)) {
       const scoped = `#${CSS.escape(anchor.id)} ${leaf}`;
       if (uniquelyMatches(scoped)) return scoped;
     }
@@ -452,7 +464,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
         }
       }
       parts.unshift(part);
-      if (node.id && !REACT_AUTO_ID_RE.test(node.id) && doc.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
+      if (node.id && !unstableId(node.id) && doc.querySelectorAll(`#${CSS.escape(node.id)}`).length === 1) {
         parts[0] = `#${CSS.escape(node.id)}`;
         break;
       }
@@ -478,7 +490,8 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       const aria = cleanText(el.getAttribute?.("aria-label"));
       if (aria) return aria;
       if (el.labels?.length) {
-        const text = [...el.labels].map((l) => computeAccessibleName(l)).filter(Boolean).join(" ");
+        // Naming the field excludes its own current value from a wrapping label.
+        const text = computeAccessibleName(el);
         if (text) return text;
       }
       return cleanText(el.getAttribute?.("placeholder") || el.getAttribute?.("aria-placeholder"));
@@ -532,7 +545,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     }
     // Pure icon elements rendered via CSS icon classes or data-icon attributes (no text)
     for (const iconEl of target.querySelectorAll('[data-icon], svg, i, span')) {
-      const dataIcon = iconEl.getAttribute("data-icon");
+      const dataIcon = stableAttr(iconEl, "data-icon");
       if (dataIcon) {
         const sub = `[data-icon="${escapeAttr(dataIcon)}"]`;
         const matches = visibleCandidates.filter((cand) => Boolean(cand.querySelector(sub)));
@@ -553,24 +566,25 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
   }
 
   function uniqueNamedControlLocator(scope, target, tag, role, allowLink = false) {
-    const allowedRole = role === "button" || role === "tab" || role === "menuitem" || (allowLink && role === "link");
+    const labeledField = (role === "spinbutton" || role === "textbox") && target.labels?.length;
+    const allowedRole = labeledField || role === "button" || role === "tab" || role === "menuitem" || (allowLink && role === "link");
     if (!allowedRole) return null;
     if (target.closest('[aria-hidden="true"]')) return null;
     const name = computeAccessibleName(target);
-    if (name && name.length <= 120) {
+    if (name && name.length <= 120 && !UUID_RE.test(name)) {
       const matches = findVisibleByRoleAndName(scope, role, name);
       if (matches.length === 1 && matches[0] === target) {
         // For PUA-only CSS icon glyphs (e.g. ::before { content: "\e001" }), prefer a stable
         // non-positional selector if available; otherwise role+name still uniquely matches.
         if (PUA_ONLY_RE.test(name)) {
           for (const attr of ["data-testid", "data-test", "data-cy", "title"]) {
-            const val = target.getAttribute(attr);
+            const val = stableAttr(target, attr);
             if (!val) continue;
             const sel = `${tag}[${attr}="${escapeAttr(val)}"]`;
             const found = [...scope.querySelectorAll(sel)].filter(isElementVisible);
             if (found.length === 1 && found[0] === target) return { selector: sel };
           }
-          if (target.id && !REACT_AUTO_ID_RE.test(target.id)) {
+          if (target.id && !unstableId(target.id)) {
             const sel = `#${CSS.escape(target.id)}`;
             const found = [...scope.querySelectorAll(sel)].filter(isElementVisible);
             if (found.length === 1 && found[0] === target) return { selector: sel };
@@ -580,7 +594,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       }
       return null;
     }
-    if (!name) {
+    if (!name && !labeledField) {
       return uniqueHiddenIconControlLocator(scope, target, tag);
     }
     return null;
@@ -605,18 +619,18 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     const isField = tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
     if (!isField) return null;
     for (const attr of ["data-testid", "data-test", "data-cy"]) {
-      const value = target.getAttribute(attr);
+      const value = stableAttr(target, attr);
       if (!value || isIndexedAttr(attr, value, peers)) continue;
       const sel = `[${attr}="${escapeAttr(value)}"]`;
       if (doc.querySelectorAll(sel).length === 1) return { selector: sel };
     }
     for (const attr of ["name", "placeholder", "aria-placeholder", "aria-label"]) {
-      const value = target.getAttribute(attr);
+      const value = stableAttr(target, attr);
       if (!value || isIndexedAttr(attr, value, peers)) continue;
       const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
       if (doc.querySelectorAll(sel).length === 1) return { selector: sel };
     }
-    if (target.id && !/\d/.test(target.id) && !REACT_AUTO_ID_RE.test(target.id)) {
+    if (target.id && !/\d/.test(target.id) && !unstableId(target.id)) {
       const sel = `#${CSS.escape(target.id)}`;
       if (doc.querySelectorAll(sel).length === 1) return { selector: sel };
     }
@@ -666,9 +680,9 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     if ((role === "button" || role === "link" || role === "tab" || role === "menuitem") && name) {
       return { role, name };
     }
-    if (target.id) return { selector: "#" + CSS.escape(target.id) };
+    if (target.id && !unstableId(target.id)) return { selector: "#" + CSS.escape(target.id) };
     for (const attr of ["data-testid", "data-test", "data-cy", "name", "aria-label", "placeholder", "type"]) {
-      const value = target.getAttribute(attr);
+      const value = stableAttr(target, attr);
       if (value) return { selector: `${tag}[${attr}="${escapeAttr(value)}"]` };
     }
     return { selector: tag + stableClassesOf(target).map((c) => "." + CSS.escape(c)).join("") };
@@ -712,11 +726,11 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       : rowTag;
     const parentId = row.parentElement?.id;
     let group = rowUnit;
-    if (parentId && !REACT_AUTO_ID_RE.test(parentId) && doc.querySelectorAll(`#${CSS.escape(parentId)}`).length === 1) {
+    if (parentId && !unstableId(parentId) && doc.querySelectorAll(`#${CSS.escape(parentId)}`).length === 1) {
       group = `#${CSS.escape(parentId)} > ${rowUnit}`;
     } else if (rowTag === "tr" && row.parentElement && ["tbody", "thead", "tfoot"].includes(row.parentElement.localName)) {
       const tableId = row.closest("table")?.id;
-      if (tableId && !REACT_AUTO_ID_RE.test(tableId) && doc.querySelectorAll(`#${CSS.escape(tableId)}`).length === 1) {
+      if (tableId && !unstableId(tableId) && doc.querySelectorAll(`#${CSS.escape(tableId)}`).length === 1) {
         group = `#${CSS.escape(tableId)} > ${row.parentElement.localName} > tr`;
       }
     }
@@ -739,7 +753,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
         continue;
       }
       const label = elementDomText(el);
-      if (!label || label.length > 100 || /^#?\d+[.)]?$/.test(label)) continue;
+      if (!label || label.length > 100 || UUID_RE.test(label) || /^#?\d+[.)]?$/.test(label)) continue;
       const childPath = [];
       for (let part = el; part !== row; part = part.parentElement) childPath.unshift(part.localName);
       labelCandidates.push({ el, label, childPath, srOnly: isVisuallyHiddenSrOnly(el) });
@@ -757,7 +771,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
 
     if (!within) {
       for (const attr of ["data-id", "data-testid", "data-test", "data-cy", "aria-label", "id"]) {
-        const value = row.getAttribute(attr);
+        const value = stableAttr(row, attr);
         if (!value) continue;
         if (attr === "id" && REACT_AUTO_ID_RE.test(value)) continue;
         if (attr !== "data-id" && peers.length && /^(?:row|item|listitem)[-_]?\d+$/i.test(value)) continue;
@@ -797,17 +811,17 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     };
 
     for (const attr of ["data-testid", "data-test", "data-cy"]) {
-      const value = target.getAttribute(attr);
+      const value = stableAttr(target, attr);
       if (!value || isIndexedAttr(attr, value, peers)) continue;
       const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
       if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true };
     }
-    if (target.id && !REACT_AUTO_ID_RE.test(target.id) && !isIndexedAttr("id", target.id, peers)) {
+    if (target.id && !unstableId(target.id) && !isIndexedAttr("id", target.id, peers)) {
       const sel = "#" + CSS.escape(target.id);
       if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true };
     }
     for (const attr of ["name", "aria-label", "placeholder", "aria-placeholder", "type"]) {
-      const value = target.getAttribute(attr);
+      const value = stableAttr(target, attr);
       if (!value || isIndexedAttr(attr, value, peers)) continue;
       const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
       if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true };
@@ -831,7 +845,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     if (scoped) return { target, locator: scoped };
 
     for (const attr of ["data-testid", "data-test", "data-cy"]) {
-      const val = target.getAttribute?.(attr);
+      const val = stableAttr(target, attr);
       if (val) {
         const sel = `[${attr}="${escapeAttr(val)}"]`;
         if (doc.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel, strictTarget: true } };
@@ -842,7 +856,7 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       if (tag !== "input" || !["button", "submit", "reset", "image"].includes(inputType)) {
         // Forms can regenerate element IDs on each load while field attributes stay the same.
         for (const attr of ["name", "placeholder", "aria-placeholder", "aria-label"]) {
-          const value = target.getAttribute(attr);
+          const value = stableAttr(target, attr);
           if (!value) continue;
           const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
           if (doc.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel, strictTarget: true } };
@@ -851,20 +865,25 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     }
     const namedControl = uniqueNamedControlLocator(doc, target, tag, role, true);
     if (namedControl) return { target, locator: { ...namedControl, strictTarget: true } };
-    if (target.id && !REACT_AUTO_ID_RE.test(target.id) && doc.querySelectorAll(`#${CSS.escape(target.id)}`).length === 1) {
+    if (target.id && !unstableId(target.id) && doc.querySelectorAll(`#${CSS.escape(target.id)}`).length === 1) {
       return { target, locator: { selector: `#${CSS.escape(target.id)}`, strictTarget: true } };
     }
-    const nameAttr = target.getAttribute?.("name");
+    const nameAttr = stableAttr(target, "name");
     if (tag === "select" && nameAttr) {
       const sel = `${tag}[name="${escapeAttr(nameAttr)}"]`;
       if (doc.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel, strictTarget: true } };
     }
     if (tag === "select") {
-      const ariaLabel = target.getAttribute?.("aria-label");
+      const ariaLabel = stableAttr(target, "aria-label");
       if (ariaLabel) {
         const sel = `${tag}[aria-label="${escapeAttr(ariaLabel)}"]`;
         if (doc.querySelectorAll(sel).length === 1) return { target, locator: { selector: sel, strictTarget: true } };
       }
+    }
+    // A regenerated identity without a stable replacement needs manual review.
+    // A positional path could silently target a different item after reordering.
+    if (["data-testid", "data-test", "data-cy", "id", "name"].some(attr => UUID_RE.test(target.getAttribute(attr)))) {
+      return { target, locator: { within: null, ...rowControlFallback(target, tag, role) } };
     }
     return { target, locator: { selector: cssPath(target), strictTarget: true } };
   }

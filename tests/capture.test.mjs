@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { link, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -19,6 +20,72 @@ test("captured stories preserve phone and HiDPI scales on replay", () => {
     const story = buildCapturedStory({ url: "https://example.com", scale, viewport: { width: 360, height: 640 } });
     assert.equal(story.scale ?? 1, scale);
   }
+});
+
+test("capture replays named controls across regenerated UUIDs and reordered fields", { timeout: 30000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-uuid-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const hits = [];
+  let reverse = false;
+  const server = createServer((req, res) => {
+    if (req.url.startsWith("/save?")) {
+      hits.push(req.url);
+      return res.writeHead(204).end();
+    }
+    const id = randomUUID();
+    const fields = ["East", "West"].map(name =>
+      `<label><span>${name}</span><input type="number" placeholder="0" id="${name}-${id}"
+        data-cy="qty-${id}-${name}" onchange="fetch('/save?${name}='+this.value)"></label>`);
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<main id="view-${id}">
+      <button data-testid="edit-${id}" data-test="${id.toUpperCase()}">Edit</button>
+      ${(reverse ? fields.reverse() : fields).join("")}
+      <button data-testid="done">Done</button></main>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { story } = await runCaptureSession({ url, headless: true, onReady: async ({ page, finish }) => {
+    await page.getByRole("button", { name: "Edit" }).click();
+    await page.getByLabel("West").fill("37");
+    await Promise.all([page.waitForResponse(/\/save\?/), page.getByText("Done").click()]);
+    finish();
+  } });
+  assert.doesNotMatch(JSON.stringify(story.steps), /[a-f0-9]{8}-[a-f0-9]{4}-/i);
+  assert.equal(story.steps[0].name, "Edit");
+  assert.equal(story.steps[1].role, "spinbutton");
+  assert.equal(story.steps[1].name, "West");
+  assert.equal(story.steps[1].caption, "West");
+  assert.equal(story.steps.at(-1).selector, '[data-testid="done"]');
+  reverse = true;
+  hits.length = 0;
+  const config = path.join(dir, "story.json");
+  await writeFile(config, JSON.stringify(story));
+  await executeRecord({ config, headless: true, out: dir }, { command: "preview" });
+  assert.deepEqual(hits, ["/save?West=37"]);
+});
+
+test("UUID controls use stable row labels and refuse ambiguous actions", { timeout: 30000 }, async t => {
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    res.end(`<ul id="list-${randomUUID()}">${["North", "South"].map(name =>
+      `<li data-id="${randomUUID()}"><span>${name}</span><button data-test="go-${randomUUID()}">Go</button></li>`
+    ).join("")}</ul>
+    <button data-testid="remove-${randomUUID()}">Remove</button>
+    <button data-testid="remove-${randomUUID()}">Remove</button>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { story } = await runCaptureSession({ url, headless: true, onReady: async ({ page, finish }) => {
+    await page.getByText("Go", { exact: true }).last().click();
+    await page.getByText("Remove").first().click();
+    finish();
+  } });
+  assert.match(story.steps[0].within, /South/);
+  assert.equal(story.steps[0].name, "Go");
+  assert.equal(story.steps[1].within, null);
+  assert.doesNotMatch(JSON.stringify(story.steps), /[a-f0-9]{8}-[a-f0-9]{4}-/i);
 });
 
 test("capture binds repeated controls to the item across reordering and fails closed on ambiguity", { timeout: 60000 }, async (t) => {
