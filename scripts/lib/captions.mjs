@@ -1,6 +1,6 @@
 import path from "node:path";
 import { loadSharp } from "./optional-dependencies.mjs";
-import { createTitleFontPicker, hasCjk } from "./fonts.mjs";
+import { createTitleFontPicker } from "./fonts.mjs";
 import { commandError } from "./report.mjs";
 import { hexToRgb } from "./themes.mjs";
 
@@ -171,6 +171,9 @@ export async function createCaptionLayers({
 }) {
   if (!font) return [];
   const sharp = await loadSharp();
+  // Registering per-caption font files changes Sharp's shared font map.
+  // Use the same explicit family selection as titles in both sizing passes.
+  const pick = createTitleFontPicker(cjkFont);
   const fg = theme?.caption?.fg || "white";
   const bg = theme?.caption?.bg || { r: 11, g: 15, b: 25, alpha: 0.74 };
   const captions = events.map((event) => ({
@@ -187,9 +190,10 @@ export async function createCaptionLayers({
     specs.push({ index: i, text, start, end });
   }
   return Promise.all(specs.map(async ({ index, text, start, end }) => {
+    const selected = pick(text);
     const options = {
-      text: `<span foreground="${fg}">${escapeMarkup(text.normalize("NFC"))}</span>`,
-      font: `sans-serif ${size}`, fontfile: hasCjk(text) ? cjkFont || font : font,
+      text: `<span foreground="${fg}">${escapeMarkup(selected.text)}</span>`,
+      font: `${selected.family} ${size}`,
       width: width - box * 4, align: "centre", rgba: true, wrap: "word-char",
     };
     let rendered = await sharp({ text: { ...options, dpi: 72 } }).png().toBuffer({ resolveWithObject: true });

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +10,40 @@ import { createCaptionLayers, createOutroLayer, placeFullscreenCaptions } from "
 import { resolveTheme } from "../scripts/lib/themes.mjs";
 import { findFont, findCjkFont } from "../scripts/lib/fonts.mjs";
 import { buildCameraFilter } from "../scripts/lib/camera.mjs";
+
+test("caption pixels are independent of cold-start font order and concurrent layouts", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-font-order-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  // Font registration persists within a process. Exercise both first-use
+  // orders in fresh processes, then race mixed captions at two sizes.
+  const script = `
+    import { readFile } from "node:fs/promises";
+    import { createHash } from "node:crypto";
+    import { createCaptionLayers } from "${new URL("../scripts/lib/captions.mjs", import.meta.url).href}";
+    import { findFont, findCjkFont } from "${new URL("../scripts/lib/fonts.mjs", import.meta.url).href}";
+    const [, assetsDir, order] = process.argv;
+    const font = findFont(), cjkFont = findCjkFont();
+    const render = async (caption, size, key) => {
+      const [layer] = await createCaptionLayers({
+        assetsDir, font, cjkFont, durationSec: 2, events: [{ caption, t: 0 }],
+        layout: { key, width: 1080, caption: { size, width: 960, height: 260, box: 20, y: 1420 } },
+      });
+      return createHash("sha256").update(await readFile(layer.file)).digest("hex");
+    };
+    const text = ["Save", "保存", "Save", "保存", "Save"];
+    await render(text[Number(order)], 52, "first");
+    console.log(JSON.stringify(await Promise.all([41, 52].map(size =>
+      Promise.all(text.map((s, i) => render(s, size, size + "-" + i)))))));
+  `;
+  const run = async order => JSON.parse((await promisify(execFile)(process.execPath,
+    ["--input-type=module", "-e", script, dir, order], { windowsHide: true })).stdout);
+  const latinFirst = await run("0");
+  assert.deepEqual(await run("1"), latinFirst);
+  for (const [a, b, c, d, e] of latinFirst) {
+    assert.deepEqual([c, d, e], [a, b, a]);
+    assert.notEqual(a, b);
+  }
+});
 
 test("the end card leaves time for the final focus or reports a short tail", async t => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-outro-"));
