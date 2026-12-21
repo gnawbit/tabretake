@@ -106,6 +106,25 @@ test("package, plugin, skill, docs and site pages stay on the same version", asy
   }
 });
 
+test("all sitemaps list every canonical site page exactly once", async () => {
+  const site = path.join(root, "site");
+  const pages = readdirSync(site, { recursive: true }).filter(file => path.basename(file) === "index.html");
+  const expected = [];
+  for (const file of pages) {
+    const route = file.split(path.sep).join("/").replace(/index\.html$/, "");
+    const url = new URL(route, "https://gnawbit.github.io/tabretake/").href;
+    const html = await readFile(path.join(site, file), "utf8");
+    assert.equal(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1], url, file);
+    expected.push(url);
+  }
+
+  const xml = await readFile(path.join(site, "sitemap.xml"), "utf8");
+  const urls = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), match => match[1]);
+  assert.deepEqual([...urls].sort(), expected.sort());
+  assert.equal(await readFile(path.join(site, "sitemap-tabretake.xml"), "utf8"), xml);
+  assert.equal(await readFile(path.join(site, "sitemap.txt"), "utf8"), urls.join("\n") + "\n");
+});
+
 test("first-run npm examples pin the release and keep registry overrides local", async () => {
   const { name, version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
   const spec = `${name}@${version}`;
