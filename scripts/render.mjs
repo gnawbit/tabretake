@@ -7,6 +7,7 @@ import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
 import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
+import { visualResult } from "./lib/visual-result.mjs";
 import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer, placeFullscreenCaptions } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter } from "./lib/report.mjs";
@@ -84,8 +85,21 @@ function verticalChromeBottom(layout, vertical = {}) {
   return Math.ceil(bottom + 12);
 }
 
-function verticalLayout(videoW, videoH, frameMode = "auto", vertical = {}) {
+export function verticalLayout(videoW, videoH, frameMode = "auto", vertical = {}, browser = false) {
   const layout = LAYOUTS.vertical;
+  // An unbranded phone take can use the entire canvas. Fit rather than
+  // cover so taller phones retain both edges and wider ones keep their sides.
+  if (browser && videoW < videoH && frameMode === "auto" && !Object.keys(vertical).length) {
+    const fit = Math.min(layout.width / videoW, layout.height / videoH);
+    const w = Math.max(2, Math.round(videoW * fit / 2) * 2);
+    const h = Math.max(2, Math.round(videoH * fit / 2) * 2);
+    return {
+      ...layout, fullscreen: true,
+      content: { x: (layout.width - w) / 2, y: (layout.height - h) / 2, w, h },
+      caption: { ...layout.caption, y: 1660, size: 52, height: 260 },
+      title: null, watermark: null,
+    };
+  }
   if (vertical.layout === "fullscreen") {
     // The recording fills the whole 9:16 frame (cropped around the camera target when the
     // source is wider), captions sit over its lower part, and no title chrome is drawn.
@@ -360,6 +374,19 @@ async function buildVerticalChrome({ font, cjkFont, hostname, layout, vertical, 
     file: path.join(assetsDir, "portrait-text.png"), durationSec });
 }
 
+async function resultShade(file, { w, h, x, y }, { bands, start }, end) {
+  // Soften the boundaries and keep the original pixels of every changed band.
+  const stops = [[0, 0.28]];
+  for (const { top, bottom } of bands) {
+    stops.push([Math.max(0, top - 0.03), 0.28], [top, 0], [bottom, 0], [Math.min(1, bottom + 0.03), 0.28]);
+  }
+  await writeSvgLayer(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">
+    <linearGradient id="shade" x1="0" x2="0" y1="0" y2="1">
+      ${stops.map(([offset, alpha]) => `<stop offset="${offset}" stop-color="#101828" stop-opacity="${alpha}"/>`).join("")}
+    </linearGradient><rect width="100%" height="100%" fill="url(#shade)"/></svg>`, file);
+  return { file, x, y, start, end, fadeIn: true };
+}
+
 async function renderLayout({
   layout,
   record,
@@ -380,6 +407,7 @@ async function renderLayout({
   readme,
   limit,
   explicitZoom,
+  visualFocus,
   posterAt,
 }) {
   const logs = [];
@@ -414,9 +442,22 @@ async function renderLayout({
     contentH: layout.content.h,
   });
 
-  const captionWarnings = layout.fullscreen
-    ? placeFullscreenCaptions(captions, record.events || [], camera, record.config?.vertical?.captionY != null, layout.height)
-    : [];
+  let captionWarnings = [];
+  if (layout.fullscreen) {
+    const { x, y, h } = layout.content;
+    const captionCamera = {
+      project(event, time) {
+        const box = camera.project(event, time);
+        return { ...box, x: box.x + x, y: box.y + y };
+      },
+    };
+    const result = visualFocus && {
+      start: visualFocus.start,
+      bands: visualFocus.bands.map(b => ({ top: y + h * b.top, bottom: y + h * b.bottom })),
+    };
+    captionWarnings = placeFullscreenCaptions(captions, record.events || [], captionCamera,
+      record.config?.vertical?.captionY != null, layout.height, result);
+  }
   const hasFrame = layout.key === "landscape" || (frameMode !== "none" && !layout.fullscreen);
   const background = makeBackground(bgPath, theme, layout);
   async function drawFrame() {
@@ -447,6 +488,10 @@ async function renderLayout({
       : { layers: [], warnings: [] },
   ]);
   const layers = [...captions, ...chrome.layers, ...outro.layers];
+  if (visualFocus) {
+    layers.unshift(await resultShade(path.join(assetsDir, `result-${layout.key}.png`),
+      layout.content, visualFocus, durationSec));
+  }
   const graph = [
     `[0:v]scale=${layout.width}:${layout.height}[bg]`,
     `[1:v]${camera.filter}[base]`,
@@ -459,7 +504,13 @@ async function renderLayout({
   const layerFormat = !hasFrame && captions.length === 0 ? "format=auto:" : "";
   let lastLayer = "out";
   layers.forEach((layer, i) => {
-    graph.push(`[${lastLayer}][${i + layerInputOffset}:v]overlay=${layer.x}:${layer.y}:` +
+    let input = `[${i + layerInputOffset}:v]`;
+    if (layer.fadeIn) {
+      // Fade only the short overlay. The last alpha frame holds until the end.
+      graph.push(`${input}loop=loop=6:size=1:start=0,fade=in:n=6:alpha=1,setpts=PTS+${layer.start}/TB[shade]`);
+      input = "[shade]";
+    }
+    graph.push(`[${lastLayer}]${input}overlay=${layer.x}:${layer.y}:` +
       `${layerFormat}enable='gte(t,${layer.start})*lt(t,${layer.end})'[caption${i}]`);
     lastLayer = `caption${i}`;
   });
@@ -512,7 +563,7 @@ async function renderLayout({
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
   return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped,
-    warnings: [...captionWarnings, ...chrome.warnings, ...outro.warnings], artifacts, logs, gif };
+    warnings: [...captionWarnings, ...chrome.warnings, ...outro.warnings], visualFocus, artifacts, logs, gif };
 }
 
 async function hasSourceFrameAt(videoPath, videoOffset) {
@@ -703,12 +754,18 @@ export async function executeRender(values, {
   const frameMode = record.config?.brand?.frame || "auto";
 
   const layouts = [LAYOUTS.landscape];
-  if (values.vertical) layouts.push(verticalLayout(videoW, videoH, frameMode, record.config?.vertical || {}));
+  if (values.vertical) layouts.push(verticalLayout(videoW, videoH, frameMode, record.config?.vertical || {},
+    !isMarkConfig && Array.isArray(record.config?.steps)));
+  const visualFocus = videoW < videoH && values.zoom === undefined
+    ? await visualResult(record, videoPath, videoOffset, durationSec)
+    : undefined;
 
   const stage = takeDir || await beginTake(outDir);
   const settled = await Promise.allSettled(layouts.map((layout) => renderLayout({
     layout,
     record,
+    visualFocus: layout.key === "landscape" || (values["vertical-zoom"] === undefined &&
+      !Object.keys(record.config?.vertical || {}).length) ? visualFocus : undefined,
     theme,
     videoPath,
     outDir: stage,

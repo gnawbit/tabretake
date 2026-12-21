@@ -6,6 +6,25 @@ import test from "node:test";
 import sharp from "sharp";
 import { buildCameraFilter, planCamera } from "../scripts/lib/camera.mjs";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
+import { verticalLayout } from "../scripts/render.mjs";
+
+test("default phone layout fits the canvas without cropping or discarding requested chrome", () => {
+  const browserLayout = (w, h, frame, vertical) => verticalLayout(w, h, frame, vertical, true);
+  assert.ok(verticalLayout(1080, 1920).title);
+  for (const [videoW, videoH] of [[1080, 1920], [780, 1688], [768, 1024]]) {
+    const { content, fullscreen } = browserLayout(videoW, videoH);
+    assert.ok(fullscreen);
+    assert.ok(content.w === 1080 || content.h === 1920);
+    assert.ok(content.x >= 0 && content.y >= 0);
+    assert.ok(Math.abs(content.w - content.h * videoW / videoH) <= 1);
+  }
+  for (const vertical of [{ layout: "card" }, { titleLines: ["Title"] }, { cta: "Open" }]) {
+    assert.ok(browserLayout(1080, 1920, "auto", vertical).title);
+  }
+  assert.ok(browserLayout(1080, 1920, "phone").title);
+  assert.ok(browserLayout(1920, 1080).title);
+  assert.equal(browserLayout(780, 1688, "auto", { layout: "fullscreen" }).content.w, 1080);
+});
 
 test("default camera holds nearby controls but follows a clipped control or deliberate shot", () => {
   const first = { t: 100, action: "click", x: 1100, y: 340 };
@@ -107,7 +126,13 @@ test("portrait phone actions keep context and focus fits the result row", () => 
   assert.equal(moves[2].to.z, 1.28 * baseZoom);
   assert.deepEqual(cropped, []);
   assert.equal(planCamera({ ...source, explicitZoom: true, zoom: 1.6 }).moves[0].to.z, 1.6 * baseZoom);
-  assert.equal(planCamera({ ...source, portrait: false }).moves[0].to.z, 1.28 * baseZoom);
+  const landscape = { ...source, portrait: false, contentW: 486, contentH: 864 };
+  for (const readme of [true, false]) {
+    const camera = planCamera({ ...landscape, readme });
+    assert.equal(camera.moves[0].to.z, camera.baseZoom);
+    assert.ok(camera.moves.at(-1).to.z > camera.baseZoom);
+  }
+  assert.ok(planCamera({ ...landscape, explicitZoom: true }).moves[0].to.z > baseZoom);
   assert.equal(planCamera({ ...source, events: [{ ...source.events[0], action: "mark" }] }).moves[0].to.z, 1.28 * baseZoom);
   assert.deepEqual(planCamera({ ...source, videoW: 2560, videoH: 800 }).cropped, [900]);
 });

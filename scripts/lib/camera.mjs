@@ -39,7 +39,7 @@ export function planCamera({
   const cssToY = scale * sourceH / videoH;
   // A portrait recording or a page already shown at full CSS width needs
   // context more than another push-in on each control.
-  const keepContext = portrait && !explicitZoom && (videoW < videoH || videoW / scale <= contentW);
+  const keepContext = !explicitZoom && (videoW < videoH || (portrait && videoW / scale <= contentW));
   const moves = [];
   const cropped = [];
   let lastOrdinary;

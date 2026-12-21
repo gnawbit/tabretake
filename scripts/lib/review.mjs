@@ -41,7 +41,9 @@ export function reviewWarnings({ events, durationMs, results, captionsUnavailabl
     const start = end(events[i - 1]);
     if (events[i].t - start > 3000) warnings.push({ code: "LONG_ACTION_GAP", timeMs: start, gapMs: events[i].t - start });
   }
-  if (browser && events.length > 1 && !events.some(e => e.action === "focus")) warnings.push({ code: "MISSING_RESULT_FOCUS" });
+  if (browser && events.length > 1 && !events.some(e => e.action === "focus") && results.some(r => !r.visualFocus)) {
+    warnings.push({ code: "MISSING_RESULT_FOCUS" });
+  }
   if (captionsUnavailable) warnings.push({ code: "CAPTIONS_UNAVAILABLE" });
   return warnings;
 }
@@ -82,7 +84,8 @@ export async function writeReview({ stage, record, duration, results, captionsUn
     const name = portrait ? "review-9x16.png" : "review.png";
     const file = path.join(stage, name);
     const timesMs = await sheet(result.artifacts.find(a => a.kind === "gif").path, file, events, portrait);
-    reviews.push({ layout: result.layout, path: name, timesMs, cameraMoves: result.moves.length });
+    reviews.push({ layout: result.layout, path: name, timesMs, cameraMoves: result.moves.length,
+      ...(result.visualFocus && { visualFocus: result.visualFocus }) });
     artifacts.push({ kind: "review", layout: result.layout, path: file });
   }
   const report = { schemaVersion: 1, duration, readme: results[0].gif, warnings, reviews };

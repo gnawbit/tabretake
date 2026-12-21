@@ -34,6 +34,15 @@ test("the end card leaves time for the final focus or reports a short tail", asy
   assert.equal(late.warnings[0].timeMs, 3500);
 });
 
+test("caption stays clear of both changed regions for the full final hold", () => {
+  const result = { start: 2, bands: [{ top: 180, bottom: 560 }, { top: 1300, bottom: 1830 }] };
+  const layer = { x: 80, y: 1660, width: 920, height: 100, start: 1, end: 3 };
+  const early = { ...layer, end: 2 };
+  assert.deepEqual(placeFullscreenCaptions([early, layer], [], {}, false, 1920, result), []);
+  assert.equal(early.y, 1660);
+  assert.ok(layer.y > 560 && layer.y + layer.height < 1300);
+});
+
 test("fullscreen captions clear controls and later results for the whole shot", () => {
   const options = { videoW: 1080, videoH: 1920, scale: 3, contentW: 1080, contentH: 1920,
     portrait: true, durationSec: 4, events: [

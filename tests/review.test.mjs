@@ -7,6 +7,64 @@ import sharp from "sharp";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 import { executeRender } from "../scripts/render.mjs";
 import { reviewTimes, reviewWarnings } from "../scripts/lib/review.mjs";
+import { changedBands, visualResult } from "../scripts/lib/visual-result.mjs";
+
+test("visual focus rejects noise, motion, blank removals and broad or scattered changes", () => {
+  const blank = Buffer.alloc(144 * 256, 255);
+  const changed = (...rows) => {
+    const frame = Buffer.from(blank);
+    for (const [y, height, width] of rows) {
+      for (let i = y; i < y + height; i++) frame.fill(0, i * 144, i * 144 + width);
+    }
+    return frame;
+  };
+  for (const frame of [blank, changed([20, 4, 4]), changed([10, 230, 70]),
+    changed([10, 15, 40], [90, 15, 40], [190, 15, 40])]) {
+    assert.equal(changedBands(blank, frame, frame), undefined);
+  }
+  const panel = changed([45, 40, 50]);
+  assert.equal(changedBands(panel, blank, blank), undefined);
+  assert.equal(changedBands(blank, panel, changed([55, 40, 50])), undefined);
+  assert.equal(changedBands(blank, panel, Buffer.alloc(0)), undefined);
+});
+
+test("render finds two settled changes in a saved phone take and respects focus overrides", { timeout: 60000 }, async t => {
+  const out = await mkdtemp(path.join(os.tmpdir(), "tabretake-visual-"));
+  t.after(() => rm(out, { recursive: true, force: true }));
+  const video = path.join(out, "take.mp4");
+  await ffmpeg(["-f", "lavfi", "-i", "color=white:size=288x512:rate=30:duration=3",
+    "-vf", "drawbox=40:60:84:28:black:fill:enable='gte(t,1.2)',drawbox=20:380:160:40:black:fill:enable='gte(t,1.2)'",
+    "-c:v", "libx264", video]);
+  const events = [{ action: "click", t: 0, x: 30, y: 42 }, { action: "click", t: 600, tEnd: 800, x: 240, y: 470 }];
+  const steps = events.map(() => ({ action: "click", selector: "button" }));
+  const record = { video: "take.mp4", config: { steps }, videoOffset: 0.5, duration: 2.5, events };
+  const config = path.join(out, "record.json");
+  await writeFile(config, JSON.stringify(record));
+  const { summary } = await executeRender({ config, out, vertical: true, readme: true },
+    { reporter: { log() {}, warn() {} } });
+  assert.equal(summary.reviews.length, 2);
+  for (const review of summary.reviews) {
+    const { start, bands } = review.visualFocus;
+    assert.equal(start, 1.35);
+    assert.equal(bands.length, 2);
+    assert.ok(bands[0].top < 60 / 512 && bands[1].bottom > 420 / 512);
+  }
+  assert.ok(!summary.warnings.some(w => w.code === "MISSING_RESULT_FOCUS"));
+  const pixels = await sharp(path.join(out, "poster-9x16.png")).greyscale().raw().toBuffer();
+  const at = (x, y) => pixels[y * 1080 + x];
+  // The two black marks are near opposite edges, with white beside them.
+  // The unchanged middle should be shaded in the actual encoded poster.
+  assert.ok(at(200, 270) < 30 && at(200, 1500) < 30);
+  assert.ok(at(860, 270) > 235 && at(860, 1500) > 235);
+  assert.ok(at(860, 920) > 140 && at(860, 920) < 215);
+  assert.deepEqual(JSON.parse(await readFile(config, "utf8")), record);
+  assert.equal(await visualResult(record, video, 0.5, 1.5), undefined);
+  steps[1].zoom = false;
+  assert.equal(await visualResult(record, video, 0.5, 2.5), undefined);
+  delete steps[1].zoom;
+  events.unshift({ action: "focus", t: 0 });
+  assert.equal(await visualResult(record, video, 0.5, 2.5), undefined);
+});
 
 test("review checks distinguish timeline gaps, focus, and missing evidence", () => {
   const events = [{ t: 0, tEnd: 1500 }, { t: 4600, action: "click" }];

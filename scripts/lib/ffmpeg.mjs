@@ -87,7 +87,7 @@ export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() 
       stdio: ["ignore", capture ? "pipe" : "inherit", "pipe"],
     });
 
-    let stdout = "";
+    const chunks = [];
     let stderr = "";
     let settled = false;
     let killTimer = null;
@@ -131,7 +131,7 @@ export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() 
       : null;
     timeoutTimer?.unref?.();
 
-    if (child.stdout) child.stdout.on("data", (d) => (stdout += d.toString()));
+    if (child.stdout) child.stdout.on("data", (d) => chunks.push(d));
     child.stderr.on("data", (d) => (stderr += d.toString()));
     child.on("error", (error) => {
       if (settled) return;
@@ -147,6 +147,8 @@ export function run(bin, args, { capture = false, timeoutMs = getMediaTimeout() 
       if (killTimer) clearTimeout(killTimer);
       if (settled) return;
       settled = true;
+      const bytes = Buffer.concat(chunks);
+      const stdout = capture === "buffer" ? bytes : bytes.toString();
       if (code === 0) return resolve({ stdout, stderr });
       reject(new Error(`${label} exited with code ${code}\n${stderr.slice(-4000) || stdout.slice(-4000)}`));
     });

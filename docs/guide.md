@@ -285,7 +285,7 @@ and browser step failures can save diagnostics. [File uploads](#file-uploads) re
 Add `--headless --json` for automation and `--storage-state auth.json`
 for authenticated flows.
 
-New browser recordings can frame a final result automatically. Without a manual `focus`, the recorder looks for a unique element in the final `waitFor` or a single changed status, alert, live region or `output` after an action such as a click or Enter. The target must be on screen and stable at both ends of the tail. The tail must allow the transition plus 500 ms. Set `zoom: false` on the final action or element wait to opt out. Re-rendering an old recording cannot detect a new result.
+New browser recordings can frame a final result automatically. Without a manual `focus`, the recorder looks for a unique element in the final `waitFor` or a single changed status, alert, live region or `output` after an action such as a click or Enter. The target must be on screen and stable at both ends of the tail. The tail must allow the transition plus 500 ms. Set `zoom: false` on the final action or element wait to opt out. Re-rendering cannot inspect the original page.
 
 For a specific shot or a result caption, wait for the result and focus the camera on it.
 The target is measured after scrolling into view. A focus step holds that
@@ -414,6 +414,10 @@ and render again. The previous export stays intact.
 
 ### Fullscreen portrait video
 
+In the development build, portrait sources keep the entire page in view during ordinary actions in both outputs. For browser stories with automatic framing and no `vertical` settings, portrait export fits the recording inside 1080 × 1920, preserving the edges. Set `vertical.layout` to `card` to retain the title and frame.
+
+For portrait browser recordings without a focus shot, the renderer can emphasize one or two stable bands of change after the last action. It compares a frame before the action with two frames during the final hold. Allow at least 1.35 seconds after the action. Check `reviews[].visualFocus` in the README report and verify the actual result in the final frames. Pixel changes can include unrelated updates. Use a manual `focus` for a specific result or `zoom: false` on the last action to disable detection.
+
 Use `--vertical` and merge the following settings into a browser story. At
 360 × 640, `"scale": 3` records a 1080 × 1920 source. Fullscreen hides the frame,
 title and watermark. It crops other aspect ratios to fill 9:16, even with
@@ -434,7 +438,7 @@ control bounds are missing. Inspect other page content yourself.
 }
 ```
 
-Both `card` (default) and `fullscreen` support `vertical.outro`. It covers the
+Both `card` and `fullscreen` support `vertical.outro`. It covers the
 end of the video with one to four lines for 0.5–10 seconds (default 2.5).
 The video length stays the same. The card covers at most half the clip and
 leaves 0.5 seconds after the final focus settles when possible. A shorter card
@@ -466,7 +470,7 @@ check that clicking the selected control opens a file chooser.
 Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
 and `FONT_FALLBACK`. Run `tabretake doctor` to check CJK and Korean fonts.
 
-Landscape and the default portrait card fit the source at overview zoom and
+Landscape and the portrait card fit the source at overview zoom and
 reserve space below it for captions. For a mobile flow,
 inspect with `tabretake plan --url http://localhost:3000 --viewport 390x844`, then preview at the same viewport. Add steps for controls that move into responsive menus.
 For a horizontal source, explicit `focus` steps default to up to 1.8× in portrait.

@@ -25,7 +25,7 @@ async function writeTextLayer(sharp, rendered, { box, background, light, file, w
 
 // Keep a single position for each hold, including camera motion and later
 // uncaptioned actions. Prefer a nearby gap below the control over a jump upward.
-export function placeFullscreenCaptions(layers, events, camera, fixed, height = 1920) {
+export function placeFullscreenCaptions(layers, events, camera, fixed, height = 1920, result) {
   const warnings = [];
   const targets = events.filter(e => Number.isFinite(e.x) && Number.isFinite(e.y)).sort((a, b) => a.t - b.t);
   let index = -1;
@@ -34,6 +34,12 @@ export function placeFullscreenCaptions(layers, events, camera, fixed, height = 
     const blocked = new Uint8Array(height);
     const upcoming = new Uint8Array(height);
     let conflict;
+    if (result && layer.end > result.start) {
+      for (const { top, bottom } of result.bands) {
+        blocked.fill(1, Math.max(0, Math.floor(top - layer.height - 24)), Math.ceil(bottom + 24));
+      }
+      if (blocked[layer.y]) conflict = Math.round(Math.max(layer.start, result.start) * 1000);
+    }
     for (let frame = Math.ceil(layer.start * 30); frame / 30 < layer.end; frame++) {
       const seconds = frame / 30;
       while (targets[index + 1]?.t <= seconds * 1000) index++;
