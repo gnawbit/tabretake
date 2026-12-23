@@ -1019,14 +1019,16 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
     "only real click and type focus clicks should trigger window capture click listeners",
   );
 
-  // 4. First step missing target / missing select option stays safe before action (recovery: undefined) and keeps safe specific reason.
+  // Leave time for visibility and stability checks on busy runners. This
+  // case must reach the option lookup before its deadline expires.
   const missingOptFile = path.join(dir, "missing-opt.json");
+  const beforeMissingOption = mutations.length;
   await writeFile(missingOptFile, JSON.stringify({
     url: `${baseUrl}/actions`,
     viewport: { width: 480, height: 320 },
     initialWait: 0,
     tail: 50,
-    steps: [{ action: "select", selector: "#sel", value: "missing-option", timeout: 180, pause: 0 }],
+    steps: [{ action: "select", selector: "#sel", value: "missing-option", timeout: 1500, pause: 0 }],
   }));
   await assert.rejects(
     exec(process.execPath, [cli, "record", "--config", missingOptFile, "--out", path.join(dir, "out-missing-opt"), "--json"], {
@@ -1040,6 +1042,7 @@ test("record distinguishes safe pre-action failures from may-have-executed and e
       return true;
     },
   );
+  assert.equal(mutations.length, beforeMissingOption, "a missing option must not trigger a change");
 });
 
 test("preview blocks outer-covered animated iframe targets and clicks deep targets in tall iframes once", async (t) => {
