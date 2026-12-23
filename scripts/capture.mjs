@@ -28,6 +28,7 @@ const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 const FRAME_RESOLVE_FINISH_TIMEOUT_MS = 1500;
 const FRAME_RESOLVE_MAX_TIMEOUT_MS = 5000;
 const FRAME_CLOSE_GRACE_MS = 50;
+const REPORT_DRAIN_TIMEOUT_MS = 500;
 const DETACHED_PRESS_GRACE_MS = 25;
 
 function frameKey(frame) {
@@ -1148,6 +1149,22 @@ export async function runCaptureSession({
       if (finishQueued) return;
       finishQueued = true;
       (async () => {
+        // Keyboard input can finish before Playwright delivers its binding call.
+        // Round-trip each live frame before treating an empty Node queue as final.
+        if (finishReason !== "close") {
+          let timer;
+          try {
+            const frames = context.pages().flatMap((tab) => tab.frames());
+            await Promise.race([
+              Promise.allSettled(frames.map((frame) => frame.evaluate(() => true))),
+              pageClosed,
+              done,
+              new Promise((resolve) => { timer = setTimeout(resolve, REPORT_DRAIN_TIMEOUT_MS); }),
+            ]);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
         while (!settled) {
           if (inFlightQueueTasks > 0) {
             await reportQueue;

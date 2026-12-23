@@ -3054,6 +3054,26 @@ test("capture guards transferred/ambiguous iframes, never fabricates detach clic
   assert.equal(lateStep.story.steps[0].value, "kept");
   assert.equal(lateStep.story.steps[1].key, "Enter");
 
+  // Simulate finish reaching Node just ahead of a key report from the same browser turn.
+  const inTransit = await runCaptureSession({
+    url: `${base}/late-step`,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.exposeFunction("__finishNow", () => finish(false));
+      await page.evaluate(() => {
+        const send = window.__tabretakeCaptureReport;
+        window.__tabretakeCaptureReport = (payload) => {
+          if (payload.action === "press") void window.__finishNow();
+          return send(payload);
+        };
+      });
+      await page.locator("#late-note").fill("kept");
+      await page.keyboard.press("Enter");
+    },
+  });
+  assert.deepEqual(inTransit.story.steps.map((step) => step.action), ["type", "press"]);
+  assert.equal(inTransit.story.steps[1].key, "Enter");
+
   // P1-4: f1 (slow resolve) -> Middle -> f2 (mousedown self-delete) preserves exact chronological order
   hits.length = 0;
   hitWaiters = [];
