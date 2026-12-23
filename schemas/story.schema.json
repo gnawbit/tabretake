@@ -134,7 +134,7 @@
         },
         "layout": {
           "enum": ["card", "fullscreen"],
-          "description": "card (default) frames the recording between title and captions; fullscreen fills the 9:16 frame and lays captions over it."
+          "description": "card frames the recording between title and captions. fullscreen fills 9:16 and may crop. With automatic framing and no vertical settings, portrait browser recordings fit without cropping."
         },
         "outro": {
           "type": "object",

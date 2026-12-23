@@ -30,6 +30,8 @@ export function placeFullscreenCaptions(layers, events, camera, fixed, height = 
   const targets = events.filter(e => Number.isFinite(e.x) && Number.isFinite(e.y)).sort((a, b) => a.t - b.t);
   let index = -1;
   for (const layer of layers) {
+    // A wrapped phone caption can reach the bottom even with no controls.
+    if (!fixed) layer.y = Math.min(layer.y, height - 96 - layer.height);
     // Mark disallowed top edges. Storage is bounded by the output height.
     const blocked = new Uint8Array(height);
     const upcoming = new Uint8Array(height);

@@ -9,6 +9,7 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 
 ## Behavioral Changes by Release
 
+* **In development** — Portrait browser recordings with automatic framing and no vertical settings now fit inside the portrait canvas on re-render. For the earlier card and title, set `vertical.layout` to `"card"` in a story or `config.vertical.layout` in a saved timeline. Imported videos with marks retain the card by default. Re-capture interactions to replace generated UUID locators in old stories.
 * **v0.7.3** reads older stories and timelines. Replay now stops before opening the app for unresolved manual steps or unsafe positional list targets. Stories and timelines containing `strictTarget` require 0.7.3 or later.
 * **v0.7.2** adjusts pointer caption timing, camera motion and GIF encoding when re-rendering. Fullscreen captions use action points if an old timeline lacks control bounds. Record again for smoother pointer movement, measured controls and automatic result framing. Set `vertical.captionY` to keep captions fixed.
 * **v0.7.1** gives landscape videos more room for the app. Frameless landscape windows have rounded corners and a subtle outline. Re-rendering applies the new framing and rounded captions to existing footage. Cursor fading requires a new browser recording. Omit `captionDuration` when using 0.7.0 or earlier.

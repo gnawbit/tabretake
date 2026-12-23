@@ -26,6 +26,21 @@ test("default phone layout fits the canvas without cropping or discarding reques
   assert.equal(browserLayout(780, 1688, "auto", { layout: "fullscreen" }).content.w, 1080);
 });
 
+test("old portrait cards reserve room for the address bar, title and subtitle", () => {
+  const vertical = { layout: "card", titleLines: ["Schedule", "Saved"], titleSize: 64, subtitle: "Preview" };
+  for (const frame of ["auto", "browser", "phone"]) {
+    const { title, content, caption, frame: box } = verticalLayout(780, 1688, frame, vertical, true);
+    assert.ok(title);
+    assert.ok(box.y >= 250 + 2 * (64 + 18) + 8 + 26 + 12);
+    assert.ok(box.y + box.h <= caption.y - 12);
+    if (frame === "browser") assert.equal(content.y - box.y, 52);
+    assert.ok(Math.abs(content.w - content.h * 780 / 1688) <= 2);
+  }
+  const legacy = verticalLayout(1080, 1920);
+  assert.deepEqual(verticalLayout(1080, 1920, "auto", { layout: "card" }, true), legacy);
+  assert.deepEqual(verticalLayout(1080, 1920, "auto", { titleY: 1650 }, true).content, legacy.content);
+});
+
 test("default camera holds nearby controls but follows a clipped control or deliberate shot", () => {
   const first = { t: 100, action: "click", x: 1100, y: 340 };
   const next = { t: 1200, action: "click", x: 1060, y: 378 };

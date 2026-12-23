@@ -115,27 +115,23 @@ export function verticalLayout(videoW, videoH, frameMode = "auto", vertical = {}
   }
   // Fit the source between branding and captions instead of cropping a phone
   // recording into the landscape card. Keep the existing 16:9 card geometry.
-  let maxHeight = frameMode === "phone" ? 800 : 900;
-  const safeTop = frameMode === "phone" ? verticalChromeBottom(layout, vertical) : 0;
-  const safeBottom = layout.caption.y - 12;
-  if (frameMode === "phone") {
-    maxHeight = Math.min(maxHeight, Math.max(200, safeBottom - safeTop - 36));
-  }
+  const inset = frameMode === "phone" ? 18 : frameMode === "none" ? 0 : 16;
+  const bar = frameMode === "browser" ? 52 : inset;
+  const bottom = layout.caption.y - 12 - inset;
+  // A custom title can sit below the card. Never push the recording out of
+  // the frame to make room for text placed there.
+  const minY = vertical.titleY >= bottom ? bar : verticalChromeBottom(layout, vertical) + bar;
+  const maxHeight = Math.min(frameMode === "phone" ? 800 : 900, Math.max(200, bottom - minY));
   const centerY = frameMode === "phone" ? 920 : layout.content.y + layout.content.h / 2;
   const fit = Math.min(layout.content.w / videoW, maxHeight / videoH);
   const w = Math.max(2, Math.floor(videoW * fit / 2) * 2);
   const h = Math.max(2, Math.floor(videoH * fit / 2) * 2);
   const x = (layout.width - w) / 2;
-  let y = centerY - h / 2;
-  if (frameMode === "phone") {
-    const minY = safeTop + 18;
-    const maxY = safeBottom - 18 - h;
-    y = minY <= maxY ? Math.min(Math.max(y, minY), maxY) : minY;
-  }
+  const y = Math.min(bottom - h, Math.max(minY, centerY - h / 2));
   return {
     ...layout,
     content: { x, y, w, h },
-    frame: { ...layout.frame, x: x - 16, y: y - 16, w: w + 32, h: h + 32 },
+    frame: { ...layout.frame, x: x - 16, y: y - bar, w: w + 32, h: h + bar + inset },
   };
 }
 

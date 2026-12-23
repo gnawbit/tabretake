@@ -70,6 +70,17 @@ test("the end card leaves time for the final focus or reports a short tail", asy
   assert.equal(late.warnings[0].timeMs, 3500);
 });
 
+test("automatic phone captions keep their bottom margin even without a target", () => {
+  const layer = { x: 60, y: 1660, width: 960, height: 235, start: 0, end: 2 };
+  const fixed = { ...layer };
+  const short = { ...layer, height: 90, start: 2, end: 3 };
+  assert.deepEqual(placeFullscreenCaptions([layer, short], [], {}, false), []);
+  assert.equal(layer.y + layer.height, 1920 - 96);
+  assert.equal(short.y, 1660);
+  assert.deepEqual(placeFullscreenCaptions([fixed], [], {}, true), []);
+  assert.equal(fixed.y, 1660);
+});
+
 test("caption stays clear of both changed regions for the full final hold", () => {
   const result = { start: 2, bands: [{ top: 180, bottom: 560 }, { top: 1300, bottom: 1830 }] };
   const layer = { x: 80, y: 1660, width: 920, height: 100, start: 1, end: 3 };
