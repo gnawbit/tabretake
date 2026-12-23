@@ -416,7 +416,7 @@ and render again. The previous export stays intact.
 
 In the development build, portrait sources keep the entire page in view during ordinary actions in both outputs. For browser stories with automatic framing and no `vertical` settings, portrait export fits the recording inside 1080 × 1920, preserving the edges. Set `vertical.layout` to `card` to retain the title and frame.
 
-For portrait browser recordings without a focus shot, the renderer can emphasize one or two stable bands of change after the last action. It compares a frame before the action with two frames during the final hold. Allow at least 1.35 seconds after the action. Check `reviews[].visualFocus` in the README report and verify the actual result in the final frames. Pixel changes can include unrelated updates. Use a manual `focus` for a specific result or `zoom: false` on the last action to disable detection.
+For portrait browser recordings without a focus shot, the renderer can emphasize one or two stable bands of change after the last action. It compares a frame before the action with three samples during the final hold to filter out motion. Allow at least 1.35 seconds after the action. Check `reviews[].visualFocus` in the README report and verify the actual result in the final frames. Pixel changes can include unrelated updates. Use a manual `focus` for a specific result or `zoom: false` on the last action to disable detection.
 
 Use `--vertical` and merge the following settings into a browser story. At
 360 × 640, `"scale": 3` records a 1080 × 1920 source. Fullscreen hides the frame,

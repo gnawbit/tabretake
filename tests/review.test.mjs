@@ -28,6 +28,41 @@ test("visual focus rejects noise, motion, blank removals and broad or scattered 
   assert.equal(changedBands(blank, panel, Buffer.alloc(0)), undefined);
 });
 
+test("visual focus ignores a ticking counter and a dismissed panel beside unchanged text", () => {
+  const blank = Buffer.alloc(144 * 256, 255);
+  const block = (frame, x, y, width) => {
+    const next = Buffer.from(frame);
+    for (let row = y; row < y + 14; row++) next.fill(0, row * 144 + x, row * 144 + x + width);
+    return next;
+  };
+  const label = block(blank, 5, 30, 14);
+  assert.equal(changedBands(block(label, 64, 30, 60), label, label), undefined);
+  const counter = block(blank, 15, 50, 12);
+  const tick = block(counter, 28, 50, 6);
+  assert.equal(changedBands(blank, counter, tick), undefined);
+  const result = frame => block(frame, 15, 180, 35);
+  assert.deepEqual(changedBands(blank, result(counter), result(tick)),
+    changedBands(blank, result(blank), result(blank)));
+  assert.ok(changedBands(blank, result(blank), result(blank))[0].top > 0.6);
+});
+
+test("visual focus samples the middle of a repeating loading animation", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-loader-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const video = path.join(dir, "busy.mp4");
+  await ffmpeg(["-f", "lavfi", "-i", "color=white:size=288x512:rate=30:duration=3",
+    "-vf", "drawbox=40:60:38:28:black:fill:enable='gte(t,1.2)',drawbox=80:60:14:28:black:fill:enable='between(t,2,2.5)'",
+    "-c:v", "libx264", video]);
+  const record = { config: { steps: [{ action: "click" }] }, events: [{ action: "click", t: 600, tEnd: 800 }] };
+  assert.equal(await visualResult(record, video, 0.5, 2.5), undefined);
+  // A long hold requires new seeks. Keep the original video offset throughout.
+  const long = path.join(dir, "long.mp4");
+  await ffmpeg(["-f", "lavfi", "-i", "color=white:size=144x256:rate=10:duration=13",
+    "-vf", "drawbox=20:30:28:18:black:fill:enable='gte(t,1.2)'", "-c:v", "libx264", long]);
+  assert.equal((await visualResult(record, long, 0.5, 12.5)).bands.length, 1);
+  assert.equal(await visualResult(record, long, 0.5, 16), undefined);
+});
+
 test("render finds two settled changes in a saved phone take and respects focus overrides", { timeout: 60000 }, async t => {
   const out = await mkdtemp(path.join(os.tmpdir(), "tabretake-visual-"));
   t.after(() => rm(out, { recursive: true, force: true }));
