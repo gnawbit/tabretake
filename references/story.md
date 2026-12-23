@@ -6,6 +6,9 @@ and disabled states. The plan's `name` remains the HTML attribute, not a
 computed accessible name. This DOM inventory is not a complete accessibility
 tree. Use the supplied `selector` when the intended locator is uncertain.
 
+New captures avoid regenerated UUIDs in control locators. If an older story
+still uses one, re-capture or choose a stable label, name or item selector.
+
 For repeated list controls, scope the action to a single item, for example
 `{ "action": "click", "within": "[data-id='alpha']", "role": "button", "name": "Open" }`.
 Replay requires exactly one visible item and control. A capture with no stable

@@ -71,15 +71,22 @@ These colors stay fixed when the app changes. Re-record to update click ripple c
 - `vertical.zoom` or `--vertical-zoom 1.8` sets portrait focus magnification
   independently (1–10). The flag overrides config, followed by an explicit
   `--zoom`. With no overrides, portrait `focus` on a landscape source uses
-  up to 1.8×. Both layouts fit measured focus bounds by default. For portrait
-  output, ordinary actions stay at overview zoom on portrait sources and pages
-  whose CSS width fits the content area. Other actions default to 1.28×.
+  up to 1.8×. Both layouts fit measured focus bounds by default and keep
+  ordinary actions at overview zoom on portrait sources. Portrait output also
+  keeps the overview for pages whose CSS width fits the content area.
   Check `FOCUS_TARGET_CROPPED` for the layout and time of a clipped target.
 - `zoomDuration` or `--zoom-duration 0.5` sets transition seconds; `0` uses cuts.
 - `posterAt` or `--poster-at 4.5` selects an output time strictly before the end.
   Without it, the poster is chosen near the end and may show the end card.
 - `--vertical` adds portrait outputs; `--no-gif` skips GIFs; `--no-captions`
   suppresses captions, portrait branding text and the end card.
+
+With automatic framing and no `vertical` settings, portrait browser recordings
+fit inside 1080×1920. Use `vertical.layout: "card"` for a title and frame.
+Without a focus shot, the renderer can highlight up to two stable changes.
+Leave at least 1.35 seconds after the last action. Check `reviews[].visualFocus`
+against the actual result. A final `zoom: false` disables detection.
+For caption font warnings, inspect the first affected frame at `timeMs`.
 
 For edge-to-edge portrait output use `vertical.layout: "fullscreen"`. Other
 aspect ratios are cropped to 9:16. A 360×640 viewport with `--scale 3` records

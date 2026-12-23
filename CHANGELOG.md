@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.4
+
+- Avoid regenerated UUIDs in new captures. Prefer stable field labels, control names and list items. Re-capture or edit older stories that still refer to generated IDs.
+- Keep portrait recordings in view during ordinary actions in both exports. With automatic framing and no `vertical` settings, portrait browser recordings fit inside 9:16 without cropping. Set `vertical.layout` to `"card"` to keep the title and frame.
+- Highlight up to two stable changes at the end of a portrait browser recording when no focus shot exists. Check `reviews[].visualFocus` in the README report and verify the result in the clip. Set `zoom: false` on the last action to disable detection.
+- Keep automatic captions clear of highlighted results, leave room for wrapped captions and reserve space for portrait card headers.
+- Stabilize caption fonts across concurrent exports. Check `FONT_FALLBACK` and `timeMs` for the first caption affected by each font warning.
+
 ## 0.7.3
 
 - Keep pending actions when an iframe closes or capture finishes. Avoid duplicate steps for native controls and recognize buttons clicked through icons.

@@ -8,10 +8,10 @@
 
 ## Install
 
-Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.3.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.4.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.3
+npm install --global --include=optional @gnawbit/tabretake@0.7.4
 ```
 
 <a name="guide-registry"></a>
@@ -21,7 +21,7 @@ npm install --global --include=optional @gnawbit/tabretake@0.7.3
 If a mirror reports `ETARGET`, `No matching version` or a 404 for this release, retry the same version from npm. This registry override applies to one command.
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.3
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.4
 ```
 
 For slow downloads in China, see the [npmmirror instructions](guide.zh-CN.md#国内镜像与官方源切换). Check `tabretake --version` and run `tabretake doctor` before retrying the demo. Browser downloads use a separate host.
@@ -62,7 +62,7 @@ Run `tabretake demo` from your working directory to generate output in
 `./demo`. With a working browser, you can try the demo without a global install:
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.3 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.4 -- tabretake demo --preset daylight
 ```
 
 Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
@@ -88,7 +88,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -99,7 +99,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.3"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.4"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -122,7 +122,7 @@ the video and the moments to highlight instead.
 Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.3
+npm install --global --include=optional @gnawbit/tabretake@0.7.4
 tabretake demo --preset daylight
 ```
 
@@ -345,7 +345,7 @@ TabRetake tries an explicit `selector` first. Name matching tries exact button a
 
 By default, TabRetake takes the first visible match. Narrow the scope when labels repeat. Steps with `within` require exactly one visible list item and one visible control inside it. Steps with `strictTarget: true` require one visible exact match without partial fallback or positional `nth` selectors. Ambiguity in either mode stops replay with `TARGET_AMBIGUOUS`. `type` checks that the target keeps focus before each character and fails with `STEP_FAILED` if focus moves elsewhere.
 
-Stories and timelines with `strictTarget` require TabRetake 0.7.3 or later. If a moving control disappears or moves away before a click can be confirmed, replay stops with `STEP_FAILED`. Check the app state before retrying.
+New captures avoid regenerated UUIDs in control locators. Re-capture or edit old stories that still use them. Stories and timelines with `strictTarget` require TabRetake 0.7.3 or later. If a moving control disappears or moves away before a click can be confirmed, replay stops with `STEP_FAILED`. Check the app state before retrying.
 
 Tips:
 
@@ -414,7 +414,7 @@ and render again. The previous export stays intact.
 
 ### Fullscreen portrait video
 
-In the development build, portrait sources keep the entire page in view during ordinary actions in both outputs. For browser stories with automatic framing and no `vertical` settings, portrait export fits the recording inside 1080 × 1920, preserving the edges. Set `vertical.layout` to `card` to retain the title and frame.
+Portrait recordings default to overview zoom for ordinary actions in both outputs. For browser stories with automatic framing and no `vertical` settings, portrait export fits the recording inside 1080 × 1920, preserving the edges. Set `vertical.layout` to `card` to retain the title and frame.
 
 For portrait browser recordings without a focus shot, the renderer can emphasize one or two stable bands of change after the last action. It compares a frame before the action with three samples during the final hold to filter out motion. Allow at least 1.35 seconds after the action. Check `reviews[].visualFocus` in the README report and verify the actual result in the final frames. Pixel changes can include unrelated updates. Use a manual `focus` for a specific result or `zoom: false` on the last action to disable detection.
 
@@ -468,7 +468,7 @@ check that clicking the selected control opens a file chooser.
 ### Check framing and fonts
 
 Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
-and `FONT_FALLBACK`. In the development build, `timeMs` locates the first visible caption for each font warning reason. Check those frames for missing or mixed-script glyphs. Run `tabretake doctor` to check CJK and Korean fonts.
+and `FONT_FALLBACK`. For captions, `timeMs` locates the first visible caption for each font warning reason. Check those frames for missing or mixed-script glyphs. Run `tabretake doctor` to check CJK and Korean fonts.
 
 Landscape and the portrait card fit the source at overview zoom and
 reserve space below it for captions. For a mobile flow,

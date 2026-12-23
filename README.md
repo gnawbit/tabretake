@@ -15,7 +15,7 @@
 With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#guide-install) · <a name="browser-setup"></a>[Browser setup](docs/guide.md#guide-browser-setup)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.3
+npm install --global --include=optional @gnawbit/tabretake@0.7.4
 tabretake demo --preset daylight
 ```
 
@@ -30,7 +30,7 @@ If npm cannot find this version, [check the registry](docs/guide.md#guide-regist
 After installing the CLI, run this in your project for **Claude Code, Codex or Cursor**. The installer needs Node.js 22.20 or later in the 22.x series, or Node.js 24.
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
 ```
 
 [Claude Code plugin and client selection](docs/guide.md#agent-setup) · [SKILL.md](SKILL.md)
@@ -57,7 +57,7 @@ In 2048, **New Game** moved from below the instructions to the right. The same [
 
 [Before](docs/examples/2048/before.mp4) · [After](docs/examples/2048/after.mp4) · [Read the tutorial](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [Reproduce both takes](docs/examples/2048/README.md)
 
-For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. Keep the original export by writing to a new directory.
+If an old story targets a regenerated UUID, re-capture the flow or replace the selector with a stable name or label. For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. Keep the original export by writing to a new directory.
 
 ```bash
 tabretake run --config demo.json --readme --vertical --out take-2

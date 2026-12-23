@@ -8,10 +8,10 @@
 
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.3。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.4。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.3
+npm install --global --include=optional @gnawbit/tabretake@0.7.4
 ```
 
 <a name="guide-registry"></a>
@@ -23,13 +23,13 @@ npm install --global --include=optional @gnawbit/tabretake@0.7.3
 下载慢或连接超时，可以试用**国内镜像**。
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.7.3
+npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.7.4
 ```
 
 镜像报 `ETARGET`、`No matching version` 或本版 404 时，改用 **npm 官方源**。保留版本号，避免装到镜像里较旧的 `latest`。
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.3
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.4
 ```
 
 <a name="guide-install-checks"></a>
@@ -78,7 +78,7 @@ try {
 在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.3 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.4 -- tabretake demo --preset daylight
 ```
 
 Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
@@ -104,7 +104,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -114,7 +114,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.3" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.3"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.4"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -135,7 +135,7 @@ claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.3"
 推荐使用 Node.js 22 或 24，在一个空目录打开终端。已有 Chrome 或 Edge 时，运行下面两条命令即可。如需安装浏览器，先执行第一条命令，再按[浏览器安装说明](#浏览器设置)配置好环境，然后执行第二条。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.3
+npm install --global --include=optional @gnawbit/tabretake@0.7.4
 tabretake demo --preset daylight
 ```
 
@@ -351,7 +351,7 @@ demo/
 
 默认取首个可见匹配项，标签重复时请缩小查找范围。带 `within` 的步骤要求列表项和其中的控件各有且仅有一个可见匹配项；带 `strictTarget: true` 的步骤要求精确匹配唯一可见目标，不回退部分匹配，也不使用位置 `nth` 选择器。两类步骤遇到歧义都会立即返回 `TARGET_AMBIGUOUS`。`type` 在每个字符输入前校验焦点仍在目标控件上，焦点移走时立即返回 `STEP_FAILED`。
 
-含 `strictTarget` 的故事和时间线需要 TabRetake 0.7.3 或更高版本。移动控件消失或移开、无法确认点击时，重放会以 `STEP_FAILED` 停止。请先检查应用状态，避免重复提交。
+新捕获的故事会避开控件定位中的随机 UUID。已保存的故事若依赖这类标识，请重新捕获或修改定位。含 `strictTarget` 的故事和时间线需要 TabRetake 0.7.3 或更高版本。移动控件消失或移开、无法确认点击时，重放会以 `STEP_FAILED` 停止。请先检查应用状态，避免重复提交。
 
 技巧：
 
@@ -415,7 +415,7 @@ demo/
 
 ### 全屏竖屏视频
 
-开发版导出竖向录像时，横竖屏的普通操作均默认保持全景。网页故事使用自动边框且未设置 `vertical` 时，竖屏按原比例放到 1080 × 1920 内，保留四边。需要原有标题和卡片时，指定 `vertical.layout` 为 `card`。
+导出竖向录像时，横竖屏的普通操作均默认保持全景。网页故事使用自动边框且未设置 `vertical` 时，竖屏按原比例放到 1080 × 1920 内，保留四边。需要原有标题和卡片时，指定 `vertical.layout` 为 `card`。
 
 竖向网页录像没有聚焦镜头时，渲染器会对比末次操作前一帧和片尾三帧，排除仍在变化的区域，最多突出两处稳定变化。操作后至少留 1.35 秒。用 README 报告中的 `reviews[].visualFocus` 和实际片尾核对，画面变化可能包含无关更新。要明确展示某个结果，用手动 `focus`。末次操作设置 `zoom: false` 可关闭检测。
 
@@ -458,7 +458,7 @@ demo/
 
 ### 检查构图和字体
 
-在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。开发版会用 `timeMs` 标记每类字幕字体风险首次出现的时间，便于检查缺字和多语混排。
+在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。用 `timeMs` 标记每类字幕字体风险首次出现的时间，便于检查缺字和多语混排。
 `tabretake doctor` 会分别检查常用中日文字体和韩文字体。
 
 横屏和竖屏卡片在未放大时按源视频比例适配，在画面下方留出字幕区。

@@ -15,7 +15,7 @@ TabRetake turns editable JSON steps (or an existing screen recording with timest
   2. Existing local video (`--video recording.mp4`) + JSON `marks` (`t`, `x`, `y`, `caption`, `zoom`) or visual `tabretake mark` studio
 - **Outputs**: `demo-16x9.mp4` (1920x1080), `demo.gif`, `poster.png`, and optional `--vertical` 9:16 portrait outputs (`demo-9x16.mp4`, `demo-9x16.gif`, `poster-9x16.png`). Browser recordings also save `record.json`.
 - Choose `midnight`, `daylight`, `paper`, `slate` or `glass` with `brand.preset` or `--preset`. Set `brand.frame` to `auto`, `browser`, `phone` or `none`. Browser recordings accept `--scale 1`, `--scale 2` or `--scale 3`.
-- For 1080×1920 portrait video, use a 360×640 viewport, `--scale 3 --vertical` and `vertical.layout` set to `"fullscreen"`. Fullscreen crops other aspect ratios and overlays captions. `vertical.outro.lines` adds an end card covering at most half the clip.
+- For 1080×1920 portrait video, use a 360×640 viewport and `--scale 3 --vertical`. Automatic framing with no `vertical` settings fits portrait browser recordings without cropping. Choose `vertical.layout: "card"` for titles or `"fullscreen"` to crop to 9:16. Check `reviews[].visualFocus` against the actual result. `vertical.outro.lines` adds an end card covering at most half the clip.
 - Use `--login` and `--storage-state auth.json` for authenticated flows. Keep login state private.
 - Add `upload` manually. Verify the destination and obtain user approval before giving a page access to a demo file, including in preview. Pass `--allow-upload sample.csv` to `run`, `record` or `preview` for each exact `file` value. Use only regular files under the story directory without symlinks or junctions.
 

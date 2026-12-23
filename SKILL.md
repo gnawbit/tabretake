@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.7.3"
+  version: "0.7.4"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -43,6 +43,8 @@ Set `captionDuration` on a step, mark or timeline event
 to specify a positive hold in seconds (default 2.8). A new caption or the clip
 end cuts it short. This does not delay the next action. Exported MP4s are silent.
 For repeated controls, keep the captured `within` item selector or `strictTarget: true`.
+If a saved selector contains a regenerated UUID, re-capture the flow or replace
+the selector with a stable name or label. Check that it identifies one control.
 Use TabRetake 0.7.3 or later for stories and timelines containing `strictTarget`.
 If a moving target's click cannot be confirmed, check the app state before retrying.
 If replay reports `TARGET_AMBIGUOUS`, identify a unique visible target or item before repeating the action.
@@ -73,7 +75,7 @@ For older releases, including `demo-reel` through v0.3.3, see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.3`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.4`.
 If a mirror cannot find this release (`ETARGET` or 404), retry the same command
 with `--registry=https://registry.npmjs.org`. For slow npm downloads in China,
 offer `--registry=https://registry.npmmirror.com` for this install only.
@@ -146,12 +148,15 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    `--preset glass|daylight|paper|slate|midnight` to switch themes without re-recording;
    pass `--browser chrome|msedge|chromium|auto` to pick a browser engine;
    pass `--scale 2` for HiDPI Retina recording when zooming in.
-   For a 360×640 phone viewport, use `--scale 3 --vertical`. Released 0.7.3
-   needs `vertical.layout: "fullscreen"` to fill the frame. In development,
-   automatic framing fits portrait browser recordings when `vertical` is unset.
-   Use `visualFocus` in a README review to locate stable pixel changes.
-   Verify the final state in both outputs. Leave `vertical.captionY` unset
+   For a 360×640 phone viewport, use `--scale 3 --vertical`. With automatic
+   framing, leave `vertical` unset to fit a portrait browser recording without
+   cropping. Choose `vertical.layout: "card"` for a title and frame or
+   `"fullscreen"` to fill 9:16. In fullscreen, leave `vertical.captionY` unset
    for automatic target avoidance. Set 0–1660 for a fixed position.
+   Allow at least 1.35 seconds after the final action for visual detection.
+   Check `reviews[].visualFocus` for stable pixel changes and verify the final
+   state in both outputs. Use `focus` to specify a result or `zoom: false`
+   on the last action to disable detection.
    Check `CAPTION_TARGET_OVERLAP` at the reported time.
    An optional end card (`vertical.outro.lines`) covers at most half the clip.
    Check `OUTRO_SHORTENED` and choose an earlier poster to show the app.
@@ -164,8 +169,9 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
 
    For horizontal sources, explicit `focus` steps use up to 1.8× by default in
    portrait. Both layouts fit recorded focus bounds by default. For two columns
-   focus their common container. In portrait, ordinary actions keep overview
-   zoom on portrait recordings and pages that fit the content width. Override
+   focus their common container. Ordinary actions on portrait recordings keep
+   overview zoom in both outputs. Portrait export also keeps the overview
+   for pages that fit the content width. Override
    with `--vertical-zoom`, `vertical.zoom`, or an explicit
    `--zoom`, in that order. A step with `zoom: false` resets zoom. Fullscreen still crops
    non-9:16 recordings. Check `FOCUS_TARGET_CROPPED` and inspect the clip at
@@ -177,7 +183,8 @@ theme preset (`midnight`, `daylight`, `paper`, `slate`, `glass`), or output orie
    artifacts. Re-record after flow changes; re-render `record.json` after caption,
    zoom, or theme preset changes. Output videos have no audio.
    Check `warnings` for `FONT_FALLBACK` and `PORTRAIT_TEXT_RESIZED` and inspect the
-   named fields. For `PORTRAIT_TEXT_TOO_LONG`, shorten the text or split the title
+   named fields. For a caption warning, check the first affected frame at
+   `timeMs`. For `PORTRAIT_TEXT_TOO_LONG`, shorten the text or split the title
    across two `vertical.titleLines` entries before re-rendering.
 
 ## Publish a README demo
