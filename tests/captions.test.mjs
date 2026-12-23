@@ -30,7 +30,7 @@ test("caption pixels are independent of cold-start font order and concurrent lay
       });
       return createHash("sha256").update(await readFile(layer.file)).digest("hex");
     };
-    const text = ["Save", "保存", "Save", "保存", "Save"];
+    const text = ["Save", "保存", "완료", "Save", "保存", "완료".normalize("NFD")];
     await render(text[Number(order)], 52, "first");
     console.log(JSON.stringify(await Promise.all([41, 52].map(size =>
       Promise.all(text.map((s, i) => render(s, size, size + "-" + i)))))));
@@ -39,9 +39,11 @@ test("caption pixels are independent of cold-start font order and concurrent lay
     ["--input-type=module", "-e", script, dir, order], { windowsHide: true })).stdout);
   const latinFirst = await run("0");
   assert.deepEqual(await run("1"), latinFirst);
-  for (const [a, b, c, d, e] of latinFirst) {
-    assert.deepEqual([c, d, e], [a, b, a]);
+  assert.deepEqual(await run("2"), latinFirst);
+  for (const [a, b, c, d, e, f] of latinFirst) {
+    assert.deepEqual([d, e, f], [a, b, c]);
     assert.notEqual(a, b);
+    assert.notEqual(a, c);
   }
 });
 

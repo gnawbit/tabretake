@@ -28,6 +28,30 @@ test("visual focus rejects noise, motion, blank removals and broad or scattered 
   assert.equal(changedBands(blank, panel, Buffer.alloc(0)), undefined);
 });
 
+test("caption font warnings identify the first visible hold without exposing its text", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-caption-fonts-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await ffmpeg(["-f", "lavfi", "-i", "color=white:size=320x180:rate=30:duration=1",
+    "-c:v", "libx264", path.join(dir, "source.mp4")]);
+  const config = path.join(dir, "record.json");
+  const caption = "Private 保存 완료";
+  await writeFile(config, JSON.stringify({ video: "source.mp4", events: [
+    { t: 0, caption }, { t: 0, caption: "Start" }, { t: 300, caption }, { t: 600, caption },
+  ] }));
+  const render = options => executeRender({ config, out: dir, vertical: true, ...options },
+    { reporter: { log() {}, warn() {} } });
+  const { summary } = await render({ readme: true });
+  const warnings = summary.warnings.filter(w => w.code === "FONT_FALLBACK");
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].timeMs, 300);
+  assert.ok(["mixed-scripts", "missing-korean-font", "missing-cjk-font"].includes(warnings[0].reason));
+  const report = await readFile(path.join(dir, "report.json"), "utf8");
+  assert.doesNotMatch(report, /Private|保存|완료/);
+  assert.deepEqual(JSON.parse(report).warnings, summary.warnings);
+  const hidden = await render({ "no-captions": true, "no-gif": true });
+  assert.equal(hidden.summary.warnings, undefined);
+});
+
 test("visual focus ignores a ticking counter and a dismissed panel beside unchanged text", () => {
   const blank = Buffer.alloc(144 * 256, 255);
   const block = (frame, x, y, width) => {

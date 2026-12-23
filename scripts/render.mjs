@@ -5,10 +5,10 @@ import { encodeGif, optimizeGif } from "./lib/gif.mjs";
 import { layoutWarnings, writeReview } from "./lib/review.mjs";
 import { loadSharp } from "./lib/optional-dependencies.mjs";
 import { checkMediaBinary, ffmpeg, probeVideoMeta } from "./lib/ffmpeg.mjs";
-import { findCjkFont, findFont, hasCjk } from "./lib/fonts.mjs";
+import { findCjkFont, findFont } from "./lib/fonts.mjs";
 import { buildCameraFilter } from "./lib/camera.mjs";
 import { visualResult } from "./lib/visual-result.mjs";
-import { captionStartMs, createCaptionLayers, createOutroLayer, createPortraitLayer, placeFullscreenCaptions } from "./lib/captions.mjs";
+import { planCaptions, createCaptionLayers, createOutroLayer, createPortraitLayer, placeFullscreenCaptions } from "./lib/captions.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter } from "./lib/report.mjs";
 import { preflightOutputConflicts } from "./lib/output-paths.mjs";
@@ -398,6 +398,7 @@ async function renderLayout({
   zoomDuration,
   font,
   cjkFont,
+  captionSpecs,
   hostname,
   noGif,
   readme,
@@ -417,7 +418,7 @@ async function renderLayout({
   const framePath = path.join(assetsDir, `frame-${layout.key}.png`);
   const frameMode = record.config?.brand?.frame || "auto";
   const captions = await createCaptionLayers({
-    events: record.events || [], durationSec, font, cjkFont, layout, assetsDir,
+    specs: captionSpecs, font, layout, assetsDir,
     theme: layout.fullscreen && !theme.light
       ? { ...theme, caption: { ...theme.caption, bg: { ...theme.caption.bg, alpha: 0.76 } } }
       : theme,
@@ -745,6 +746,7 @@ export async function executeRender(values, {
   }
   const font = values["no-captions"] ? null : findFont();
   const cjkFont = values["no-captions"] ? null : findCjkFont();
+  const captions = planCaptions(values["no-captions"] ? [] : record.events || [], durationSec, cjkFont);
 
   const theme = resolveTheme(record.config?.brand, values.preset);
   const frameMode = record.config?.brand?.frame || "auto";
@@ -774,6 +776,7 @@ export async function executeRender(values, {
     zoomDuration,
     font,
     cjkFont,
+    captionSpecs: captions.specs,
     hostname,
     noGif: values["no-gif"],
     readme: values.readme,
@@ -793,12 +796,13 @@ export async function executeRender(values, {
     results[1].warnings.push({ code: "PORTRAIT_TEXT_UNAVAILABLE", layout: "vertical", field: "vertical",
       hint: "Portrait text was skipped. Install a system font and run tabretake doctor." });
   }
-  const captionsUnavailable = !values["no-captions"] && (record.events || []).some(e =>
-    e.caption && captionStartMs(e) < durationSec * 1000 && (!font || (!cjkFont && hasCjk(e.caption))));
+  const captionWarnings = font ? captions.warnings : [];
+  const captionsUnavailable = (!font && captions.specs.length > 0) ||
+    captionWarnings.some(w => w.reason === "missing-korean-font" || w.reason === "missing-cjk-font");
   let review, artifacts;
   try {
     if (readme) {
-      review = await writeReview({ stage, record, duration: durationSec, results, captionsUnavailable });
+      review = await writeReview({ stage, record, duration: durationSec, results, captionsUnavailable, captionWarnings });
     }
     artifacts = await publishTake(stage, outDir, [
       ...recordedArtifacts, ...results.flatMap(result => result.artifacts), ...(review?.artifacts || []),
@@ -809,7 +813,7 @@ export async function executeRender(values, {
     }
     throw error;
   }
-  const warnings = review?.warnings ?? layoutWarnings(results);
+  const warnings = review?.warnings ?? layoutWarnings(results, captionWarnings);
   if (!review && captionsUnavailable) warnings.push({ code: "CAPTIONS_UNAVAILABLE" });
   for (const warning of warnings) {
     if (warning.code === "CAPTIONS_UNAVAILABLE") reporter.warn("CAPTIONS_UNAVAILABLE: Check caption fonts with tabretake doctor.");
@@ -817,7 +821,8 @@ export async function executeRender(values, {
       reporter.warn(`CAPTION_TARGET_OVERLAP (vertical, ${warning.timeMs} ms): Check vertical.captionY or use the portrait card.`);
     } else if (warning.code === "FOCUS_TARGET_CROPPED") {
       reporter.warn(`${warning.code} (${warning.layout}, ${warning.timeMs} ms): Reduce zoom or match the recording aspect ratio to the output.`);
-    } else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
+    } else if (warning.field === "caption") reporter.warn(`${warning.code} (caption, ${warning.timeMs} ms): ${warning.hint}`);
+    else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
     else reporter.warn("README review: " + warning.code);
   }
   if (review) {

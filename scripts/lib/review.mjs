@@ -24,8 +24,8 @@ export function reviewTimes(events, last) {
   return selected.sort((a, b) => a - b);
 }
 
-export function layoutWarnings(results) {
-  const warnings = [];
+export function layoutWarnings(results, captionWarnings = []) {
+  const warnings = [...captionWarnings];
   for (const { layout, cropped, warnings: renderWarnings = [] } of results) {
     warnings.push(...renderWarnings);
     for (const timeMs of cropped) warnings.push({ code: "FOCUS_TARGET_CROPPED", layout, timeMs });
@@ -33,8 +33,8 @@ export function layoutWarnings(results) {
   return warnings;
 }
 
-export function reviewWarnings({ events, durationMs, results, captionsUnavailable, browser }) {
-  const warnings = layoutWarnings(results);
+export function reviewWarnings({ events, durationMs, results, captionsUnavailable, captionWarnings, browser }) {
+  const warnings = layoutWarnings(results, captionWarnings);
   if (!results[0].gif.withinTarget) warnings.unshift({ code: "GIF_SIZE_EXCEEDED" });
   if (events.length && durationMs - end(events.at(-1)) < 1000) warnings.push({ code: "FINAL_HOLD_TOO_SHORT" });
   for (let i = 1; i < events.length; i++) {
@@ -74,10 +74,11 @@ async function sheet(gifPath, output, events, portrait) {
   return frames.map(i => starts[i]);
 }
 
-export async function writeReview({ stage, record, duration, results, captionsUnavailable }) {
+export async function writeReview({ stage, record, duration, results, captionsUnavailable, captionWarnings }) {
   const durationMs = Math.round(duration * 1000);
   const events = (record.events || []).filter(e => e.t >= 0 && e.t < durationMs).sort((a, b) => a.t - b.t);
-  const warnings = reviewWarnings({ events, durationMs, results, captionsUnavailable, browser: Array.isArray(record.config?.steps) });
+  const warnings = reviewWarnings({ events, durationMs, results, captionsUnavailable, captionWarnings,
+    browser: Array.isArray(record.config?.steps) });
   const reviews = [], artifacts = [];
   for (const result of results) {
     const portrait = result.layout === "vertical";

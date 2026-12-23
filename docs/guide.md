@@ -468,7 +468,7 @@ check that clicking the selected control opens a file chooser.
 ### Check framing and fonts
 
 Check `warnings` in `--json` or the `--readme` report for `PORTRAIT_TEXT_RESIZED`
-and `FONT_FALLBACK`. Run `tabretake doctor` to check CJK and Korean fonts.
+and `FONT_FALLBACK`. In the development build, `timeMs` locates the first visible caption for each font warning reason. Check those frames for missing or mixed-script glyphs. Run `tabretake doctor` to check CJK and Korean fonts.
 
 Landscape and the portrait card fit the source at overview zoom and
 reserve space below it for captions. For a mobile flow,

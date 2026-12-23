@@ -99,31 +99,34 @@ export function findFont({
     || findCjkFont({ exists, env, platform, fcMatch });
 }
 
-const CJK = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Katakana}\p{Script=Hiragana}\u3040-\u30ff\uff61-\uff9f]/u;
+const HAN_KANA = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\u3040-\u30ff\uff61-\uff9f]/u;
+const HANGUL = /\p{Script=Hangul}/u;
 
 // Request installed families by name. Registering a new file with Sharp while
 // the other layout renders can change the font map used by its captions.
 const families = {
   latin: "Segoe UI, Helvetica, DejaVu Sans, sans-serif",
-  cjk: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif",
+  cjk: "Microsoft YaHei, PingFang SC, Noto Sans CJK SC, WenQuanYi Zen Hei, sans-serif",
   korean: "Malgun Gothic, Apple SD Gothic Neo, Noto Sans CJK KR, NanumGothic, sans-serif",
 };
 
 export function hasCjk(text) {
-  return CJK.test(String(text || ""));
+  return HAN_KANA.test(text) || HANGUL.test(text);
 }
 
 export function createTitleFontPicker(cjkFont, options = {}) {
   let koreanFont;
   return (value) => {
     const text = String(value).normalize("NFC");
-    if (!/\p{Script=Hangul}/u.test(text)) {
-      if (!hasCjk(text)) return { text, family: families.latin };
+    if (!hasCjk(text)) return { text, family: families.latin };
+    if (!HANGUL.test(text)) {
       return { text, family: families.cjk, fallback: cjkFont ? null : "missing-cjk-font" };
     }
     if (koreanFont === undefined) koreanFont = findCjkFont({ ...options, korean: true });
-    const mixed = /\p{Script=Han}/u.test(text);
-    return { text, family: mixed ? families.cjk : families.korean,
-      fallback: !koreanFont ? "missing-korean-font" : mixed ? "mixed-scripts" : null };
+    const mixed = HAN_KANA.test(text);
+    let fallback = null;
+    if (!koreanFont) fallback = "missing-korean-font";
+    else if (mixed) fallback = cjkFont ? "mixed-scripts" : "missing-cjk-font";
+    return { text, family: mixed && cjkFont ? families.cjk : families.korean, fallback };
   };
 }

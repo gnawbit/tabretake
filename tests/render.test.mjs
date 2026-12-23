@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
 import { ffmpeg, probeVideoMeta } from "../scripts/lib/ffmpeg.mjs";
+import { findCjkFont } from "../scripts/lib/fonts.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -69,8 +70,8 @@ test("rendering preserves poster brightness and portrait glyphs", { timeout: 120
     await expectColor("poster.png", 1920, 1080, 0);
   });
 
-  const hasWindowsFont = (name) => process.platform === "win32" &&
-    existsSync(path.join(process.env.WINDIR || "C:/Windows", "Fonts", name));
+  const korean = findCjkFont({ korean: true });
+  const cjk = findCjkFont();
   const expectDistinctTitles = async (titleLines) => {
     const titleY = 250;
     const titleSize = 52;
@@ -87,15 +88,15 @@ test("rendering preserves poster brightness and portrait glyphs", { timeout: 120
     assert.ok(first.filter((pixel, i) => pixel !== second[i]).length > 300, "title glyphs must differ");
   };
 
-  await t.test("portrait titles show distinct Hangul glyphs with Malgun Gothic",
-    { skip: !hasWindowsFont("malgun.ttf") }, () => expectDistinctTitles(["한국어", "가나다"]));
+  await t.test("portrait titles show distinct Hangul glyphs",
+    { skip: !korean && "No Korean system font" }, () => expectDistinctTitles(["한국어", "가나다"]));
 
   await t.test("portrait Hangul titles preserve distinct Simplified Chinese characters",
-    { skip: !hasWindowsFont("malgun.ttf") || !hasWindowsFont("msyh.ttc") },
+    { skip: (!korean || !cjk) && "Needs Korean and Chinese system fonts" },
     () => expectDistinctTitles(["한简视", "한频录"]));
 
   await t.test("halfwidth katakana uses distinct glyphs",
-    { skip: !hasWindowsFont("msyh.ttc") }, () => expectDistinctTitles(["ｶﾀｶﾅ", "ﾃｽﾄﾓ"]));
+    { skip: !cjk && "No CJK system font" }, () => expectDistinctTitles(["ｶﾀｶﾅ", "ﾃｽﾄﾓ"]));
 
   await t.test("portrait text renders apostrophes, literal percentages and markup in every field", async () => {
     const label = "What's 50% <off> & 100%?";

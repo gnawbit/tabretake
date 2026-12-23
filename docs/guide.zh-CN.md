@@ -458,7 +458,7 @@ demo/
 
 ### 检查构图和字体
 
-在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。
+在 `--json` 或 `--readme` 报告的 `warnings` 中查看字号缩小（`PORTRAIT_TEXT_RESIZED`）和字体回退（`FONT_FALLBACK`）涉及的字段。开发版会用 `timeMs` 标记每类字幕字体风险首次出现的时间，便于检查缺字和多语混排。
 `tabretake doctor` 会分别检查常用中日文字体和韩文字体。
 
 横屏和竖屏卡片在未放大时按源视频比例适配，在画面下方留出字幕区。

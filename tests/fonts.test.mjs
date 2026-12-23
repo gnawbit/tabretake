@@ -61,3 +61,13 @@ test("missing Korean fonts request system fallback and flag the missing font", (
   assert.equal(pick("中文").fallback, null);
   assert.equal(createTitleFontPicker(null, options)("ｶﾀｶﾅ").fallback, "missing-cjk-font");
 });
+
+test("mixed captions distinguish missing Chinese and Japanese fonts from Korean support", () => {
+  const options = { platform: "win32", exists: file => file.endsWith("/malgun.ttf") };
+  const koreanOnly = createTitleFontPicker(null, options);
+  assert.equal(koreanOnly("완료").fallback, null);
+  for (const caption of ["保存 완료", "かな 완료", "ﾃｽﾄ 완료"]) {
+    assert.equal(koreanOnly(caption).fallback, "missing-cjk-font");
+    assert.equal(createTitleFontPicker("cjk", options)(caption).fallback, "mixed-scripts");
+  }
+});

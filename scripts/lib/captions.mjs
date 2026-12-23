@@ -117,8 +117,8 @@ function fontWarning(layout, field, reason) {
   const hint = reason === "missing-korean-font"
     ? "Check Hangul or install Malgun Gothic, Apple SD Gothic Neo or Noto Sans CJK."
     : reason === "missing-cjk-font" ? "Check the text or install Noto Sans CJK."
-    : "Check that both Hangul and Chinese characters are visible.";
-  return { code: "FONT_FALLBACK", layout: layout.key, field, reason, hint };
+    : "Check that Hangul and the Chinese or Japanese characters are visible.";
+  return { code: "FONT_FALLBACK", ...(layout && { layout: layout.key }), field, reason, hint };
 }
 
 export async function createPortraitLayer({ labels, layout, cjkFont, theme, file, durationSec }) {
@@ -167,35 +167,44 @@ export function captionStartMs(event) {
   return end;
 }
 
-export async function createCaptionLayers({
-  events, durationSec, font, cjkFont, layout, assetsDir,
-  theme = { caption: { fg: "white", bg: { r: 11, g: 15, b: 25, alpha: 0.74 } } },
-}) {
-  if (!font) return [];
-  const sharp = await loadSharp();
-  // Registering per-caption font files changes Sharp's shared font map.
-  // Use the same explicit family selection as titles in both sizing passes.
+// Plan only visible holds. Both layouts and the report use the same font
+// decision, including when simultaneous captions replace each other.
+export function planCaptions(events, durationSec, cjkFont) {
   const pick = createTitleFontPicker(cjkFont);
-  const fg = theme?.caption?.fg || "white";
-  const bg = theme?.caption?.bg || { r: 11, g: 15, b: 25, alpha: 0.74 };
   const captions = events.map((event) => ({
     text: String(event.caption || ""), start: captionStartMs(event) / 1000, duration: event.captionDuration ?? 2.8,
   }))
     .filter(({ text, start }) => text.trim() && Number.isFinite(start) && start >= 0 && start < durationSec)
     .sort((a, b) => a.start - b.start);
-  const { y, size, box, width, height } = layout.caption;
   const specs = [];
+  const warnings = new Map();
   for (let i = 0; i < captions.length; i++) {
     const { text, start, duration } = captions[i];
     const end = Math.min(captions[i + 1]?.start ?? durationSec, start + duration, durationSec);
     if (end <= start) continue;
-    specs.push({ index: i, text, start, end });
-  }
-  return Promise.all(specs.map(async ({ index, text, start, end }) => {
     const selected = pick(text);
+    specs.push({ index: i, text: selected.text, family: selected.family, start, end });
+    const reason = selected.fallback;
+    if (reason && !warnings.has(reason)) {
+      warnings.set(reason, { ...fontWarning(null, "caption", reason), timeMs: Math.round(start * 1000) });
+    }
+  }
+  return { specs, warnings: [...warnings.values()] };
+}
+
+export async function createCaptionLayers({
+  events, durationSec, font, cjkFont, layout, assetsDir, theme, specs,
+}) {
+  if (!font) return [];
+  const sharp = await loadSharp();
+  const fg = theme?.caption?.fg || "white";
+  const bg = theme?.caption?.bg || { r: 11, g: 15, b: 25, alpha: 0.74 };
+  const { y, size, box, width, height } = layout.caption;
+  specs ??= planCaptions(events, durationSec, cjkFont).specs;
+  return Promise.all(specs.map(async ({ index, text, family, start, end }) => {
     const options = {
-      text: `<span foreground="${fg}">${escapeMarkup(selected.text)}</span>`,
-      font: `${selected.family} ${size}`,
+      text: `<span foreground="${fg}">${escapeMarkup(text)}</span>`,
+      font: `${family} ${size}`,
       width: width - box * 4, align: "centre", rgba: true, wrap: "word-char",
     };
     let rendered = await sharp({ text: { ...options, dpi: 72 } }).png().toBuffer({ resolveWithObject: true });
@@ -206,7 +215,7 @@ export async function createCaptionLayers({
       }
     }
     const file = path.join(assetsDir, `caption-${layout.key}-${index}.png`);
-    return writeTextLayer(sharp, rendered, { box, background: bg, light: theme.light, file, width: layout.width, y, start, end });
+    return writeTextLayer(sharp, rendered, { box, background: bg, light: theme?.light, file, width: layout.width, y, start, end });
   }));
 }
 
