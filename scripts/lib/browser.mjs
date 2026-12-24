@@ -476,11 +476,16 @@ export async function resolveLocator(page, step, { timeout } = {}) {
   if ("within" in step) {
     const fail = () => commandError("TARGET_AMBIGUOUS", "Cannot identify one list item and control. Set within to a stable item selector and check the control inside it.");
     if (!step.within) throw fail();
-    if (step.strictTarget && (hasPositionalNthSelector(step.within) || hasPositionalNthSelector(step.selector))) {
+    const rowSelector = step.within.selector ?? step.within;
+    if ((step.strictTarget || step.within.selector) && (hasPositionalNthSelector(rowSelector) || hasPositionalNthSelector(step.selector))) {
       throw fail();
     }
     const scope = resolveScope(page, step.frame);
-    const item = scope.locator(step.within).filter({ visible: true });
+    let item = scope.locator(rowSelector).filter({ visible: true });
+    if (step.within.matchText) {
+      const text = page.getByText(step.within.matchText, { exact: true }).filter({ visible: true });
+      item = item.filter({ has: text });
+    }
     let control = step.selector === ":scope" ? item : step.selector ? item.locator(step.selector)
       : item.getByRole(step.role, { name: step.name || step.text, exact: true });
     if (step.matchText) control = control.filter({ has: scope.getByText(step.matchText, { exact: true }) });

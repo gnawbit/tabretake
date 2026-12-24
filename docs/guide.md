@@ -142,7 +142,7 @@ After an interactive `capture --run`, the terminal offers an optional GitHub fee
 
 Keep `demo.json` with your project. After a UI change, start the app at the same address, reset any demo data, and rerun the story. If a control changed, update its step first.
 
-If you rename a task, update both the typing step and any later `within` selector that uses the old name. Variables do not expand in `within`. An outdated selector can stop the replay or target an older task.
+If you rename a task, update any literal `within` selector that contains the old name. In a development checkout you can [bind the row to a variable](#reuse-a-story-with-fresh-data).
 
 ```bash
 tabretake run --config demo.json --readme --vertical
@@ -267,6 +267,10 @@ demo/
 Add `"variables": { "task": "Draft release notes" }` to the story and use
 `"value": "{{task}}"` in a `type` step. For example, wait for this run's result with
 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`.
+In a development checkout, bind a row to the same variable as the input:
+`{"action":"click","within":{"selector":".todo-list li","matchText":"{{task}}"},"role":"checkbox"}`.
+The row must contain a visible descendant with that exact text. Replay requires a single visible row and a single visible control. Duplicate rows stop the action. Variables never expand inside selectors. The 0.7.4 release accepts only literal row selectors for replay.
+
 Captured list controls use `within` to identify the item after reordering. Recapture older steps that rely on row numbers or supply a stable item selector.
 
 `matchText` matches exact visible text within the given selector and also works with

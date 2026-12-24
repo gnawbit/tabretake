@@ -46,7 +46,7 @@ export function inspectConfig(config, { kind } = {}) {
           message: "Use a relative upload path inside the story directory without dot segments." });
       }
     });
-    if (kind === "story" && config.variables) {
+    if (kind === "story") {
       errors.push(...expandStorySteps(config).errors.map((error) => ({
         code: "INVALID_CONFIG", ...error, hint: "Declare the variable with a string default or correct the step text.",
       })));

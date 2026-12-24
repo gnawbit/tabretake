@@ -82,11 +82,8 @@ function hasNullWithin(step) {
 }
 
 function hasStrictPositionalSelector(step) {
-  if (!step || !step.strictTarget) return false;
-  return (
-    hasPositionalNthSelector(step.selector) ||
-    (typeof step.within === "string" && hasPositionalNthSelector(step.within))
-  );
+  if (!step?.strictTarget && !step?.within?.selector) return false;
+  return hasPositionalNthSelector(step.selector) || hasPositionalNthSelector(step.within?.selector ?? step.within);
 }
 
 function hasUnscopedLegacyPositionalSelector(step) {

@@ -26,25 +26,33 @@ export function expandStorySteps(story, overrides = new Map()) {
       errors.push({ path: "/variables", message: `Story variable ${name} is not declared.` });
     }
   }
-  if (!variables) return { steps, errors };
+  if (!variables && !steps.some(step => step.within?.matchText)) return { steps, errors };
 
   const expanded = steps.map((step, index) => {
     const fields = step.action === "type" ? ["value", "text"] :
       step.action === "waitFor" || step.action === "focus" ? ["text", "matchText"] : ["matchText"];
     const result = { ...step };
-    for (const field of fields) {
-      if (step[field] === undefined) continue;
+    function expand(value, field) {
       const path = `/steps/${index}/${field}`;
-      result[field] = step[field].replace(placeholder, (token, name) => {
-        if (!Object.hasOwn(variables, name)) {
+      const text = value.replace(placeholder, (token, name) => {
+        if (!variables || !Object.hasOwn(variables, name)) {
           errors.push({ path, message: `Story variable ${name} is not declared.` });
           return token;
         }
         return overrides.get(name) ?? variables[name];
       });
-      if (field !== "value" && result[field] !== step[field] && !result[field].trim()) {
+      if (field !== "value" && text !== value && !text.trim()) {
         errors.push({ path, message: "Expanded text must contain a non-whitespace character." });
       }
+      return text;
+    }
+    if (variables) {
+      for (const field of fields) {
+        if (step[field] !== undefined) result[field] = expand(step[field], field);
+      }
+    }
+    if (step.within?.matchText) {
+      result.within = { ...step.within, matchText: expand(step.within.matchText, "within/matchText") };
     }
     return result;
   });

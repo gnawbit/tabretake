@@ -87,7 +87,7 @@ TabRetake records and renders locally on Windows, macOS and Linux. Export silent
 | Show a mobile flow | <a name="fullscreen-portrait-video"></a>[Fullscreen portrait video, captions and end cards](docs/guide.md#guide-portrait) |
 | Direct attention to a result | [Focus, zoom and `captionDuration`](docs/guide.md#preview-and-focus) · <a name="theme-presets--vertical-branding"></a>[Themes and frames](docs/guide.md#guide-themes) |
 | Keep cuts aligned after a retake (development build) | [Step IDs and result times](docs/guide.md#retake-timing) |
-| Reuse a workflow | [Variables](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
+| Reuse a workflow | [Variables and dynamic rows (development build)](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
 | Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#guide-existing-recording) |
 
 <a name="commands"></a>[CLI reference](docs/guide.md#guide-commands) · <a name="how-it-works"></a>[How it works](docs/guide.md#guide-how-it-works) · [FAQ](docs/guide.md#faq) · <a name="roadmap"></a>[Roadmap](docs/guide.md#guide-roadmap)

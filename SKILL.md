@@ -68,6 +68,9 @@ For repeated takes with persistent app data, declare fictional defaults in the
 story's `variables`, use `{{name}}` in a `type` value and a scoped visible-text `matchText`
 on `waitFor`, `drag` or `focus`, and pass `--var "name=New demo value"` to
 `run`, `record`, or `preview` to override for that take.
+In the development checkout only, bind a row with
+`"within":{"selector":"li","matchText":"{{task}}"}` and select a unique control
+inside it. Keep selectors static. Stop on duplicate rows.
 
 Create a repeatable product walkthrough from a web URL, or render an existing
 screen recording with supplied timestamps. Canonical project:

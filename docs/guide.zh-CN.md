@@ -155,7 +155,7 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 把 `demo.json` 和项目一起保存。下次界面改版后，在同一地址启动应用，重置演示数据，再运行下面的命令。如果控件变了，先更新对应步骤。
 
-给任务改名时，除了修改输入步骤，也要更新后续 `within` 选择器中引用的旧名称。`within` 不会自动替换变量。保留旧名称可能导致重放停止，或误选同名的旧任务。
+给任务改名时，要同步修改字符串 `within` 选择器里的旧名称。源码开发版可以[用同一个变量关联输入和列表行](#用新数据重拍同一个故事)。
 
 ```bash
 tabretake run --config demo.json --readme --vertical
@@ -280,6 +280,9 @@ demo/
 在故事顶层添加 `"variables": { "task": "整理更新日志" }`，在 `type` 步骤填写
 `"value": "{{task}}"`。用 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`
 等待本轮结果。`matchText` 在选择器范围内精确匹配可见文本，也适用于 `drag` 和 `focus`。
+
+开发版的列表行可复用输入变量，例如 `{"action":"click","within":{"selector":".todo-list li","matchText":"{{task}}"},"role":"checkbox"}`。
+行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。选择器本身不替换变量。0.7.4 重放只支持字符串形式的行选择器。
 
 捕获列表控件时，`within` 保存所属条目的选择器。列表重排后，重放仍在该条目内查找控件。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
 `waitFor` 与 `focus` 的 `text` 字段同样支持变量。

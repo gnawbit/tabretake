@@ -209,9 +209,19 @@
           "minLength": 1
         },
         "within": {
-          "type": ["string", "null"],
-          "minLength": 1,
-          "description": "Unique containing item selector. Null flags a captured item that needs a stable identity before replay."
+          "oneOf": [
+            { "type": ["string", "null"], "minLength": 1 },
+            {
+              "type": "object",
+              "properties": {
+                "selector": { "type": "string", "pattern": "\\S" },
+                "matchText": { "type": "string", "pattern": "\\S" }
+              },
+              "required": ["selector", "matchText"],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Unique visible item selector, optionally filtered by exact visible descendant text. Null requires manual repair."
         },
         "strictTarget": {
           "type": "boolean",
@@ -309,7 +319,12 @@
           "if": { "required": ["within"] },
           "then": {
             "properties": { "action": { "enum": ["click", "dblclick", "type", "select", "hover", "focus", "drag"] } },
-            "anyOf": [{ "required": ["selector"] }, { "required": ["role", "name"] }, { "required": ["role", "text"] }]
+            "anyOf": [
+              { "required": ["selector"] },
+              { "required": ["role", "name"] },
+              { "required": ["role", "text"] },
+              { "required": ["role"], "properties": { "within": { "type": "object" } } }
+            ]
           }
         },
         {

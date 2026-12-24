@@ -27,6 +27,12 @@ tree. Use the supplied `selector` when the intended locator is uncertain.
 New captures avoid regenerated UUIDs in control locators. If an older story
 still uses one, re-capture or choose a stable label, name or item selector.
 
+In a development checkout, use a declared variable in `within.matchText` to select a
+row by exact visible descendant text, for example
+`{"action":"click","within":{"selector":"li","matchText":"{{task}}"},"role":"checkbox"}`.
+Keep selectors static and avoid positional selectors. Duplicate visible rows or
+controls stop replay. String selectors never expand variables.
+
 For repeated list controls, scope the action to a single item, for example
 `{ "action": "click", "within": "[data-id='alpha']", "role": "button", "name": "Open" }`.
 Replay requires exactly one visible item and control. A capture with no stable

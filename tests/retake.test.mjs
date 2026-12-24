@@ -60,3 +60,52 @@ test("record keeps action IDs and a separate checkpoint before the waitFor pause
   assert.ok(saved >= take.events[0].tEnd);
   assert.ok(take.duration * 1000 - saved >= 480);
 });
+
+const item = { selector: "li", matchText: "{{task}}" };
+const complete = { id: "complete", action: "click", role: "checkbox", within: item, pause: 0 };
+
+test("structured rows require declared variables, a selector and exact visible text", () => {
+  const story = { url: "https://example.com", steps: [complete] };
+  assert.deepEqual(inspectConfig(story).errors.map(e => e.path), ["/steps/0/within/matchText"]);
+  for (const within of [{}, { selector: "li" }, { ...item, matchText: " " }, { ...item, selector: "" }]) {
+    assert.equal(inspectConfig({ ...story, variables: { task: "one" }, steps: [{ ...complete, within }] }).ok, false);
+  }
+});
+
+test("new task text scopes a reordered row and duplicates stop before any click", async t => {
+  const app = await fixture(t, `<input id="task"><ul>
+    <li><span>Old</span><input type="checkbox"></li>
+    <li><span hidden>Target</span><input type="checkbox"></li>
+    </ul><output></output>
+    <script>
+      const list = document.querySelector("ul");
+      document.querySelector("#task").onkeydown = e => {
+        if (e.key !== "Enter") return;
+        const row = list.firstElementChild.cloneNode(true);
+        row.querySelector("span").textContent = e.target.value;
+        list.prepend(row);
+        list.append(list.firstElementChild);
+      };
+      list.onchange = e => document.querySelector("output").textContent =
+        "Done " + e.target.parentElement.querySelector("span").textContent;
+    </script>`);
+  const story = { variables: { task: "Old" }, steps: [
+    { action: "type", selector: "#task", value: "{{task}}", pause: 0 },
+    { action: "press", key: "Enter", pause: 0 },
+    complete,
+    { id: "done", action: "waitFor", text: "Done {{task}}", timeout: 2500, pause: 0 },
+  ] };
+  const name = "发布 'v2' \"[x]\" >> #old";
+  const take = await app.record(story, ["task=" + name]);
+  assert.deepEqual(inspectConfig(take).errors, []);
+  assert.equal(take.events[2].stepId, "complete");
+  assert.equal(take.config.steps[2].within.matchText, "{{task}}");
+  await assert.rejects(app.record(story, ["task= "]), { code: "INVALID_STORY_VARIABLE" });
+  await assert.rejects(app.record(story), { code: "TARGET_AMBIGUOUS" });
+  assert.deepEqual(JSON.parse(await readFile(path.join(app.out, "record.json"), "utf8")), take);
+  for (const within of [{ ...item, selector: "li:nth-child(1)" }, item]) {
+    const selector = within === item ? "input:nth-of-type(1)" : "input";
+    await assert.rejects(app.record({ variables: story.variables, steps: [{ ...complete, within, selector }] }),
+      { code: "CAPTURE_INCOMPLETE" });
+  }
+});

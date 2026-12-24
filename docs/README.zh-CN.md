@@ -95,7 +95,7 @@ TabRetake 在 Windows、macOS 和 Linux 上本地录制与渲染，可导出 16:
 | 演示手机端流程 | <a name="全屏竖屏视频"></a>[全屏竖屏、字幕与片尾卡](guide.zh-CN.md#guide-portrait) |
 | 突出操作结果 | [聚焦、缩放与字幕时长 `captionDuration`](guide.zh-CN.md#预览与聚焦) · <a name="主题预设与竖屏品牌配置"></a>[主题与边框](guide.zh-CN.md#guide-themes) |
 | 重拍后沿用剪辑点（开发版） | [步骤 ID 和结果时间](guide.zh-CN.md#retake-timing) |
-| 复用操作流程 | [变量](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
+| 复用操作流程 | [变量与动态行定位（开发版）](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
 | 剪辑已有 MP4 或 WebM | <a name="用已有录屏"></a>[在录屏上标出放大位置和字幕](guide.zh-CN.md#guide-existing-recording) |
 
 <a name="命令"></a>[命令速查](guide.zh-CN.md#guide-commands) · <a name="工作原理"></a>[工作原理](guide.zh-CN.md#guide-how-it-works) · [常见问题](guide.zh-CN.md#常见问题) · <a name="路线图"></a>[路线图](guide.zh-CN.md#guide-roadmap)
