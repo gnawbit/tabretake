@@ -293,6 +293,8 @@ demo/
 
 ### 重拍后沿用剪辑点
 
+开发版中，浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）和 `error.diagnostics.locator`。找不到控件或存在歧义时，诊断可提供匹配行数 `matchingRows` 和最多五个可见控件标签 `candidates`。对照页面确认后再修改定位，保留原 ID。重放前核对或重置应用状态。诊断内容可能含有私有数据。
+
 开发版可给关键步骤添加唯一的 `id`，例如 `save`。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
 异步结果可单独配置 `{"id":"saved","action":"waitFor","text":"保存成功"}`。按 `checkpoints[].stepId` 查找，用 `videoOffset + t / 1000` 得到检测到结果的时间。该标记不会新增镜头。
 [ID 格式与时间单位](../references/story.md#retake-timing)适用于源码版 CLI。正式版 0.7.4 不接受这些新字段。

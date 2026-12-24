@@ -283,6 +283,8 @@ repeatable flag. Use fictional values because demo data can appear in recordings
 
 ### Keep cuts aligned after a retake
 
+For a failed browser step, check `error.step.stepId` (when assigned) and `error.diagnostics.locator` in JSON. For missing or ambiguous targets, `matchingRows` can help narrow a row and `candidates` can show up to five visible control labels. Verify these hints against the page and keep the ID when editing the locator. Check or reset app state before replaying any actions. Treat diagnostic output as private.
+
 In a development checkout, give each important step a unique, stable `id` such as `save`.
 For a click, find that `stepId` in `record.json` under `events` and use `videoOffset + tEnd / 1000` for source seconds.
 For an asynchronous result, follow the click with a named `waitFor` and use its `checkpoints` entry with `videoOffset + t / 1000`.

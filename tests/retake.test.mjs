@@ -101,11 +101,43 @@ test("new task text scopes a reordered row and duplicates stop before any click"
   assert.equal(take.events[2].stepId, "complete");
   assert.equal(take.config.steps[2].within.matchText, "{{task}}");
   await assert.rejects(app.record(story, ["task= "]), { code: "INVALID_STORY_VARIABLE" });
-  await assert.rejects(app.record(story), { code: "TARGET_AMBIGUOUS" });
+  await assert.rejects(app.record(story), error => {
+    assert.equal(error.code, "TARGET_AMBIGUOUS");
+    assert.equal(error.step.stepId, "complete");
+    assert.equal(error.diagnostics.matchingRows, 2);
+    assert.deepEqual(error.diagnostics.candidates, []);
+    assert.equal(error.recovery.actionsExecuted, true);
+    assert.equal(error.recovery.command, undefined);
+    return true;
+  });
   assert.deepEqual(JSON.parse(await readFile(path.join(app.out, "record.json"), "utf8")), take);
   for (const within of [{ ...item, selector: "li:nth-child(1)" }, item]) {
     const selector = within === item ? "input:nth-of-type(1)" : "input";
     await assert.rejects(app.record({ variables: story.variables, steps: [{ ...complete, within, selector }] }),
       { code: "CAPTURE_INCOMPLETE" });
   }
+});
+
+test("renamed buttons report scoped alternatives without clicking, then keep their ID after repair", async t => {
+  const app = await fixture(t, `<button>Outside</button><input type="password" value="private-123">
+    <ul><li><span>Alpha</span>
+      <button hidden>Hidden</button><button onclick="document.querySelector('output').textContent='Complete'">Confirm</button>
+      <button>private-123</button>
+    </li></ul><output></output>`);
+  const click = { id: "save", action: "click", role: "button", name: "Save", strictTarget: true, pause: 0,
+    within: { selector: "li", matchText: "Alpha" }, timeout: 400 };
+  await assert.rejects(app.record({ steps: [click] }), error => {
+    assert.equal(error.step.stepId, "save");
+    assert.equal(error.diagnostics.locator.name, "Save");
+    assert.equal(error.diagnostics.matchingRows, 1);
+    assert.deepEqual(error.diagnostics.candidates, [{ role: "button", name: "Confirm" }]);
+    assert.equal(error.recovery, undefined);
+    assert.match(error.hint, /review/i);
+    return true;
+  });
+  const take = await app.record({ steps: [
+    { action: "wait", ms: 50 }, { ...click, name: "Confirm", timeout: 5000 },
+    { action: "waitFor", text: "Complete", timeout: 2500 },
+  ] });
+  assert.equal(take.events[0].stepId, "save");
 });

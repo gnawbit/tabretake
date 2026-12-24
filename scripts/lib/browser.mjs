@@ -469,6 +469,14 @@ export async function findFirstMatchingLocator(page, step) {
   return null;
 }
 
+export function visibleRow(page, step) {
+  const scope = resolveScope(page, step.frame);
+  const item = scope.locator(step.within.selector ?? step.within).filter({ visible: true });
+  if (!step.within.matchText) return item;
+  const text = page.getByText(step.within.matchText, { exact: true }).filter({ visible: true });
+  return item.filter({ has: text });
+}
+
 export async function resolveLocator(page, step, { timeout } = {}) {
   const budget = Math.max(0, Number(timeout ?? step.timeout ?? 0));
   const deadline = Date.now() + budget;
@@ -481,11 +489,7 @@ export async function resolveLocator(page, step, { timeout } = {}) {
       throw fail();
     }
     const scope = resolveScope(page, step.frame);
-    let item = scope.locator(rowSelector).filter({ visible: true });
-    if (step.within.matchText) {
-      const text = page.getByText(step.within.matchText, { exact: true }).filter({ visible: true });
-      item = item.filter({ has: text });
-    }
+    const item = visibleRow(page, step);
     let control = step.selector === ":scope" ? item : step.selector ? item.locator(step.selector)
       : item.getByRole(step.role, { name: step.name || step.text, exact: true });
     if (step.matchText) control = control.filter({ has: scope.getByText(step.matchText, { exact: true }) });

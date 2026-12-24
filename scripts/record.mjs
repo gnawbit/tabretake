@@ -34,7 +34,7 @@ import { collectStepFailureDiagnostics } from "./lib/diagnostics.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
 import { renderRecordCommand } from "./lib/replay-command.mjs";
 import { navigate } from "./lib/navigation.mjs";
-import { assertStoryComplete } from "./lib/story-preflight.mjs";
+import { assertStoryComplete, stepReference } from "./lib/story-preflight.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
 import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "./lib/result-focus.mjs";
@@ -499,7 +499,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
           clearTimeout(stopDiagnostics);
         }
         throw commandError(code, diag.messageSuffix ? `${baseMessage}\n${diag.messageSuffix}` : baseMessage, {
-          step: { index, action: step.action, path: `/steps/${index}` },
+          step: stepReference(step, index),
           ...(navigationError && error.status ? { status: error.status } : {}),
           diagnostics: diag.diagnostics,
           ...(recovery ? { recovery } : {}),

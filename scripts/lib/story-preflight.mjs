@@ -170,6 +170,10 @@ export function incompleteStoryHint(storyPath, entries = []) {
   return lines.join("\n");
 }
 
+export function stepReference(step, index) {
+  return { index, action: step.action, path: `/steps/${index}`, ...(step.id && { stepId: step.id }) };
+}
+
 export function assertStoryComplete(story, storyPath, { stage } = {}) {
   const incomplete = findIncompleteSteps(story);
   if (incomplete.length === 0) return story;
@@ -180,7 +184,7 @@ export function assertStoryComplete(story, storyPath, { stage } = {}) {
     : `Story contains ${incomplete.length} incomplete step(s) requiring manual completion (first at step ${first.index + 1}); replay stopped before running.`;
   throw commandError("CAPTURE_INCOMPLETE", message, {
     ...(stage ? { stage } : {}),
-    step: { index: first.index, action: first.step.action, path: `/steps/${first.index}` },
+    step: stepReference(first.step, first.index),
     hint: incompleteStoryHint(storyPath, incomplete),
   });
 }

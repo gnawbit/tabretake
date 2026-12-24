@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { findFirstMatchingLocator, resolveScope } from "./browser.mjs";
+import { findFirstMatchingLocator, resolveScope, visibleRow } from "./browser.mjs";
 
 const MAX_ARIA_CHARS = 12000;
 const MAX_FRAME_ARIA_CHARS = 6000;
@@ -214,7 +214,31 @@ function redactAriaSnapshot(tree, secrets) {
   return redactSecrets(sanitizeTextUrls(withoutLinkDestinations), secrets);
 }
 
-async function capturePageSnapshot(page, step, snapshotPath, meta) {
+// Read-only hints for a human or agent. Never feed alternatives into replay.
+async function repairHints(page, step, secrets) {
+  const hints = { candidates: [] };
+  const scope = step.within ? visibleRow(page, step) : resolveScope(page, step.frame);
+  if (step.within) {
+    hints.matchingRows = await scope.count();
+    if (hints.matchingRows !== 1) return hints;
+  }
+  const roles = step.role ? [step.role] : ["button", "link"];
+  for (const role of roles) {
+    if (!["button", "link", "checkbox", "radio", "tab", "menuitem", "switch"].includes(role)) continue;
+    const names = await scope.getByRole(role).filter({ visible: true }).evaluateAll(elements =>
+      elements.slice(0, 10).map(el =>
+        el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.innerText || ""));
+    for (const raw of names) {
+      if (secrets.some(secret => raw.includes(secret))) continue;
+      const name = sanitizeTextUrls(raw).replace(/\s+/g, " ").trim();
+      if (name && name.length <= 120) hints.candidates.push({ role, name });
+      if (hints.candidates.length === 5) return hints;
+    }
+  }
+  return hints;
+}
+
+async function passwordValues(page, step) {
   const pageSecrets = await page.evaluate(() =>
     [...document.querySelectorAll('input[type="password"]')].map((el) => el.value).filter(Boolean),
   ).catch(() => []);
@@ -224,8 +248,10 @@ async function capturePageSnapshot(page, step, snapshotPath, meta) {
       (els) => els.map((el) => el.value).filter(Boolean),
     ).catch(() => [])
     : [];
-  const secrets = [...new Set([...pageSecrets, ...frameSecrets])];
+  return [...new Set([...pageSecrets, ...frameSecrets])];
+}
 
+async function capturePageSnapshot(page, step, snapshotPath, meta, secrets) {
   const rawAriaTree = await page.ariaSnapshot({ timeout: 3000 }).catch(() => "");
   const frameBodyLocator = step.frame ? resolveScope(page, step.frame).locator("body") : null;
   const rawFrameTree = frameBodyLocator && (await frameBodyLocator.count().catch(() => 0)) > 0
@@ -329,6 +355,11 @@ function buildDiagnosticHint(
     }
   }
 
+  if (diagnostics.matchingRows !== undefined && diagnostics.matchingRows !== 1) {
+    lead += ` Found ${diagnostics.matchingRows} visible rows. Check the item text and narrow within to one row.`;
+  } else if (diagnostics.candidates?.length) {
+    lead += " Review diagnostics.candidates against the app before editing the locator. Preserve any existing step ID.";
+  }
   const saved = [
     diagnostics.snapshotPath ? `snapshot: ${diagnostics.snapshotPath}` : null,
     diagnostics.screenshotPath ? `screenshot: ${diagnostics.screenshotPath}` : null,
@@ -371,18 +402,23 @@ export async function collectStepFailureDiagnostics({
   const snapshotTarget = path.join(diagnosticsDir, `${prefix}-snapshot.txt`);
   const screenshotTarget = path.join(diagnosticsDir, `${prefix}-failure.png`);
 
+  const secrets = await passwordValues(page, step);
+  const hints = ["TARGET_NOT_FOUND", "TARGET_AMBIGUOUS"].includes(code) && !page.isClosed()
+    ? await repairHints(page, step, secrets).catch(() => ({}))
+    : {};
   const snapshotPath = page.isClosed() ? null : await capturePageSnapshot(page, step, snapshotTarget, {
     stepIndex: index,
     action: step.action,
     locator,
     page: pageInfo,
     viewport: view,
-  });
+  }, secrets);
   const screenshotPath = page.isClosed() ? null : await page.screenshot({ path: screenshotTarget, timeout: 3000 })
     .then(() => screenshotTarget)
     .catch(() => null);
 
   const diagnostics = {
+    ...hints,
     stepIndex: index,
     action: step.action,
     locator,

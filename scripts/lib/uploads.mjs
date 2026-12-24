@@ -1,5 +1,6 @@
 import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
+import { stepReference } from "./story-preflight.mjs";
 import { commandError } from "./report.mjs";
 
 // Apply the same rules on every OS so a shared story stays portable.
@@ -13,7 +14,7 @@ export async function prepareUploads(steps, configPath, allowed = []) {
   for (const [index, step] of steps.entries()) {
     if (step.action !== "upload" || files.has(step.file)) continue;
     const fail = (code, message, hint) => commandError(code, message, {
-      step: { index, action: "upload", path: "/steps/" + index }, hint,
+      step: stepReference(step, index), hint,
     });
     if (!isUploadPath(step.file) || !allowed.includes(step.file)) {
       throw fail("UPLOAD_NOT_ALLOWED", "The story requested an unapproved file.",
