@@ -65,7 +65,7 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 [改版前](examples/2048/before.mp4) · [改版后](examples/2048/after.mp4) · [在线教程](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [复现两次录制](examples/2048/README.md)
 
-如果旧故事使用了每次刷新都会变化的 UUID，请重新捕获或改用稳定的名称或标签。重拍自己的应用时，在原地址启动新版本，重置演示数据。如果控件改了名，先更新引用它的步骤。带 `strictTarget: true` 的步骤要求精确匹配唯一可见目标，出现同名重复项时会以 `TARGET_AMBIGUOUS` 停止。用新目录保存成片，即可保留上一版。
+如果旧故事使用了每次刷新都会变化的 UUID，请重新捕获或改用稳定的名称或标签。重拍自己的应用时，在原地址启动新版本，重置演示数据。如果控件改了名，先更新引用它的步骤。带 `strictTarget: true` 的步骤要求精确匹配唯一可见目标，出现同名重复项时会以 `TARGET_AMBIGUOUS` 停止。开发版中，有 `id` 的控件操作默认启用 `strictTarget`，带 ID 的 `waitFor` 按文本或选择器等待时要求唯一可见结果。用新目录保存成片，即可保留上一版。
 
 ```bash
 tabretake run --config demo.json --readme --vertical --out take-2

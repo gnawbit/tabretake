@@ -291,6 +291,8 @@ Compare `original/clip.mp4` with `revised/clip.mp4` inside the new `demo-pipelin
 For a failed browser step, check `error.step.stepId` (when assigned) and `error.diagnostics.locator` in JSON. For missing or ambiguous targets, `matchingRows` can help narrow a row and `candidates` can show up to five visible control labels. Verify these hints against the page and keep the ID when editing the locator. Check or reset app state before replaying any actions. Treat diagnostic output as private.
 
 In a development checkout, give each important step a unique, stable `id` such as `save`.
+Targeting actions with an `id` default to `strictTarget: true`. Explicit `false` restores legacy matching outside `within`. A named `waitFor` takes one condition (`url`, exact `text` or `selector` with optional `matchText`). Text and selector checks require one visible match.
+
 For a click, find that `stepId` in `record.json` under `events` and use `videoOffset + tEnd / 1000` for source seconds.
 For an asynchronous result, follow the click with a named `waitFor` and use its `checkpoints` entry with `videoOffset + t / 1000`.
 See [timing and ID rules](../references/story.md#retake-timing). Use the checkout CLI for these stories. The 0.7.4 release rejects the new fields.

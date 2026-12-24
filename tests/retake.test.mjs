@@ -141,3 +141,27 @@ test("renamed buttons report scoped alternatives without clicking, then keep the
   ] });
   assert.equal(take.events[0].stepId, "save");
 });
+
+test("named actions default to exact unique controls and leave legacy matching intact", async t => {
+  const app = await fixture(t, `<button>Save draft</button><button>Go</button><button>Go</button>`);
+  const step = { action: "click", role: "button", name: "Save", pause: 0 };
+  const click = { ...step, id: "submit", timeout: 1200 };
+  await assert.rejects(app.record({ steps: [click] }), { code: "TARGET_NOT_FOUND" });
+  await assert.rejects(app.record({ steps: [{ ...click, name: "Go" }] }), { code: "TARGET_AMBIGUOUS" });
+  await assert.rejects(app.record({ steps: [{ ...click, selector: "button:nth-child(1)" }] }),
+    { code: "CAPTURE_INCOMPLETE" });
+  const take = await app.record({ steps: [step, { ...click, strictTarget: false, timeout: 5000 }] });
+  assert.equal(take.events.length, 2);
+});
+
+test("named waits never mark partial or ambiguous results as successful", async t => {
+  const app = await fixture(t, "<output>Not saved</output><p>Done</p><p>Done</p>");
+  const wait = { action: "waitFor", id: "saved", text: "Saved", timeout: 600, pause: 0 };
+  await assert.rejects(app.record({ steps: [wait] }), { code: "STEP_TIMEOUT" });
+  await assert.rejects(app.record({ steps: [{ ...wait, text: "Done" }] }), { code: "TARGET_AMBIGUOUS" });
+  for (const extra of [{ selector: "output" }, { url: "**/*" }]) {
+    assert.equal(inspectConfig({ url: "https://example.com", steps: [{ ...wait, ...extra }] }).ok, false);
+  }
+  const take = await app.record({ steps: [{ action: "waitFor", text: "Saved", pause: 0 }] });
+  assert.equal(take.checkpoints?.length ?? 0, 0);
+});

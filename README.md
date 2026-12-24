@@ -57,7 +57,7 @@ In 2048, **New Game** moved from below the instructions to the right. The same [
 
 [Before](docs/examples/2048/before.mp4) · [After](docs/examples/2048/after.mp4) · [Read the tutorial](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [Reproduce both takes](docs/examples/2048/README.md)
 
-If an old story targets a regenerated UUID, re-capture the flow or replace the selector with a stable name or label. For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. Keep the original export by writing to a new directory.
+If an old story targets a regenerated UUID, re-capture the flow or replace the selector with a stable name or label. For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. In the development build, targeting steps with an `id` default to `strictTarget: true`. Named `waitFor` steps require a unique visible result for text or selector checks. Keep the original export by writing to a new directory.
 
 ```bash
 tabretake run --config demo.json --readme --vertical --out take-2

@@ -8,6 +8,10 @@ include dots and hyphens. Keep IDs independent of labels, positions and input va
 For example, pair `{"id":"save","action":"click","role":"button","name":"Save","pause":0}`
 with `{"id":"saved","action":"waitFor","text":"Profile saved"}`.
 
+Targeting actions with IDs default to `strictTarget: true`. For a named `waitFor`,
+choose one condition (`url`, exact `text` or `selector` with optional `matchText`).
+Text and selector conditions require one visible match.
+
 In `record.json`, match by `stepId`. For a click, use `events[].tEnd` in milliseconds
 from timeline start. For an identified `waitFor`, `goto`, `wait` or `screenshot`,
 use `checkpoints[].t` on the same clock, sampled after completion and before

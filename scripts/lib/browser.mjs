@@ -6,7 +6,7 @@ import { chromium, errors } from "playwright";
 import { getFfmpegPath } from "./ffmpeg.mjs";
 import { navigate } from "./navigation.mjs";
 import { commandError } from "./report.mjs";
-import { hasLegacyPositionalItemSelector, hasPositionalNthSelector } from "./story-preflight.mjs";
+import { hasLegacyPositionalItemSelector, hasPositionalNthSelector, usesStrictTarget } from "./story-preflight.mjs";
 import { VALID_BROWSERS, findSystemBrowser } from "./system-browser.mjs";
 import { hexToRgb } from "./themes.mjs";
 import { waitForEnter } from "./tty.mjs";
@@ -361,7 +361,7 @@ function isStrictModeViolation(error) {
   return /strict mode violation/i.test(String(error?.message || error || ""));
 }
 
-async function runWithStrictGuard(fn) {
+export async function runWithStrictGuard(fn) {
   try {
     return await fn();
   } catch (error) {
@@ -405,7 +405,7 @@ function buildStrictLocatorCandidates(page, step) {
 }
 
 export function buildLocatorCandidates(page, step) {
-  if (step.strictTarget) return buildStrictLocatorCandidates(page, step);
+  if (usesStrictTarget(step)) return buildStrictLocatorCandidates(page, step);
   const scope = resolveScope(page, step.frame);
   if (step.matchText) {
     const visibleText = scope.getByText(step.matchText, { exact: true }).filter({ visible: true });
@@ -442,7 +442,7 @@ async function sleep(ms) {
 
 export async function findFirstMatchingLocator(page, step) {
   if ("within" in step) return resolveLocator(page, step, { timeout: 0 }).catch(() => null);
-  if (step.strictTarget) {
+  if (usesStrictTarget(step)) {
     if (hasPositionalNthSelector(step.selector)) return null;
     for (const locator of buildStrictLocatorCandidates(page, step)) {
       try {
@@ -485,7 +485,7 @@ export async function resolveLocator(page, step, { timeout } = {}) {
     const fail = () => commandError("TARGET_AMBIGUOUS", "Cannot identify one list item and control. Set within to a stable item selector and check the control inside it.");
     if (!step.within) throw fail();
     const rowSelector = step.within.selector ?? step.within;
-    if ((step.strictTarget || step.within.selector) && (hasPositionalNthSelector(rowSelector) || hasPositionalNthSelector(step.selector))) {
+    if ((usesStrictTarget(step) || step.within.selector) && (hasPositionalNthSelector(rowSelector) || hasPositionalNthSelector(step.selector))) {
       throw fail();
     }
     const scope = resolveScope(page, step.frame);
@@ -522,7 +522,7 @@ export async function resolveLocator(page, step, { timeout } = {}) {
   if (hasLegacyPositionalItemSelector(step.selector)) {
     throw commandError("TARGET_AMBIGUOUS", "This story identifies a list item by its position. Recapture the step or specify within and a control relative to it.");
   }
-  if (step.strictTarget) {
+  if (usesStrictTarget(step)) {
     if (hasPositionalNthSelector(step.selector)) {
       throw strictTargetAmbiguousError(
         "This strictTarget step uses a positional selector. Use an exact accessible name, a stable selector, or within.",

@@ -27,6 +27,7 @@ import {
   openRecordedPage,
   resolveLocator,
   resolveScope,
+  runWithStrictGuard,
   selectOption,
 } from "./lib/browser.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
@@ -389,9 +390,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
                 ? buildLocatorCandidates(page, step)[0]
                 : step.selector
                   ? scope.locator(step.selector)
-                  : scope.getByText(step.text, { exact: false })).filter({ visible: true });
-              if (step.matchText) resolvedLocator = target.first();
-              await target.first().waitFor({ state: "visible", timeout: waitTimeout });
+                  : scope.getByText(step.text, { exact: Boolean(step.id) })).filter({ visible: true });
+              const condition = step.id ? target : target.first();
+              if (step.matchText || step.id) resolvedLocator = condition;
+              await runWithStrictGuard(() => condition.waitFor({ state: "visible", timeout: waitTimeout }));
               if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
             }
             checkpoint();

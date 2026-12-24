@@ -225,7 +225,7 @@
         },
         "strictTarget": {
           "type": "boolean",
-          "description": "Require one unique visible exact target match and stop with TARGET_AMBIGUOUS on ambiguity instead of falling back to partial matching or the first match."
+          "description": "Defaults to true for actions with an ID. Require one unique visible exact target match and stop with TARGET_AMBIGUOUS on ambiguity instead of falling back to partial matching or the first match."
         },
         "role": {
           "type": "string",
@@ -452,6 +452,14 @@
             }
           },
           "then": {
+            "if": { "required": ["id"] },
+            "then": {
+              "oneOf": [
+                { "required": ["url"] },
+                { "required": ["selector"] },
+                { "required": ["text"] }
+              ]
+            },
             "anyOf": [
               {
                 "required": [

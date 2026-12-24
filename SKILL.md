@@ -43,7 +43,9 @@ Set `captionDuration` on a step, mark or timeline event
 to specify a positive hold in seconds (default 2.8). A new caption or the clip
 end cuts it short. This does not delay the next action. Exported MP4s are silent.
 In a development checkout with step IDs, keep each optional `id` stable when editing
-a step. Use `events[].stepId` for clicks and `checkpoints[].stepId` for a successful
+a step. Targeting actions with IDs default to `strictTarget: true`. For a named
+`waitFor`, use one condition (URL, exact text or selector with optional `matchText`).
+Text and selector checks require one visible match. Use `events[].stepId` for clicks and `checkpoints[].stepId` for a successful
 `waitFor` in record.json. See [story timing](references/story.md#retake-timing).
 In a source checkout with the example present, run `node examples/video-pipeline/demo.mjs`
 to compare two local takes cut with the same IDs. These fields are unavailable in 0.7.4.

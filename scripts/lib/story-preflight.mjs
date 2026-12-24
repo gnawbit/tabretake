@@ -81,8 +81,12 @@ function hasNullWithin(step) {
   );
 }
 
+export function usesStrictTarget(step) {
+  return step.strictTarget ?? (Boolean(step.id) && LOCATOR_ACTIONS.has(step.action));
+}
+
 function hasStrictPositionalSelector(step) {
-  if (!step?.strictTarget && !step?.within?.selector) return false;
+  if (!usesStrictTarget(step) && !step.within?.selector) return false;
   return hasPositionalNthSelector(step.selector) || hasPositionalNthSelector(step.within?.selector ?? step.within);
 }
 
