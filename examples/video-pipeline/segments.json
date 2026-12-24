@@ -1,0 +1,4 @@
+[
+  { "stepId": "save", "before": 0.7, "after": 0.3 },
+  { "stepId": "saved", "before": 0.2, "after": 1.3 }
+]

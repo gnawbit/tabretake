@@ -293,6 +293,11 @@ demo/
 
 ### 重拍后沿用剪辑点
 
+在已安装依赖和浏览器的开发分支根目录运行 `node examples/video-pipeline/demo.mjs`。
+[示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页，第二版增加存草稿步骤、改名保存按钮并推迟结果出现时间。
+两版共用一份[剪辑配置](../examples/video-pipeline/segments.json)，按步骤 ID 指定前后各保留几秒。
+在新建的 `demo-pipeline-*` 目录对比 `original/clip.mp4` 和 `revised/clip.mp4`。示例依赖仓库内的 FFmpeg 工具代码，需在源码目录运行。
+
 开发版中，浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）和 `error.diagnostics.locator`。找不到控件或存在歧义时，诊断可提供匹配行数 `matchingRows` 和最多五个可见控件标签 `candidates`。对照页面确认后再修改定位，保留原 ID。重放前核对或重置应用状态。诊断内容可能含有私有数据。
 
 开发版可给关键步骤添加唯一的 `id`，例如 `save`。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
@@ -674,7 +679,7 @@ Linux 用 Noto Sans CJK。`doctor` 会检查。
 
 ## 路线图
 
-目前优先验证镜头稳定性、手机画面中的字幕位置和编码速度。重拍方面，计划探索如何让后续定位跟随输入值变化，以及如何在多个故事间复用步骤。这些方向尚未确定发布日期。
+目前优先验证镜头稳定性、手机画面中的字幕位置和编码速度。重拍方面，计划探索在捕获时自动关联输入值与后续定位，以及在多个故事间复用步骤。这些方向尚未确定发布日期。
 
 ## 参与贡献
 

@@ -86,7 +86,7 @@ TabRetake records and renders locally on Windows, macOS and Linux. Export silent
 | Fit a GIF into your README | [Size limits, review frames and embed code](docs/guide.md#publish-a-readme-gif) |
 | Show a mobile flow | <a name="fullscreen-portrait-video"></a>[Fullscreen portrait video, captions and end cards](docs/guide.md#guide-portrait) |
 | Direct attention to a result | [Focus, zoom and `captionDuration`](docs/guide.md#preview-and-focus) · <a name="theme-presets--vertical-branding"></a>[Themes and frames](docs/guide.md#guide-themes) |
-| Keep cuts aligned after a retake (development build) | [Step IDs and result times](docs/guide.md#retake-timing) |
+| Keep cuts aligned after a retake (development build) | [Step IDs, result times and FFmpeg example](docs/guide.md#retake-timing) |
 | Reuse a workflow | [Variables and dynamic rows (development build)](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
 | Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#guide-existing-recording) |
 

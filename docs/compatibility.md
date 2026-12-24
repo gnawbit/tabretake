@@ -7,6 +7,13 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 * **v0.4.0 and later**: Package `@gnawbit/tabretake`, CLI command `tabretake`, Agent Skill `tabretake`.
 * **v0.3.3 and earlier**: Formerly published as `demo-reel`. Existing `.json` story files work unchanged with `tabretake`.
 
+## Development checkout
+
+Step IDs, structured `within` filters and timeline checkpoints require the
+development CLI. Version 0.7.4 rejects the extra fields. This checkout still
+reads [older stories](guide.md#reuse-a-story-with-fresh-data) and timelines.
+Use explicit IDs for [cuts across retakes](guide.md#retake-timing).
+
 ## Behavioral Changes by Release
 
 * **v0.7.4** — Portrait browser recordings with automatic framing and no vertical settings now fit inside the portrait canvas on re-render. For the earlier card and title, set `vertical.layout` to `"card"` in a story or `config.vertical.layout` in a saved timeline. Imported videos with marks retain the card by default. Re-capture interactions to replace generated UUID locators in old stories.

@@ -273,7 +273,7 @@ The row must contain a visible descendant with that exact text. Replay requires 
 
 Captured list controls use `within` to identify the item after reordering. Recapture older steps that rely on row numbers or supply a stable item selector.
 
-`matchText` matches exact visible text within the given selector and also works with
+A step’s top-level `matchText` matches exact visible text within the given selector and also works with
 `drag` and `focus`. `waitFor` and `focus` also support variables in `text`.
 Use `tabretake run --config demo.json --var "task=Review the changelog" --out take-2`
 to override the default for one take. `preview` and `record` accept the same
@@ -282,6 +282,11 @@ repeatable flag. Use fictional values because demo data can appear in recordings
 <a name="retake-timing"></a>
 
 ### Keep cuts aligned after a retake
+
+From the development checkout with dependencies and a browser installed, run `node examples/video-pipeline/demo.mjs`.
+The [example](../examples/video-pipeline/demo.mjs) records a local fictional profile twice. The second page adds a draft button, renames Save and delays the result.
+Both takes use the same [segment list](../examples/video-pipeline/segments.json). Each segment specifies seconds before and after a step ID.
+Compare `original/clip.mp4` with `revised/clip.mp4` inside the new `demo-pipeline-*` directory. The example uses the repository’s FFmpeg helpers.
 
 For a failed browser step, check `error.step.stepId` (when assigned) and `error.diagnostics.locator` in JSON. For missing or ambiguous targets, `matchingRows` can help narrow a row and `candidates` can show up to five visible control labels. Verify these hints against the page and keep the ID when editing the locator. Check or reset app state before replaying any actions. Treat diagnostic output as private.
 
@@ -710,8 +715,8 @@ are yours or licensed.
 ## Roadmap
 
 We plan to evaluate camera stability, caption placement on phones and encoding
-speed. For retakes, we’re exploring how to reuse a changed value in later
-locators and share steps across stories. No release dates are set.
+speed. For retakes, we’re exploring automatic variable binding during capture
+and sharing steps across stories. No release dates are set.
 
 ## Contributing
 
