@@ -229,8 +229,8 @@ async function repairHints(page, step, secrets) {
       elements.slice(0, 10).map(el =>
         el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.innerText || ""));
     for (const raw of names) {
-      if (secrets.some(secret => raw.includes(secret))) continue;
       const name = sanitizeTextUrls(raw).replace(/\s+/g, " ").trim();
+      if (secrets.some(secret => raw.includes(secret) || name.includes(secret))) continue;
       if (name && name.length <= 120) hints.candidates.push({ role, name });
       if (hints.candidates.length === 5) return hints;
     }
@@ -238,17 +238,12 @@ async function repairHints(page, step, secrets) {
   return hints;
 }
 
-async function passwordValues(page, step) {
-  const pageSecrets = await page.evaluate(() =>
-    [...document.querySelectorAll('input[type="password"]')].map((el) => el.value).filter(Boolean),
-  ).catch(() => []);
-  const framePasswordLocator = step.frame ? resolveScope(page, step.frame).locator('input[type="password"]') : null;
-  const frameSecrets = framePasswordLocator && (await framePasswordLocator.count().catch(() => 0)) > 0
-    ? await framePasswordLocator.evaluateAll(
-      (els) => els.map((el) => el.value).filter(Boolean),
-    ).catch(() => [])
-    : [];
-  return [...new Set([...pageSecrets, ...frameSecrets])];
+async function passwordValues(page) {
+  // Match the open shadow roots and frames exposed by Playwright snapshots.
+  const values = await Promise.all(page.frames().map(frame =>
+    frame.locator('input[type="password"]').evaluateAll(els => els.map(el => el.value).filter(Boolean))));
+  const secrets = values.flat().flatMap(value => [value, value.replace(/\s+/g, " ").trim()]);
+  return [...new Set(secrets.filter(Boolean))];
 }
 
 async function capturePageSnapshot(page, step, snapshotPath, meta, secrets) {
@@ -402,11 +397,11 @@ export async function collectStepFailureDiagnostics({
   const snapshotTarget = path.join(diagnosticsDir, `${prefix}-snapshot.txt`);
   const screenshotTarget = path.join(diagnosticsDir, `${prefix}-failure.png`);
 
-  const secrets = await passwordValues(page, step);
-  const hints = ["TARGET_NOT_FOUND", "TARGET_AMBIGUOUS"].includes(code) && !page.isClosed()
+  const secrets = await passwordValues(page).catch(() => null);
+  const hints = secrets && ["TARGET_NOT_FOUND", "TARGET_AMBIGUOUS"].includes(code) && !page.isClosed()
     ? await repairHints(page, step, secrets).catch(() => ({}))
     : {};
-  const snapshotPath = page.isClosed() ? null : await capturePageSnapshot(page, step, snapshotTarget, {
+  const snapshotPath = !secrets || page.isClosed() ? null : await capturePageSnapshot(page, step, snapshotTarget, {
     stepIndex: index,
     action: step.action,
     locator,

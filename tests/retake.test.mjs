@@ -165,3 +165,19 @@ test("named waits never mark partial or ambiguous results as successful", async 
   const take = await app.record({ steps: [{ action: "waitFor", text: "Saved", pause: 0 }] });
   assert.equal(take.checkpoints?.length ?? 0, 0);
 });
+
+test("repair candidates and snapshots omit mirrored passwords from open shadow roots and frames", async t => {
+  const app = await fixture(t, `<div id="widget"></div>
+    <iframe srcdoc='<input type="password" value="frame-pass">'></iframe>
+    <button>frame-pass</button><button>Try again</button>
+    <script>
+      document.querySelector("#widget").attachShadow({ mode: "open" }).innerHTML =
+        '<input type="password" value="shadow   pass"><button>shadow pass</button>';
+    </script>`);
+  const step = { id: "save", action: "click", role: "button", name: "Missing", timeout: 500 };
+  const error = await app.record({ steps: [step] }).catch(e => e);
+  assert.equal(error.code, "TARGET_NOT_FOUND");
+  assert.deepEqual(error.diagnostics.candidates, [{ role: "button", name: "Try again" }]);
+  const snapshot = await readFile(error.diagnostics.snapshotPath, "utf8");
+  assert.doesNotMatch(snapshot, /shadow\s+pass|frame-pass/);
+});
