@@ -25,3 +25,12 @@ test("unsafe or missing cuts stop before encoding", () => {
   assert.throws(() => ranges(take, [{ ...save, after: "1" }], 6), /Invalid duration/);
   assert.throws(() => ranges({ ...take, events: [...take.events, take.events[1]] }, [save], 6), /unique/);
 });
+
+test("source padding cannot extend a declared timeline or hide invalid step times", () => {
+  const record = { ...take, duration: 3 };
+  assert.throws(() => ranges({ ...record, duration: 2 }, [save], 6), /checkpoints\/0\/t/);
+  assert.throws(() => ranges({ ...record, checkpoints: [], duration: 0.95 }, [save], 6), /events\/1\/tEnd/);
+  assert.throws(() => ranges(record, [{ ...save, stepId: "saved" }], 6), /outside recording/);
+  assert.throws(() => ranges(record, [save], NaN), /duration/);
+  assert.deepEqual(ranges(record, [{ ...save, after: 2 }], 6), [{ stepId: "save", start: 2, end: 4.5 }]);
+});

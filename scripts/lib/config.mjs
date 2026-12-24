@@ -61,9 +61,17 @@ export function inspectConfig(config, { kind } = {}) {
     if (kind === "record") {
       // IDs in the source story and the emitted timeline belong to separate namespaces.
       stepIds.clear();
-      config.checkpoints?.forEach((point, i) => checkId(point.stepId, `/checkpoints/${i}/stepId`));
+      function checkAnchor(point, path) {
+        if (!point.stepId) return;
+        checkId(point.stepId, `${path}/stepId`);
+        const key = point.tEnd === undefined ? "t" : "tEnd";
+        if (duration !== undefined && point[key] / 1000 > duration) {
+          errors.push({ code: "INVALID_CONFIG", path: `${path}/${key}`, message: "Step time exceeds timeline duration." });
+        }
+      }
+      config.checkpoints?.forEach((point, i) => checkAnchor(point, `/checkpoints/${i}`));
       config.events.forEach((event, index) => {
-        checkId(event.stepId, `/events/${index}/stepId`);
+        checkAnchor(event, `/events/${index}`);
         if (event.tEnd !== undefined && event.tEnd < event.t) errors.push({
           code: "INVALID_CONFIG", path: `/events/${index}/tEnd`, message: "must be at least t",
           hint: "Use milliseconds for both event timestamps.",

@@ -5,7 +5,9 @@ import { ffmpeg, probeVideoMeta } from "../../scripts/lib/ffmpeg.mjs";
 // Only explicit IDs identify cuts. The CLI schema also checks for duplicate IDs.
 export function ranges(record, segments, duration) {
   assertConfig(record, { kind: "record" });
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error("Invalid source duration");
   const offset = record.videoOffset ?? 0;
+  const limit = Math.min(duration, offset + (record.duration ?? Infinity));
   const points = new Map();
   for (const event of record.events) {
     if (event.stepId) points.set(event.stepId, event.tEnd ?? event.t);
@@ -21,7 +23,8 @@ export function ranges(record, segments, duration) {
     const anchor = offset + points.get(stepId) / 1000;
     const start = anchor - before;
     const end = anchor + after;
-    if (start < offset || end > duration) throw new Error(`Segment outside recording: ${stepId}`);
+    // Allow sub-microsecond rounding at the exact boundary of a trim.
+    if (start < offset - 1e-7 || end > limit + 1e-7) throw new Error(`Segment outside recording: ${stepId}`);
     return { stepId, start, end };
   });
 }
