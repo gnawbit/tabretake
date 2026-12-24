@@ -393,7 +393,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
                   : scope.getByText(step.text, { exact: Boolean(step.id) })).filter({ visible: true });
               const condition = step.id ? target : target.first();
               if (step.matchText || step.id) resolvedLocator = condition;
-              await runWithStrictGuard(() => condition.waitFor({ state: "visible", timeout: waitTimeout }));
+              await runWithStrictGuard(
+                () => condition.waitFor({ state: "visible", timeout: waitTimeout }),
+                "Multiple visible results match this waitFor step. Use a unique selector or more specific exact text.",
+              );
               if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
             }
             checkpoint();

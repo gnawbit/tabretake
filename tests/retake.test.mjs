@@ -155,10 +155,20 @@ test("named actions default to exact unique controls and leave legacy matching i
 });
 
 test("named waits never mark partial or ambiguous results as successful", async t => {
-  const app = await fixture(t, "<output>Not saved</output><p>Done</p><p>Done</p>");
+  const app = await fixture(t, "<output>Not saved</output><p>Done</p><p>Done</p><button>Save</button>");
   const wait = { action: "waitFor", id: "saved", text: "Saved", timeout: 600, pause: 0 };
-  await assert.rejects(app.record({ steps: [wait] }), { code: "STEP_TIMEOUT" });
-  await assert.rejects(app.record({ steps: [{ ...wait, text: "Done" }] }), { code: "TARGET_AMBIGUOUS" });
+  await assert.rejects(app.record({ steps: [wait] }), error => {
+    assert.equal(error.code, "STEP_TIMEOUT");
+    assert.equal(error.diagnostics.resolved, null);
+    return true;
+  });
+  await assert.rejects(app.record({ steps: [{ ...wait, text: "Done" }] }), error => {
+    assert.equal(error.code, "TARGET_AMBIGUOUS");
+    assert.match(error.message, /waitFor/);
+    assert.doesNotMatch(error.message, /strictTarget|within/);
+    assert.equal(error.diagnostics.candidates, undefined);
+    return true;
+  });
   for (const extra of [{ selector: "output" }, { url: "**/*" }]) {
     assert.equal(inspectConfig({ url: "https://example.com", steps: [{ ...wait, ...extra }] }).ok, false);
   }

@@ -80,7 +80,10 @@ async function findOuterOverlay(page, box) {
 
 async function inspectTargetAndOcclusion(page, step, resolvedLocator) {
   let target = null;
-  if (resolvedLocator && (await resolvedLocator.count().catch(() => 0)) > 0) {
+  if (step.action === "waitFor" && step.id) {
+    // A checkpoint must never diagnose a partial match as its result.
+    target = resolvedLocator;
+  } else if (resolvedLocator && (await resolvedLocator.count().catch(() => 0)) > 0) {
     target = resolvedLocator;
   } else if (step.selector || step.role || step.name || step.text) {
     target = await findFirstMatchingLocator(page, step).catch(() => null);
@@ -398,7 +401,7 @@ export async function collectStepFailureDiagnostics({
   const screenshotTarget = path.join(diagnosticsDir, `${prefix}-failure.png`);
 
   const secrets = await passwordValues(page).catch(() => null);
-  const hints = secrets && ["TARGET_NOT_FOUND", "TARGET_AMBIGUOUS"].includes(code) && !page.isClosed()
+  const hints = secrets && step.action !== "waitFor" && ["TARGET_NOT_FOUND", "TARGET_AMBIGUOUS"].includes(code) && !page.isClosed()
     ? await repairHints(page, step, secrets).catch(() => ({}))
     : {};
   const snapshotPath = !secrets || page.isClosed() ? null : await capturePageSnapshot(page, step, snapshotTarget, {

@@ -361,12 +361,12 @@ function isStrictModeViolation(error) {
   return /strict mode violation/i.test(String(error?.message || error || ""));
 }
 
-export async function runWithStrictGuard(fn) {
+export async function runWithStrictGuard(fn, ambiguityMessage) {
   try {
     return await fn();
   } catch (error) {
     if (isStrictModeViolation(error)) {
-      const ambiguous = strictTargetAmbiguousError();
+      const ambiguous = strictTargetAmbiguousError(ambiguityMessage);
       if (error?.actionExecuted) ambiguous.actionExecuted = true;
       if (error?.actionMayHaveExecuted) ambiguous.actionMayHaveExecuted = true;
       if (error?.clickAttempted) ambiguous.clickAttempted = true;
