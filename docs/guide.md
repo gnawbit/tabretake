@@ -275,6 +275,15 @@ Use `tabretake run --config demo.json --var "task=Review the changelog" --out ta
 to override the default for one take. `preview` and `record` accept the same
 repeatable flag. Use fictional values because demo data can appear in recordings and diagnostics.
 
+<a name="retake-timing"></a>
+
+### Keep cuts aligned after a retake
+
+In a development checkout, give each important step a unique, stable `id` such as `save`.
+For a click, find that `stepId` in `record.json` under `events` and use `videoOffset + tEnd / 1000` for source seconds.
+For an asynchronous result, follow the click with a named `waitFor` and use its `checkpoints` entry with `videoOffset + t / 1000`.
+See [timing and ID rules](../references/story.md#retake-timing). Use the checkout CLI for these stories. The 0.7.4 release rejects the new fields.
+
 ### Preview and focus
 
 Run `tabretake preview --config demo.json` to execute the story in a visible

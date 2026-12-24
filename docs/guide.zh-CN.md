@@ -286,6 +286,14 @@ demo/
 运行 `tabretake run --config demo.json --var "task=检查发布清单" --out take-2`，即可仅在本轮覆盖默认值。
 `preview` 和 `record` 也可以重复传入 `--var`。请用虚构数据，演示值可能出现在录像和诊断中。
 
+<a name="retake-timing"></a>
+
+### 重拍后沿用剪辑点
+
+开发版可给关键步骤添加唯一的 `id`，例如 `save`。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
+异步结果可单独配置 `{"id":"saved","action":"waitFor","text":"保存成功"}`。按 `checkpoints[].stepId` 查找，用 `videoOffset + t / 1000` 得到检测到结果的时间。该标记不会新增镜头。
+[ID 格式与时间单位](../references/story.md#retake-timing)适用于源码版 CLI。正式版 0.7.4 不接受这些新字段。
+
 ### 预览与聚焦
 
 录制前运行 `tabretake preview --config demo.json`，可在可见浏览器中执行故事并查看步骤进度。

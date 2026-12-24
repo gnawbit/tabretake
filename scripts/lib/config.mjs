@@ -32,6 +32,14 @@ export function inspectConfig(config, { kind } = {}) {
     };
   });
   if (ok) {
+    const stepIds = new Set();
+    function checkId(id, path) {
+      if (id === undefined) return;
+      if (stepIds.has(id)) errors.push({ code: "INVALID_CONFIG", path, message: "Step IDs must be unique." });
+      stepIds.add(id);
+    }
+    const steps = kind === "record" ? config.config?.steps : config.steps;
+    steps?.forEach((step, i) => checkId(step.id, `${kind === "record" ? "/config" : ""}/steps/${i}/id`));
     if (kind === "story") config.steps.forEach((step, index) => {
       if (step.action === "upload" && !isUploadPath(step.file)) {
         errors.push({ code: "INVALID_CONFIG", path: "/steps/" + index + "/file",
@@ -51,7 +59,11 @@ export function inspectConfig(config, { kind } = {}) {
         message: "must be less than duration", hint: "Choose a poster time inside the output timeline." });
     }
     if (kind === "record") {
+      // IDs in the source story and the emitted timeline belong to separate namespaces.
+      stepIds.clear();
+      config.checkpoints?.forEach((point, i) => checkId(point.stepId, `/checkpoints/${i}/stepId`));
       config.events.forEach((event, index) => {
+        checkId(event.stepId, `/events/${index}/stepId`);
         if (event.tEnd !== undefined && event.tEnd < event.t) errors.push({
           code: "INVALID_CONFIG", path: `/events/${index}/tEnd`, message: "must be at least t",
           hint: "Use milliseconds for both event timestamps.",

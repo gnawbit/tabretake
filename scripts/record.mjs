@@ -176,6 +176,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
   let recordingReady = false;
   let stepsCompleted = false;
   let events = [];
+  const checkpoints = [];
   let videoOffset = 0;
   let timelineDuration = 0;
 
@@ -220,8 +221,12 @@ export async function executeRecord(values, { command = "record", reporter = cre
       }
       const t = Date.now() - startedAt;
       let resolvedLocator = null;
+      const checkpoint = () => {
+        if (step.id) checkpoints.push({ stepId: step.id, action: step.action, t: Date.now() - startedAt });
+      };
       const pushEvent = (action, point, extra = {}, timeEnd = Date.now() - startedAt) => {
         events.push({
+          ...(step.id && { stepId: step.id }),
           t,
           tEnd: timeEnd,
           zoom: step.zoom !== false,
@@ -239,12 +244,14 @@ export async function executeRecord(values, { command = "record", reporter = cre
         switch (step.action) {
           case "wait": {
             await page.waitForTimeout(Number(step.ms || 500));
+            checkpoint();
             break;
           }
 
           case "goto": {
             await navigate(page, step.url || url);
             await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
+            checkpoint();
             await page.waitForTimeout(Number(step.pause || 500));
             break;
           }
@@ -387,6 +394,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               await target.first().waitFor({ state: "visible", timeout: waitTimeout });
               if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
             }
+            checkpoint();
             await page.waitForTimeout(Number(step.pause ?? 300));
             break;
           }
@@ -429,6 +437,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               screenshots.push({ kind: "screenshot", path: file });
               reporter.log(`Screenshot: ${file}`);
             }
+            checkpoint();
             break;
           }
 
@@ -557,6 +566,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     videoOffset,
     duration: timelineDuration,
     events,
+    ...(checkpoints.length && { checkpoints }),
     recordedAt: new Date().toISOString(),
   };
 

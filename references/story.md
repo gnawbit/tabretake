@@ -1,5 +1,23 @@
 # Story authoring
 
+## Retake timing
+
+Development builds accept an optional unique, case-sensitive `id` on each step.
+Start with an ASCII letter, digit or underscore. Subsequent characters may also
+include dots and hyphens. Keep IDs independent of labels, positions and input values.
+For example, pair `{"id":"save","action":"click","role":"button","name":"Save","pause":0}`
+with `{"id":"saved","action":"waitFor","text":"Profile saved"}`.
+
+In `record.json`, match by `stepId`. For a click, use `events[].tEnd` in milliseconds
+from timeline start. For an identified `waitFor`, `goto`, `wait` or `screenshot`,
+use `checkpoints[].t` on the same clock, sampled after completion and before
+any pause. A wait records when its condition was observed, which may be later than
+the first visible frame. Checkpoints do not drive the camera. Source video seconds
+are `videoOffset + milliseconds / 1000`. IDs and checkpoints can be absent in
+older or unannotated takes. Reject missing IDs instead of guessing by position.
+
+## Choosing controls
+
 Use `plan` output to select from up to 300 visible controls. `label` resolves
 ARIA references and HTML labels; native select `options` provide labels, values
 and disabled states. The plan's `name` remains the HTML attribute, not a

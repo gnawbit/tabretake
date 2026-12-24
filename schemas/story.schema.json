@@ -160,9 +160,15 @@
       "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
       "additionalProperties": { "type": "string" }
     },
+    "stepId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+      "description": "Unique, case-sensitive story step identifier retained across retakes."
+    },
     "step": {
       "type": "object",
       "properties": {
+        "id": { "$ref": "#/definitions/stepId" },
         "action": {
           "enum": [
             "wait",
@@ -506,9 +512,20 @@
       },
       "additionalProperties": false
     },
+    "checkpoint": {
+      "type": "object",
+      "properties": {
+        "stepId": { "$ref": "#/definitions/stepId" },
+        "action": { "enum": ["waitFor", "goto", "wait", "screenshot"] },
+        "t": { "type": "number", "minimum": 0, "description": "Milliseconds from timeline start to completion, before any pause." }
+      },
+      "additionalProperties": false,
+      "required": ["stepId", "action", "t"]
+    },
     "event": {
       "type": "object",
       "properties": {
+        "stepId": { "$ref": "#/definitions/stepId" },
         "t": {
           "type": "number",
           "minimum": 0,
@@ -776,6 +793,10 @@
         "duration": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "checkpoints": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/checkpoint" }
         },
         "events": {
           "type": "array",
