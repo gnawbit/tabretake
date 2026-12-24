@@ -19,7 +19,7 @@ async function fixture(t, html) {
   const out = path.join(dir, "take");
   const url = `http://127.0.0.1:${server.address().port}/`;
   return {
-    out,
+    url, out,
     async record(story, overrides = []) {
       await writeFile(config, JSON.stringify({
         url, viewport: { width: 640, height: 480 }, initialWait: 0, tail: 200, ...story,
@@ -180,4 +180,16 @@ test("repair candidates and snapshots omit mirrored passwords from open shadow r
   assert.deepEqual(error.diagnostics.candidates, [{ role: "button", name: "Try again" }]);
   const snapshot = await readFile(error.diagnostics.snapshotPath, "utf8");
   assert.doesNotMatch(snapshot, /shadow\s+pass|frame-pass/);
+});
+
+test("explicit zero waits and navigation pauses do not shift the next checkpoint", async t => {
+  const app = await fixture(t, "<p>Ready</p>");
+  const take = await app.record({ steps: [
+    { id: "ready", action: "goto", url: app.url, pause: 0 },
+    { id: "now", action: "wait", ms: 0 },
+    { id: "next", action: "wait", ms: 0 },
+  ] });
+  const [ready, now, next] = take.checkpoints;
+  assert.ok(now.t - ready.t < 450);
+  assert.ok(next.t - now.t < 450);
 });

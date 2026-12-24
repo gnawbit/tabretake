@@ -244,7 +244,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
       try {
         switch (step.action) {
           case "wait": {
-            await page.waitForTimeout(Number(step.ms || 500));
+            await page.waitForTimeout(Number(step.ms ?? 500));
             checkpoint();
             break;
           }
@@ -253,7 +253,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             await navigate(page, step.url || url);
             await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
             checkpoint();
-            await page.waitForTimeout(Number(step.pause || 500));
+            await page.waitForTimeout(Number(step.pause ?? 500));
             break;
           }
 
