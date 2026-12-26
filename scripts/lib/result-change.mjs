@@ -50,96 +50,173 @@ async function installFramePreExistingProbe(frame, handlesInFrame, spec) {
     }
     return await frame.evaluateHandle(([els, matchSpec]) => {
       const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+      const hasHiddenAncestor = (node) => {
+        for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement || cur.getRootNode?.()?.host || null) {
+          if (cur.hasAttribute?.("hidden")) return true;
+        }
+        return false;
+      };
       const isVisiblyRendered = (node) => {
         if (!node || node.nodeType !== 1 || !node.isConnected) return false;
-        if (node.closest("[hidden]")) return false;
+        if (hasHiddenAncestor(node)) return false;
+        const win = node.ownerDocument?.defaultView || window;
+        const style = win.getComputedStyle(node);
         if (typeof node.checkVisibility === "function") {
           if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
         } else {
-          for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
-            const st = window.getComputedStyle(cur);
+          for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement || cur.getRootNode?.()?.host || null) {
+            const st = win.getComputedStyle(cur);
             if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
               return false;
             }
           }
         }
+        if (style.display === "contents") {
+          const r = node.getBoundingClientRect();
+          return r.width > 0 || r.height > 0 || [...node.childNodes].some((c) =>
+            c.nodeType === 1 ? isVisiblyRendered(c) : Boolean(clean(c.nodeValue)));
+        }
         const r = node.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
       };
-      const readVisibleText = (node) => {
-        if (!node || node.nodeType !== 1) return "";
+      const readNodeVisibleTexts = (node) => {
+        if (!isVisiblyRendered(node)) return null;
         if (node.tagName === "INPUT") {
           const t = (node.getAttribute("type") || "text").toLowerCase();
-          return ["button", "submit", "reset"].includes(t) ? clean(node.value) : "";
+          const val = ["button", "submit", "reset"].includes(t) ? clean(node.value) : "";
+          return { rendered: val, dom: val };
         }
-        return clean(node.innerText ?? node.textContent ?? "");
+        const win = node.ownerDocument?.defaultView || window;
+        let domRaw = "";
+        let renderedRaw = "";
+        let skippedTransparentOrShadow = Boolean(node.shadowRoot);
+        const walk = (current) => {
+          if (current.shadowRoot) skippedTransparentOrShadow = true;
+          const nodes = current.shadowRoot ? current.shadowRoot.childNodes : current.childNodes;
+          for (const child of nodes) {
+            if (child.nodeType === 3) {
+              const txt = child.nodeValue || "";
+              if (!txt) continue;
+              domRaw += txt;
+              const tf = win.getComputedStyle(current).textTransform;
+              renderedRaw += tf === "uppercase"
+                ? txt.toUpperCase()
+                : tf === "lowercase"
+                  ? txt.toLowerCase()
+                  : txt;
+            } else if (child.nodeType === 1) {
+              const tag = child.tagName.toLowerCase();
+              if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+              if (tag === "br") {
+                domRaw += " ";
+                renderedRaw += " ";
+                continue;
+              }
+              if (!isVisiblyRendered(child)) {
+                const st = win.getComputedStyle(child);
+                if (st.display !== "none" && st.visibility !== "hidden" && st.visibility !== "collapse" && !hasHiddenAncestor(child)) {
+                  skippedTransparentOrShadow = true;
+                }
+                continue;
+              }
+              const display = win.getComputedStyle(child).display;
+              const pad = display !== "inline" && display !== "contents";
+              if (pad) {
+                domRaw += " ";
+                renderedRaw += " ";
+              }
+              if (tag === "input") {
+                const t = (child.getAttribute("type") || "text").toLowerCase();
+                if (["button", "submit", "reset"].includes(t)) {
+                  const v = child.value || "";
+                  domRaw += v;
+                  renderedRaw += v;
+                }
+              } else {
+                walk(child);
+              }
+              if (pad) {
+                domRaw += " ";
+                renderedRaw += " ";
+              }
+            }
+          }
+        };
+        walk(node);
+        const dom = clean(domRaw);
+        const rendered = skippedTransparentOrShadow
+          ? clean(renderedRaw)
+          : clean(node.innerText ?? renderedRaw);
+        return { rendered, dom };
       };
-      const readDomVisibleText = (node) => {
-        if (!node || node.nodeType !== 1) return "";
-        if (node.tagName === "INPUT") {
-          const t = (node.getAttribute("type") || "text").toLowerCase();
-          return ["button", "submit", "reset"].includes(t) ? clean(node.value) : "";
-        }
-        const doc = node.ownerDocument || document;
-        const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-        let raw = "";
-        for (let textNode; (textNode = walker.nextNode());) {
-          const parent = textNode.parentElement;
-          if (!parent) continue;
-          if (parent.closest("script, style, noscript, template, [hidden]")) continue;
-          if (!isVisiblyRendered(parent)) continue;
-          raw += textNode.textContent || "";
-        }
-        return clean(raw);
-      };
-      const matchesExpectedText = (node, expected) =>
-        readVisibleText(node) === expected || readDomVisibleText(node) === expected;
-      const hasExactVisibleText = (root, expected) => {
-        if (isVisiblyRendered(root) && matchesExpectedText(root, expected)) return true;
-        for (const child of root.querySelectorAll("*")) {
-          if (isVisiblyRendered(child) && matchesExpectedText(child, expected)) return true;
-        }
-        return false;
-      };
-
-      const preExisting = new Set();
-      const initialTexts = new Map();
-      for (const el of els) {
-        if (!el || !isVisiblyRendered(el)) continue;
-        preExisting.add(el);
-        initialTexts.set(el, {
-          inner: readVisibleText(el),
-          dom: readDomVisibleText(el),
-        });
-      }
-
-      const stillMatchesUnchanged = (el) => {
-        if (!isVisiblyRendered(el)) return false;
-        const base = initialTexts.get(el);
-        if (!base) return false;
-        if (readVisibleText(el) !== base.inner || readDomVisibleText(el) !== base.dom) {
-          return false;
-        }
+      const matchesExpectedText = (texts, expected) =>
+        Boolean(texts && (texts.rendered === expected || texts.dom === expected));
+      const collectMatchingVisibleNodes = (root) => {
+        if (!isVisiblyRendered(root)) return [];
         if (matchSpec.selector) {
           try {
-            if (!el.matches(matchSpec.selector)) return false;
+            if (!root.matches(matchSpec.selector)) return [];
           } catch {
             // Playwright selector engines (such as :text-is) are not plain DOM .matches selectors; rely on text check below.
           }
         }
         if (matchSpec.matchText) {
-          return hasExactVisibleText(el, matchSpec.matchText);
+          const matches = [];
+          const visit = (el) => {
+            if (!isVisiblyRendered(el)) return false;
+            let childMatched = false;
+            const childEls = [...(el.shadowRoot ? el.shadowRoot.children : []), ...el.children];
+            for (const child of childEls) {
+              const tag = child.tagName.toLowerCase();
+              if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+              if (visit(child)) childMatched = true;
+            }
+            if (childMatched) return true;
+            const texts = readNodeVisibleTexts(el);
+            if (matchesExpectedText(texts, matchSpec.matchText)) {
+              matches.push({ node: el, texts });
+              return true;
+            }
+            return false;
+          };
+          visit(root);
+          return matches;
         }
-        if (matchSpec.text) {
-          return matchesExpectedText(el, matchSpec.text);
+        const texts = readNodeVisibleTexts(root);
+        if (!texts) return [];
+        if (matchSpec.text && !matchesExpectedText(texts, matchSpec.text)) return [];
+        return [{ node: root, texts }];
+      };
+
+      const preExistingNodes = new Map();
+      for (const el of els) {
+        for (const { node, texts } of collectMatchingVisibleNodes(el)) {
+          if (!preExistingNodes.has(node)) {
+            preExistingNodes.set(node, texts);
+          }
         }
+      }
+
+      const stillNodeUnchanged = (node, base) => {
+        const current = readNodeVisibleTexts(node);
+        if (!current) return false;
+        if (current.rendered !== base.rendered || current.dom !== base.dom) return false;
+        if (!matchSpec.matchText && matchSpec.selector) {
+          try {
+            if (!node.matches(matchSpec.selector)) return false;
+          } catch {
+            // Playwright selector engine syntax; text check above still applies.
+          }
+        }
+        if (matchSpec.matchText) return matchesExpectedText(current, matchSpec.matchText);
+        if (matchSpec.text) return matchesExpectedText(current, matchSpec.text);
         return true;
       };
 
       const sweep = () => {
-        for (const el of [...preExisting]) {
-          if (!stillMatchesUnchanged(el)) {
-            preExisting.delete(el);
+        for (const [node, base] of [...preExistingNodes.entries()]) {
+          if (!stillNodeUnchanged(node, base)) {
+            preExistingNodes.delete(node);
           }
         }
       };
@@ -158,12 +235,13 @@ async function installFramePreExistingProbe(frame, handlesInFrame, spec) {
         sweep,
         isUnchanged(candidate) {
           sweep();
-          return preExisting.has(candidate);
+          const matches = collectMatchingVisibleNodes(candidate);
+          if (matches.length === 0) return false;
+          return matches.every(({ node }) => preExistingNodes.has(node));
         },
         dispose() {
           observer.disconnect();
-          preExisting.clear();
-          initialTexts.clear();
+          preExistingNodes.clear();
         },
       };
     }, [arrayHandle, spec]);
@@ -185,6 +263,11 @@ export function createResultChangePlan(page, steps) {
       waitIndex: index,
       baselineIndex,
       waitStep: step,
+      spec: {
+        selector: step.selector || "",
+        text: step.text || "",
+        matchText: step.matchText || "",
+      },
       prepared: false,
       sinceT: 0,
       baselineUrl: "",
@@ -231,13 +314,8 @@ export function createResultChangePlan(page, steps) {
           group.push(h);
           byFrame.set(owner, group);
         }
-        const spec = {
-          selector: waitStep.selector || "",
-          text: waitStep.text || "",
-          matchText: waitStep.matchText || "",
-        };
         for (const [frame, frameHandles] of byFrame.entries()) {
-          const probe = await installFramePreExistingProbe(frame, frameHandles, spec).catch(() => null);
+          const probe = await installFramePreExistingProbe(frame, frameHandles, state.spec).catch(() => null);
           if (probe) state.frameProbes.push({ frame, probe });
         }
       } finally {
@@ -252,23 +330,127 @@ export function createResultChangePlan(page, steps) {
     }
   }
 
-  async function isHandleVisiblyRendered(elementHandle) {
-    return elementHandle.evaluate((node) => {
-      if (!node || node.nodeType !== 1 || !node.isConnected) return false;
-      if (node.closest("[hidden]")) return false;
-      if (typeof node.checkVisibility === "function") {
-        if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-      } else {
-        for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
-          const st = window.getComputedStyle(cur);
-          if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
-            return false;
+  async function isHandleVisiblyRendered(elementHandle, matchSpec) {
+    return elementHandle.evaluate((root, spec) => {
+      const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+      const hasHiddenAncestor = (node) => {
+        for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement || cur.getRootNode?.()?.host || null) {
+          if (cur.hasAttribute?.("hidden")) return true;
+        }
+        return false;
+      };
+      const isVisiblyRendered = (node) => {
+        if (!node || node.nodeType !== 1 || !node.isConnected) return false;
+        if (hasHiddenAncestor(node)) return false;
+        const win = node.ownerDocument?.defaultView || window;
+        const style = win.getComputedStyle(node);
+        if (typeof node.checkVisibility === "function") {
+          if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+        } else {
+          for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement || cur.getRootNode?.()?.host || null) {
+            const st = win.getComputedStyle(cur);
+            if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
+              return false;
+            }
           }
         }
+        if (style.display === "contents") {
+          const r = node.getBoundingClientRect();
+          return r.width > 0 || r.height > 0 || [...node.childNodes].some((c) =>
+            c.nodeType === 1 ? isVisiblyRendered(c) : Boolean(clean(c.nodeValue)));
+        }
+        const r = node.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      if (!isVisiblyRendered(root)) return false;
+      if (!spec?.matchText && !spec?.text) return true;
+      const readNodeVisibleTexts = (node) => {
+        if (!isVisiblyRendered(node)) return null;
+        if (node.tagName === "INPUT") {
+          const t = (node.getAttribute("type") || "text").toLowerCase();
+          const val = ["button", "submit", "reset"].includes(t) ? clean(node.value) : "";
+          return { rendered: val, dom: val };
+        }
+        const win = node.ownerDocument?.defaultView || window;
+        let domRaw = "";
+        let renderedRaw = "";
+        let skippedTransparentOrShadow = Boolean(node.shadowRoot);
+        const walk = (current) => {
+          if (current.shadowRoot) skippedTransparentOrShadow = true;
+          const nodes = current.shadowRoot ? current.shadowRoot.childNodes : current.childNodes;
+          for (const child of nodes) {
+            if (child.nodeType === 3) {
+              const txt = child.nodeValue || "";
+              if (!txt) continue;
+              domRaw += txt;
+              const tf = win.getComputedStyle(current).textTransform;
+              renderedRaw += tf === "uppercase"
+                ? txt.toUpperCase()
+                : tf === "lowercase"
+                  ? txt.toLowerCase()
+                  : txt;
+            } else if (child.nodeType === 1) {
+              const tag = child.tagName.toLowerCase();
+              if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+              if (tag === "br") {
+                domRaw += " ";
+                renderedRaw += " ";
+                continue;
+              }
+              if (!isVisiblyRendered(child)) {
+                const st = win.getComputedStyle(child);
+                if (st.display !== "none" && st.visibility !== "hidden" && st.visibility !== "collapse" && !hasHiddenAncestor(child)) {
+                  skippedTransparentOrShadow = true;
+                }
+                continue;
+              }
+              const display = win.getComputedStyle(child).display;
+              const pad = display !== "inline" && display !== "contents";
+              if (pad) {
+                domRaw += " ";
+                renderedRaw += " ";
+              }
+              if (tag === "input") {
+                const t = (child.getAttribute("type") || "text").toLowerCase();
+                if (["button", "submit", "reset"].includes(t)) {
+                  const v = child.value || "";
+                  domRaw += v;
+                  renderedRaw += v;
+                }
+              } else {
+                walk(child);
+              }
+              if (pad) {
+                domRaw += " ";
+                renderedRaw += " ";
+              }
+            }
+          }
+        };
+        walk(node);
+        const dom = clean(domRaw);
+        const rendered = skippedTransparentOrShadow
+          ? clean(renderedRaw)
+          : clean(node.innerText ?? renderedRaw);
+        return { rendered, dom };
+      };
+      const matchesExpectedText = (texts, expected) =>
+        Boolean(texts && (texts.rendered === expected || texts.dom === expected));
+      if (spec.matchText) {
+        const hasVisibleMatch = (el) => {
+          if (!isVisiblyRendered(el)) return false;
+          const childEls = [...(el.shadowRoot ? el.shadowRoot.children : []), ...el.children];
+          for (const child of childEls) {
+            const tag = child.tagName.toLowerCase();
+            if (tag === "script" || tag === "style" || tag === "noscript" || tag === "template") continue;
+            if (hasVisibleMatch(child)) return true;
+          }
+          return matchesExpectedText(readNodeVisibleTexts(el), spec.matchText);
+        };
+        return hasVisibleMatch(root);
       }
-      const r = node.getBoundingClientRect();
-      return r.width > 0 && r.height > 0;
-    }).catch(() => false);
+      return matchesExpectedText(readNodeVisibleTexts(root), spec.text);
+    }, matchSpec).catch(() => false);
   }
 
   async function isHandleUnchangedPreExisting(state, elementHandle) {
@@ -346,7 +528,7 @@ export function createResultChangePlan(page, steps) {
         try {
           const visibleHandles = [];
           for (const h of handles) {
-            if (await isHandleVisiblyRendered(h)) visibleHandles.push(h);
+            if (await isHandleVisiblyRendered(h, state.spec)) visibleHandles.push(h);
           }
           if (visibleHandles.length > 1) {
             throw commandError(

@@ -682,16 +682,19 @@ test("waitFor changed:true verifies before/after state transitions while keeping
   let mode = "delayed-fresh";
   const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    const preSaved = ["stale-noop", "stale-inflight", "stale-inflight-eventual", "reappear-delayed", "reappear-fast", "stale-uppercase", "stale-opacity0", "fade-in-opacity"].includes(mode);
+    const preSaved = ["stale-noop", "stale-inflight", "stale-inflight-eventual", "reappear-delayed", "reappear-fast", "stale-uppercase", "stale-opacity0", "fade-in-opacity", "stale-card-opacity0", "stale-card-sibling-mutate"].includes(mode);
     const pillStyle = mode === "stale-uppercase"
       ? "text-transform:uppercase"
-      : (mode === "stale-opacity0" || mode === "fade-in-opacity")
+      : (mode === "stale-opacity0" || mode === "fade-in-opacity" || mode === "stale-card-opacity0")
         ? "opacity:0"
         : "";
     const pillText = mode === "stale-uppercase" ? "Saved" : (preSaved ? "已保存" : "未保存草稿");
+    const extraHeading = (mode === "stale-card-opacity0" || mode === "stale-card-sibling-mutate")
+      ? '<h3 id="hdr">设置面板 v1</h3>'
+      : "";
     res.end(`<!doctype html>
       <button id="save" type="button">保存设置</button>
-      <div id="wrap"><span id="pill" style="${pillStyle}">${pillText}</span></div>
+      <div id="wrap">${extraHeading}<span id="pill" style="${pillStyle}">${pillText}</span></div>
       <p id="meta">初始</p>
       <script>
         const mode = ${JSON.stringify(mode)};
@@ -704,8 +707,10 @@ test("waitFor changed:true verifies before/after state transitions while keeping
             setTimeout(() => { pill.textContent = "已保存"; }, 380);
           } else if (mode === "fast-sync") {
             pill.textContent = "已保存";
-          } else if (mode === "stale-noop" || mode === "stale-uppercase" || mode === "stale-opacity0") {
+          } else if (mode === "stale-noop" || mode === "stale-uppercase" || mode === "stale-opacity0" || mode === "stale-card-opacity0") {
             meta.textContent = "校验拦截未保存";
+          } else if (mode === "stale-card-sibling-mutate") {
+            document.getElementById("hdr").textContent = "设置面板 v2（校验未通过）";
           } else if (mode === "fade-in-opacity") {
             setTimeout(() => { pill.style.opacity = "1"; }, 180);
           } else if (mode === "stale-inflight") {
@@ -839,6 +844,56 @@ test("waitFor changed:true verifies before/after state transitions while keeping
   await assert.rejects(runWaitText("stale-opacity0", "已保存", 450), { code: "STEP_TIMEOUT" });
   const fadedIn = await runWaitText("fade-in-opacity", "已保存", 1500);
   assert.equal(fadedIn.checkpoints[0].changed, true);
+
+  // 10. Scoped selector + matchText with opacity:0 descendant or unrelated sibling mutation inside container
+  const runScopedCard = async (nextMode, waitTimeout = 450) => {
+    mode = nextMode;
+    const cfgPath = path.join(dir, `card-${nextMode}.json`);
+    const outDir = path.join(dir, `out-card-${nextMode}`);
+    await writeFile(cfgPath, JSON.stringify({
+      url,
+      viewport: { width: 640, height: 360 },
+      initialWait: 0,
+      tail: 100,
+      steps: [
+        { id: "save_click", action: "click", role: "button", name: "保存设置", pause: 0 },
+        {
+          id: "save_done",
+          action: "waitFor",
+          selector: "#wrap",
+          matchText: "已保存",
+          changed: true,
+          pause: 0,
+          timeout: waitTimeout,
+        },
+      ],
+    }));
+    await executeRecord({ config: cfgPath, out: outDir }, { reporter: { log() {} } });
+    return JSON.parse(await readFile(path.join(outDir, "record.json"), "utf8"));
+  };
+  await assert.rejects(
+    runScopedCard("stale-card-opacity0", 450),
+    { code: "STEP_TIMEOUT" },
+    "multi-child visible container with opacity:0 matchText child must not falsely pass changed:true on no-op",
+  );
+  await assert.rejects(
+    runScopedCard("stale-opacity0", 450),
+    { code: "STEP_TIMEOUT" },
+    "single-child visible container with opacity:0 matchText child must not falsely pass changed:true on no-op",
+  );
+  await assert.rejects(
+    runScopedCard("stale-card-sibling-mutate", 450),
+    error => error.code === "STEP_TIMEOUT" && /already visible before the action/i.test(error.message),
+    "mutating an unrelated sibling inside the container must not clear unchanged pre-existing matchText",
+  );
+  await assert.rejects(
+    runScopedCard("stale-noop", 450),
+    error => error.code === "STEP_TIMEOUT" && /already visible before the action/i.test(error.message),
+  );
+  const scopedFadedIn = await runScopedCard("fade-in-opacity", 1500);
+  assert.equal(scopedFadedIn.checkpoints[0].changed, true);
+  const scopedReappear = await runScopedCard("reappear-delayed", 2000);
+  assert.equal(scopedReappear.checkpoints[0].changed, true);
 });
 
 test("failure diagnostics identify stepId, targetField, originalLocator, scoped candidates, execution state, and preserve prior run outputs without leaking input values", { timeout: 120000 }, async t => {
