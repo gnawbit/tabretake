@@ -1945,7 +1945,11 @@ async function captureToFile(values, parsedUrl, reporter, deps = {}) {
     extraSummary = {
       duration: runResult.duration,
       posterAt: runResult.posterAt,
-      ...(runResult.readme && { readme: runResult.readme, reviews: runResult.reviews }),
+      ...(runResult.readme && {
+        readme: runResult.readme,
+        reviews: runResult.reviews,
+        ...(runResult.results && { results: runResult.results }),
+      }),
       ...(runResult.warnings && { warnings: runResult.warnings }),
       ...(runResult.eventCount !== undefined ? { eventCount: runResult.eventCount } : {}),
     };

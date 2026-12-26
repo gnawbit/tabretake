@@ -560,6 +560,7 @@ async function renderLayout({
   artifacts.push({ kind: "poster", path: posterPath, layout: layout.key });
 
   return { layout: layout.key, outputPath, moves: camera.moves, cropped: camera.cropped,
+    ...(outro.layers[0] ? { outroStartMs: Math.round(outro.layers[0].start * 1000) } : {}),
     warnings: [...captionWarnings, ...chrome.warnings, ...outro.warnings], visualFocus, artifacts, logs, gif };
 }
 
@@ -821,6 +822,9 @@ export async function executeRender(values, {
       reporter.warn(`CAPTION_TARGET_OVERLAP (vertical, ${warning.timeMs} ms): Check vertical.captionY or use the portrait card.`);
     } else if (warning.code === "FOCUS_TARGET_CROPPED") {
       reporter.warn(`${warning.code} (${warning.layout}, ${warning.timeMs} ms): Reduce zoom or match the recording aspect ratio to the output.`);
+    } else if (warning.code === "RESULT_HOLD_TOO_SHORT") {
+      const ref = [warning.layout, warning.stepId || `${warning.observedAtMs} ms`].filter(Boolean).join(", ");
+      reporter.warn(`${warning.code} (${ref}): ${warning.hint}`);
     } else if (warning.field === "caption") reporter.warn(`${warning.code} (caption, ${warning.timeMs} ms): ${warning.hint}`);
     else if (warning.field) reporter.warn(`${warning.code} (${warning.field}): ${warning.hint}`);
     else reporter.warn("README review: " + warning.code);
@@ -838,7 +842,7 @@ export async function executeRender(values, {
   );
   return {
     summary: { duration: durationSec, posterAt, artifacts,
-      ...(readme && { readme, reviews: review.reviews }),
+      ...(readme && { readme, reviews: review.reviews, ...(review.results && { results: review.results }) }),
       ...((readme || warnings.length) && { warnings }) },
     outputPath: path.join(outDir, path.basename(last.outputPath)),
   };
