@@ -1271,7 +1271,7 @@ test("new captures generate data-free stable step IDs and preserve existing IDs 
   // Insert a new step before click_1 and rename "Save" -> "Confirm": existing IDs stay identical!
   buttonLabel = "Confirm";
   const editedSteps = assignStableStepIds([
-    { action: "click", role: "button", name: "Save draft", strictTarget: true, pause: 450 },
+    { action: "click", role: "button", name: "Save draft", strictTarget: true, pause: 50 },
     storyV1.steps[0],
     { ...storyV1.steps[1], name: "Confirm" },
     storyV1.steps[2],
@@ -1293,9 +1293,20 @@ test("new captures generate data-free stable step IDs and preserve existing IDs 
   const clips2 = ranges(recV2, segments, (recV2.videoOffset ?? 0) + recV2.duration);
   assert.equal(clips1.length, 2);
   assert.equal(clips2.length, 2);
+  assert.deepEqual(recV1.events.map(e => [e.stepId, e.label]), [
+    ["type_1", "ConfidentialProjectCode99"],
+    ["click_1", "Save"],
+  ]);
+  assert.deepEqual(recV2.events.map(e => [e.stepId, e.label]), [
+    ["click_2", "Save draft"],
+    ["type_1", "ConfidentialProjectCode99"],
+    ["click_1", "Confirm"],
+  ]);
+  assert.ok(recV2.events[2].t >= recV2.events[1].tEnd && recV2.events[1].t >= recV2.events[0].tEnd);
   assert.ok(
-    clips2[0].start - (recV2.videoOffset ?? 0) > clips1[0].start - (recV1.videoOffset ?? 0),
-    "inserted step shifts timeline timestamp while stepId click_1 still resolves to the renamed Save/Confirm action",
+    Math.abs(clips1[0].start - ((recV1.videoOffset ?? 0) + recV1.events[1].tEnd / 1000 - 0.05)) < 1e-6 &&
+    Math.abs(clips2[0].start - ((recV2.videoOffset ?? 0) + recV2.events[2].tEnd / 1000 - 0.05)) < 1e-6,
+    "inserted step shifts click_1 to the third event while preserving its anchor on the renamed Save/Confirm action",
   );
 
   // Explicit strictTarget: false on an event with an ID is preserved

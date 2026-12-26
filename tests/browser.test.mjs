@@ -1881,6 +1881,7 @@ test("tall, wide, and nested-scroll iframes scroll the exact target point into v
     try {
       await page.goto(`${base}${urlPath}`);
       const frame = getFrame(page);
+      await frame.locator("#target").waitFor({ state: "visible", timeout: 5000 });
       await assert.rejects(
         moveAndClick(page, frame.locator("#target"), 0, 500),
         (err) => {
