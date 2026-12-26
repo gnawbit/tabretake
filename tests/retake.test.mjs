@@ -1,12 +1,19 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
 import { executeRecord } from "../scripts/record.mjs";
+
+const exec = promisify(execFile);
+const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
+const rootDir = fileURLToPath(new URL("../", import.meta.url));
 
 async function fixture(t, html) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-retake-"));
@@ -424,4 +431,159 @@ test("capture conservatively skips variable binding on pre-existing text, ambigu
     ],
   });
   assert.equal(templateBraces.variables, undefined);
+});
+
+test("static preflight rejects selector placeholders and invalid/undeclared variables with structured fixes across validate and CLI entrypoints", async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-static-vars-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // 1. String within placeholder trap -> structured fix converts directly to valid { selector, matchText }
+  const trapStory = {
+    url: "http://127.0.0.1:1/",
+    variables: { task: "发布 0.8 候选" },
+    steps: [
+      { action: "type", selector: "#new", value: "{{task}}" },
+      { action: "click", role: "button", name: "添加" },
+      { action: "click", within: '#tasks > li:has(> span:text-is("{{task}}"))', role: "button", name: "完成" },
+    ],
+  };
+  const trapRes = inspectConfig(trapStory);
+  assert.equal(trapRes.ok, false);
+  assert.equal(trapRes.errors.length, 1);
+  assert.equal(trapRes.errors[0].path, "/steps/2/within");
+  assert.equal(trapRes.errors[0].reason, "placeholder_in_string_within");
+  assert.deepEqual(trapRes.errors[0].fix, {
+    action: "replace",
+    path: "/steps/2/within",
+    value: { selector: "#tasks > li", matchText: "{{task}}" },
+  });
+
+  // Applying structured fix produces a valid config
+  const repaired = structuredClone(trapStory);
+  repaired.steps[2].within = trapRes.errors[0].fix.value;
+  assert.equal(inspectConfig(repaired).ok, true);
+
+  // Shared across validate, preview, record, and run before opening a browser
+  const trapPath = path.join(dir, "trap.json");
+  await writeFile(trapPath, JSON.stringify(trapStory));
+  for (const cmd of [
+    ["validate", "--config", trapPath, "--json"],
+    ["preview", "--config", trapPath, "--headless", "--json"],
+    ["record", "--config", trapPath, "--out", path.join(dir, "out-rec"), "--json"],
+    ["run", "--config", trapPath, "--out", path.join(dir, "out-run"), "--json"],
+  ]) {
+    await assert.rejects(
+      exec(process.execPath, [cli, ...cmd], { windowsHide: true, timeout: 15000 }),
+      error => {
+        const parsed = JSON.parse(error.stdout);
+        assert.equal(parsed.ok, false);
+        const issues = parsed.errors || parsed.error?.issues || [];
+        assert.ok(issues.some(i => i.path === "/steps/2/within" && i.fix?.value?.matchText === "{{task}}"), cmd.join(" "));
+        return true;
+      },
+    );
+  }
+
+  // 2. Selector / within.selector / frame / url / name placeholders & invalid/undeclared variables
+  const badCases = [
+    [
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "waitFor", selector: 'li:text-is("{{task}}")' }] },
+      "/steps/0/selector",
+      "placeholder_in_selector",
+    ],
+    [
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "click", within: { selector: "li.{{task}}", matchText: "{{task}}" }, role: "button", name: "Go" }] },
+      "/steps/0/within/selector",
+      "placeholder_in_selector",
+    ],
+    [
+      { url: "https://example.com", variables: { f: "embed" }, steps: [{ action: "click", frame: "iframe#{{f}}", role: "button", name: "Go" }] },
+      "/steps/0/frame",
+      "placeholder_in_frame_selector",
+    ],
+    [
+      { url: "https://example.com/{{org}}", variables: { org: "acme" }, steps: [{ action: "wait", ms: 10 }] },
+      "/url",
+      "placeholder_in_url",
+    ],
+    [
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "click", role: "button", name: "Delete {{task}}" }] },
+      "/steps/0/name",
+      "placeholder_in_name",
+    ],
+    [
+      { url: "https://example.com", steps: [{ action: "type", selector: "#in", value: "{{undeclared_task}}" }] },
+      "/steps/0/value",
+      "undeclared_variable",
+    ],
+    [
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "type", selector: "#in", value: "{{task-name}}" }] },
+      "/steps/0/value",
+      "invalid_variable_placeholder",
+    ],
+    [
+      { url: "https://example.com", variables: { "bad-key": "private-val" }, steps: [{ action: "wait", ms: 10 }] },
+      "/variables/bad-key",
+      "invalid_variable_name",
+    ],
+    [
+      { url: "https://example.com", variables: { count: 42 }, steps: [{ action: "wait", ms: 10 }] },
+      "/variables/count",
+      "invalid_variable_default_type",
+    ],
+  ];
+  for (const [cfg, expectedPath, expectedReason] of badCases) {
+    const res = inspectConfig(cfg);
+    assert.equal(res.ok, false, JSON.stringify(cfg));
+    const hit = res.errors.find(e => e.path === expectedPath);
+    assert.ok(hit, `Expected error at ${expectedPath}, got ${JSON.stringify(res.errors)}`);
+    assert.equal(hit.reason, expectedReason);
+    assert.ok(hit.fix && typeof hit.fix === "object", `Expected structured fix on ${expectedPath}`);
+    assert.ok(!JSON.stringify(res).includes("private-val"));
+  }
+
+  // 3. Respect valid literals, legacy stories, and reasonable constant associations without hard rejection
+  assert.equal(inspectConfig({
+    url: "https://example.com",
+    steps: [
+      { action: "type", selector: "textarea", value: '{"json": true, "expr": "${{ secrets.TOKEN }}", "tpl": "{{ user.name }}"}' },
+      { action: "click", within: { selector: "li", matchText: "Constant Row" }, role: "button", name: "Open" },
+    ],
+  }).ok, true);
+
+  // Literal {{foo}} typing via single-pass variable value works cleanly
+  assert.equal(inspectConfig({
+    url: "https://example.com",
+    variables: { raw_tag: "{{foo}}" },
+    steps: [{ action: "type", selector: "textarea", value: "{{raw_tag}}" }],
+  }).ok, true);
+
+  // Partial edit with constant string within matching variable default -> ok:true (not hard-rejected!) + advisory warning with fix
+  const constantAssoc = inspectConfig({
+    url: "https://example.com",
+    variables: { task: "private-default-row" },
+    steps: [
+      { action: "type", selector: "#new", value: "{{task}}" },
+      { action: "click", within: '#tasks > li:has(> span:text-is("private-default-row"))', role: "button", name: "Done" },
+    ],
+  });
+  assert.equal(constantAssoc.ok, true);
+  assert.equal(constantAssoc.warnings?.length, 1);
+  assert.equal(constantAssoc.warnings[0].code, "CONSTANT_WITHIN_MATCHES_VARIABLE_DEFAULT");
+  assert.deepEqual(constantAssoc.warnings[0].fix.value, { selector: "#tasks > li", matchText: "{{task}}" });
+  assert.ok(!JSON.stringify(constantAssoc.warnings).includes("private-default-row"));
+
+  // Existing published showcase stories all remain valid
+  for (const rel of [
+    "site/todomvc/story.json",
+    "site/vikunja/story.json",
+    "site/memos/story.json",
+    "site/daybreak/story.json",
+    "docs/examples/2048/story.json",
+    "docs/examples/orbit/desktop.json",
+    "docs/examples/orbit/mobile.json",
+  ]) {
+    const parsed = JSON.parse(await readFile(path.join(rootDir, rel), "utf8"));
+    assert.equal(inspectConfig(parsed).ok, true, rel);
+  }
 });

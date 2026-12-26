@@ -116,7 +116,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     const summary = variableErrors.map((issue) => `${issue.path} ${issue.message}`).join("; ");
     throw commandError("INVALID_STORY_VARIABLE", `Could not apply story variable overrides: ${summary}`, {
       issues: variableErrors.map((issue) => ({ code: "INVALID_STORY_VARIABLE", ...issue })),
-      hint: "Check the variable name and the value required by the reported story field.",
+      hint: variableErrors[0]?.hint || "Check the variable name and the value required by the reported story field.",
     });
   }
   if (steps.length === 0) throw new Error("Config has no steps");
