@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
+import { assignStableStepIds } from "../scripts/lib/story-preflight.mjs";
 import { executeRecord } from "../scripts/record.mjs";
+import { ranges } from "../examples/video-pipeline/cut.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -876,4 +878,90 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
     },
   );
   assert.deepEqual(clicked, []);
+});
+
+test("new captures generate data-free stable step IDs and preserve existing IDs across edits, step insertions, and control renames", { timeout: 60000 }, async t => {
+  let buttonLabel = "Save";
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html>
+      <input id="note" aria-label="Private note" placeholder="Enter note">
+      <button id="draft" type="button">Save draft</button>
+      <button id="submit" type="button" onclick="document.querySelector('output').textContent='Saved ok'">${buttonLabel}</button>
+      <output></output>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const { story } = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.getByRole("textbox", { name: "Private note" }).click();
+      await page.keyboard.type("ConfidentialProjectCode99");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      finish();
+    },
+  });
+
+  assert.deepEqual(story.steps.map(s => s.id), ["type_1", "click_1"]);
+  for (const s of story.steps) {
+    assert.doesNotMatch(s.id, /Confidential|Project|Save|note/i);
+  }
+
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-stable-ids-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // Record take 1 with captured IDs + appended result checkpoint
+  const storyV1 = {
+    ...story,
+    initialWait: 0,
+    tail: 800,
+    steps: assignStableStepIds([
+      ...story.steps.map(s => ({ ...s, pause: 50 })),
+      { id: "saved_result", action: "waitFor", text: "Saved ok", changed: true, pause: 0 },
+    ]),
+  };
+  assert.deepEqual(storyV1.steps.map(s => s.id), ["type_1", "click_1", "saved_result"]);
+  const v1Path = path.join(dir, "v1.json");
+  const outV1 = path.join(dir, "out-v1");
+  await writeFile(v1Path, JSON.stringify(storyV1));
+  await executeRecord({ config: v1Path, out: outV1 }, { reporter: { log() {} } });
+  const recV1 = JSON.parse(await readFile(path.join(outV1, "record.json"), "utf8"));
+
+  // Insert a new step before click_1 and rename "Save" -> "Confirm": existing IDs stay identical!
+  buttonLabel = "Confirm";
+  const editedSteps = assignStableStepIds([
+    { action: "click", role: "button", name: "Save draft", strictTarget: true, pause: 50 },
+    storyV1.steps[0],
+    { ...storyV1.steps[1], name: "Confirm" },
+    storyV1.steps[2],
+  ]);
+  assert.deepEqual(editedSteps.map(s => s.id), ["click_2", "type_1", "click_1", "saved_result"]);
+
+  const v2Path = path.join(dir, "v2.json");
+  const outV2 = path.join(dir, "out-v2");
+  await writeFile(v2Path, JSON.stringify({ ...storyV1, steps: editedSteps }));
+  await executeRecord({ config: v2Path, out: outV2 }, { reporter: { log() {} } });
+  const recV2 = JSON.parse(await readFile(path.join(outV2, "record.json"), "utf8"));
+
+  // Same segment specification referencing click_1 and saved_result cuts both takes cleanly
+  const segments = [
+    { stepId: "click_1", before: 0.05, after: 0.1 },
+    { stepId: "saved_result", before: 0, after: 0.4 },
+  ];
+  const clips1 = ranges(recV1, segments, (recV1.videoOffset ?? 0) + recV1.duration);
+  const clips2 = ranges(recV2, segments, (recV2.videoOffset ?? 0) + recV2.duration);
+  assert.equal(clips1.length, 2);
+  assert.equal(clips2.length, 2);
+  assert.ok(clips2[0].start > clips1[0].start, "inserted step shifts timestamp while stepId click_1 still resolves to the renamed Save/Confirm action");
+
+  // Explicit strictTarget: false on an event with an ID is preserved
+  const nonStrict = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [{ id: "legacy_btn", action: "click", role: "button", name: "Save", strictTarget: false, at: 100 }],
+  });
+  assert.equal(nonStrict.steps[0].id, "legacy_btn");
+  assert.equal(nonStrict.steps[0].strictTarget, false);
 });

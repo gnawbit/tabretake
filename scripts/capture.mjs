@@ -11,7 +11,7 @@ import { captureReplayCommand } from "./lib/replay-command.mjs";
 export { captureReplayCommand } from "./lib/replay-command.mjs";
 import { runPipeline } from "./run.mjs";
 import { preflightOutputConflicts } from "./lib/output-paths.mjs";
-import { assertStoryComplete, findIncompleteSteps, incompleteStoryHint } from "./lib/story-preflight.mjs";
+import { assignStableStepIds, assertStoryComplete, findIncompleteSteps, incompleteStoryHint } from "./lib/story-preflight.mjs";
 import { createCaptureLocatorEngine, selectFrameElement } from "./lib/capture-locators.mjs";
 import {
   createFrameIdentityCache,
@@ -54,10 +54,12 @@ function defaultCaption(event) {
 }
 
 function toStep(event, pause) {
-  const step = { action: event.action };
+  const step = {};
+  if (typeof event.id === "string" && event.id) step.id = event.id;
+  step.action = event.action;
   if (event.frame) step.frame = event.frame;
   if ("within" in event) step.within = event.within;
-  if (event.strictTarget && event.within !== null) step.strictTarget = true;
+  if (typeof event.strictTarget === "boolean" && event.within !== null) step.strictTarget = event.strictTarget;
   if (event.selector) step.selector = event.selector;
   else if (event.role) {
     step.role = event.role;
@@ -384,9 +386,10 @@ function storyFromMergedEvents({
   }
 
   const { variables, bindings, hints } = analyzeCapturedInputVariables(keptEvents, steps);
+  const finalSteps = keptEvents.length > 0 ? assignStableStepIds(steps) : steps;
 
-  if (steps.length === 0) {
-    steps.push({ action: "wait", ms: 1500 });
+  if (finalSteps.length === 0) {
+    finalSteps.push({ action: "wait", ms: 1500 });
   }
 
   const parsedUrl = new URL(url);
@@ -400,7 +403,7 @@ function storyFromMergedEvents({
     initialWait: 700,
     tail: 1200,
     brand: { preset: theme.preset, background: theme.background, accent: theme.accent },
-    steps,
+    steps: finalSteps,
   };
   return {
     story: assertConfig(story, { kind: "story" }),

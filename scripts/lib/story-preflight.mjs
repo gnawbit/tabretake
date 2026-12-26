@@ -3,6 +3,39 @@ import { commandError } from "./report.mjs";
 export const MANUAL_STEP_PREFIX = "Manual step required:";
 const LEGACY_POSITIONAL_ITEM_RE = /(?:^|>\s*)(?:li|tr)(?:\.[\w-]+)*:nth-of-type\(\d+\)/i;
 const LOCATOR_ACTIONS = new Set(["click", "dblclick", "type", "select", "hover", "focus", "drag", "upload"]);
+const STEP_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
+export function assignStableStepIds(steps = []) {
+  if (!Array.isArray(steps)) return steps;
+  const used = new Set();
+  for (const step of steps) {
+    if (step && typeof step.id === "string" && STEP_ID_RE.test(step.id) && !used.has(step.id)) {
+      used.add(step.id);
+    }
+  }
+  const counters = new Map();
+  const keptExisting = new Set();
+  return steps.map((step) => {
+    if (!step || typeof step !== "object") return step;
+    if (typeof step.id === "string" && STEP_ID_RE.test(step.id) && !keptExisting.has(step.id)) {
+      keptExisting.add(step.id);
+      return step;
+    }
+    const rawAction = typeof step.action === "string" && /^[A-Za-z][A-Za-z0-9_]*$/.test(step.action)
+      ? step.action
+      : "step";
+    let n = (counters.get(rawAction) || 0) + 1;
+    while (used.has(`${rawAction}_${n}`)) {
+      n += 1;
+    }
+    counters.set(rawAction, n);
+    const id = `${rawAction}_${n}`;
+    used.add(id);
+    keptExisting.add(id);
+    const { id: _ignored, ...rest } = step;
+    return { id, ...rest };
+  });
+}
 
 export function stripSelectorStrings(selector) {
   return String(selector || "").replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
@@ -82,6 +115,7 @@ function hasNullWithin(step) {
 }
 
 export function usesStrictTarget(step) {
+  if (!step || step.within === null) return false;
   return step.strictTarget ?? (Boolean(step.id) && LOCATOR_ACTIONS.has(step.action));
 }
 
