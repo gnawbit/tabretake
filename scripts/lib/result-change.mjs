@@ -50,6 +50,22 @@ async function installFramePreExistingProbe(frame, handlesInFrame, spec) {
     }
     return await frame.evaluateHandle(([els, matchSpec]) => {
       const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+      const isVisiblyRendered = (node) => {
+        if (!node || node.nodeType !== 1 || !node.isConnected) return false;
+        if (node.closest("[hidden]")) return false;
+        if (typeof node.checkVisibility === "function") {
+          if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+        } else {
+          for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
+            const st = window.getComputedStyle(cur);
+            if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
+              return false;
+            }
+          }
+        }
+        const r = node.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
       const readVisibleText = (node) => {
         if (!node || node.nodeType !== 1) return "";
         if (node.tagName === "INPUT") {
@@ -58,36 +74,52 @@ async function installFramePreExistingProbe(frame, handlesInFrame, spec) {
         }
         return clean(node.innerText ?? node.textContent ?? "");
       };
-      const isVisible = (node) => {
-        if (!node || node.nodeType !== 1 || !node.isConnected) return false;
-        if (node.closest("[hidden]")) return false;
-        if (typeof node.checkVisibility === "function") {
-          if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
-        } else {
-          const st = window.getComputedStyle(node);
-          if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
-            return false;
-          }
+      const readDomVisibleText = (node) => {
+        if (!node || node.nodeType !== 1) return "";
+        if (node.tagName === "INPUT") {
+          const t = (node.getAttribute("type") || "text").toLowerCase();
+          return ["button", "submit", "reset"].includes(t) ? clean(node.value) : "";
         }
-        const r = node.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
+        const doc = node.ownerDocument || document;
+        const walker = doc.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let raw = "";
+        for (let textNode; (textNode = walker.nextNode());) {
+          const parent = textNode.parentElement;
+          if (!parent) continue;
+          if (parent.closest("script, style, noscript, template, [hidden]")) continue;
+          if (!isVisiblyRendered(parent)) continue;
+          raw += textNode.textContent || "";
+        }
+        return clean(raw);
       };
+      const matchesExpectedText = (node, expected) =>
+        readVisibleText(node) === expected || readDomVisibleText(node) === expected;
       const hasExactVisibleText = (root, expected) => {
-        if (isVisible(root) && readVisibleText(root) === expected) return true;
+        if (isVisiblyRendered(root) && matchesExpectedText(root, expected)) return true;
         for (const child of root.querySelectorAll("*")) {
-          if (isVisible(child) && readVisibleText(child) === expected) return true;
+          if (isVisiblyRendered(child) && matchesExpectedText(child, expected)) return true;
         }
         return false;
       };
 
-      const preExisting = new Set(els.filter(Boolean));
+      const preExisting = new Set();
       const initialTexts = new Map();
-      for (const el of preExisting) {
-        initialTexts.set(el, readVisibleText(el));
+      for (const el of els) {
+        if (!el || !isVisiblyRendered(el)) continue;
+        preExisting.add(el);
+        initialTexts.set(el, {
+          inner: readVisibleText(el),
+          dom: readDomVisibleText(el),
+        });
       }
 
       const stillMatchesUnchanged = (el) => {
-        if (!isVisible(el)) return false;
+        if (!isVisiblyRendered(el)) return false;
+        const base = initialTexts.get(el);
+        if (!base) return false;
+        if (readVisibleText(el) !== base.inner || readDomVisibleText(el) !== base.dom) {
+          return false;
+        }
         if (matchSpec.selector) {
           try {
             if (!el.matches(matchSpec.selector)) return false;
@@ -99,9 +131,9 @@ async function installFramePreExistingProbe(frame, handlesInFrame, spec) {
           return hasExactVisibleText(el, matchSpec.matchText);
         }
         if (matchSpec.text) {
-          return readVisibleText(el) === matchSpec.text;
+          return matchesExpectedText(el, matchSpec.text);
         }
-        return readVisibleText(el) === initialTexts.get(el);
+        return true;
       };
 
       const sweep = () => {
@@ -123,6 +155,7 @@ async function installFramePreExistingProbe(frame, handlesInFrame, spec) {
       }
 
       return {
+        sweep,
         isUnchanged(candidate) {
           sweep();
           return preExisting.has(candidate);
@@ -213,6 +246,31 @@ export function createResultChangePlan(page, steps) {
     }
   }
 
+  async function sweepAllProbes(state) {
+    for (const entry of state.frameProbes) {
+      await entry.probe.evaluate((p) => p.sweep()).catch(() => {});
+    }
+  }
+
+  async function isHandleVisiblyRendered(elementHandle) {
+    return elementHandle.evaluate((node) => {
+      if (!node || node.nodeType !== 1 || !node.isConnected) return false;
+      if (node.closest("[hidden]")) return false;
+      if (typeof node.checkVisibility === "function") {
+        if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+      } else {
+        for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
+          const st = window.getComputedStyle(cur);
+          if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
+            return false;
+          }
+        }
+      }
+      const r = node.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    }).catch(() => false);
+  }
+
   async function isHandleUnchangedPreExisting(state, elementHandle) {
     if (!state.frameProbes.length) return false;
     const owner = await elementHandle.ownerFrame().catch(() => null);
@@ -283,16 +341,21 @@ export function createResultChangePlan(page, steps) {
       let sawUnchangedPreExisting = false;
 
       for (let attempt = 0; ; attempt += 1) {
+        await sweepAllProbes(state);
         const handles = await target.elementHandles().catch(() => []);
         try {
-          if (handles.length > 1) {
+          const visibleHandles = [];
+          for (const h of handles) {
+            if (await isHandleVisiblyRendered(h)) visibleHandles.push(h);
+          }
+          if (visibleHandles.length > 1) {
             throw commandError(
               "TARGET_AMBIGUOUS",
               "Multiple visible results match this waitFor step. Use a unique selector or more specific exact text.",
             );
           }
-          if (handles.length === 1) {
-            const unchanged = await isHandleUnchangedPreExisting(state, handles[0]);
+          if (visibleHandles.length === 1) {
+            const unchanged = await isHandleUnchangedPreExisting(state, visibleHandles[0]);
             if (!unchanged) {
               return {
                 target,

@@ -317,6 +317,26 @@ function analyzeCapturedInputVariables(merged, steps) {
     return { variables: undefined, bindings: [], hints };
   }
 
+  // If any existing step already contains literal {{...}} syntax from the page,
+  // adding /variables would activate placeholder parsing on that literal step.
+  // Conservatively skip automatic variable injection so literal template steps stay intact.
+  const hasPreExistingCurlyInSteps = steps.some((step) =>
+    Object.values(step || {}).some((val) => {
+      if (typeof val === "string") return /\{\{[^{}\r\n]*\}\}/.test(val);
+      if (Array.isArray(val)) return val.some((item) => typeof item === "string" && /\{\{[^{}\r\n]*\}\}/.test(item));
+      if (val && typeof val === "object") {
+        return Object.values(val).some((inner) => typeof inner === "string" && /\{\{[^{}\r\n]*\}\}/.test(inner));
+      }
+      return false;
+    }),
+  );
+  if (hasPreExistingCurlyInSteps) {
+    hints.push(
+      "Skipped automatic variable binding because another captured step contains literal {{...}} syntax; declare /variables manually if needed.",
+    );
+    return { variables: undefined, bindings: [], hints };
+  }
+
   const variables = {};
   const bindings = [];
   approved.forEach((entry, idx) => {
@@ -331,12 +351,13 @@ function analyzeCapturedInputVariables(merged, steps) {
         selector: rowEv.rowMatch.selector,
         matchText: token,
       };
-      if (
-        rowEv.caption === undefined &&
-        typeof rowStep.caption === "string" &&
-        rowStep.caption.includes(entry.defaultValue)
-      ) {
-        rowStep.caption = rowStep.caption.replaceAll(entry.defaultValue, token);
+      if (rowEv.caption === undefined && typeof rowStep.caption === "string") {
+        const fullLabel = cleanCaptureText(rowEv.fullLabel);
+        if (rowStep.caption.includes(entry.defaultValue)) {
+          rowStep.caption = rowStep.caption.replaceAll(entry.defaultValue, token);
+        } else if (fullLabel && fullLabel.includes(entry.defaultValue)) {
+          rowStep.caption = fullLabel.replaceAll(entry.defaultValue, token);
+        }
       }
     }
     bindings.push({
@@ -723,15 +744,18 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
   let pendingEditableInput = null;
   let activeTypingElement = null;
   let activeTypingPreTexts = null;
+  let hasTypedInBurst = false;
 
-  function ensurePreInputSnapshot(el) {
+  function ensurePreInputSnapshot(el, { refreshBeforeFirstInput = false } = {}) {
     if (!el || el.nodeType !== 1) return null;
     const isEditable = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
     if (!isEditable || el.tagName === "SELECT") return null;
-    if (activeTypingElement !== el || !activeTypingPreTexts) {
+    if (activeTypingElement !== el || !activeTypingPreTexts || (refreshBeforeFirstInput && !hasTypedInBurst)) {
       activeTypingElement = el;
       activeTypingPreTexts = collectVisibleExactTexts();
+      hasTypedInBurst = false;
     }
+    if (refreshBeforeFirstInput) hasTypedInBurst = true;
     return activeTypingPreTexts;
   }
 
@@ -739,6 +763,7 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
     if (exceptEl && activeTypingElement === exceptEl) return;
     activeTypingElement = null;
     activeTypingPreTexts = null;
+    hasTypedInBurst = false;
   }
 
   window.addEventListener("focusin", (event) => {
@@ -838,7 +863,7 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
   window.addEventListener("beforeinput", (event) => {
     const el = event.target;
     if (isHudEvent(event) || !el) return;
-    ensurePreInputSnapshot(el);
+    ensurePreInputSnapshot(el, { refreshBeforeFirstInput: true });
     if (!el.isContentEditable) return;
     // Some editors handle beforeinput themselves and change the DOM without firing input.
     flushEditableInput();
@@ -1144,11 +1169,13 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
       focusMode = false;
       stepCount += 1;
       syncHud();
+      const rawFullLabel = controlLabel(target);
       report({
         kind: "step",
         action: "focus",
         ...locator,
-        label: controlLabel(target).slice(0, 40),
+        label: rawFullLabel.slice(0, 40),
+        ...(rawFullLabel.length > 40 ? { fullLabel: rawFullLabel.slice(0, 200) } : {}),
         ...(frameSnapshot ? { frameSnapshot } : {}),
         at: Date.now(),
       });
@@ -1175,6 +1202,7 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
 
     stepCount += 1;
     syncHud();
+    const rawClickLabel = controlLabel(target);
     report({
       kind: "step",
       action: "click",
@@ -1182,7 +1210,8 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
       isInput,
       isSelect,
       syntheticDetail0: event.detail === 0,
-      label: controlLabel(target).slice(0, 40),
+      label: rawClickLabel.slice(0, 40),
+      ...(rawClickLabel.length > 40 ? { fullLabel: rawClickLabel.slice(0, 200) } : {}),
       ...(consumedPressToken ? { pressToken: consumedPressToken } : {}),
       ...(frameSnapshot ? { frameSnapshot } : {}),
       at: Date.now(),

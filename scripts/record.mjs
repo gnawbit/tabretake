@@ -219,6 +219,14 @@ export async function executeRecord(values, { command = "record", reporter = cre
     try {
     for (const [index, step] of steps.entries()) {
       const hadPriorActions = actionsExecuted;
+      let stepActionExecuted = false;
+      const markStepExecuted = () => {
+        actionsExecuted = true;
+        stepActionExecuted = true;
+        if (executedSteps.at(-1)?.index !== index) {
+          executedSteps.push({ index, action: step.action, ...(step.id ? { stepId: step.id } : {}) });
+        }
+      };
       if (preview) reporter.log(`Step ${index + 1}/${steps.length}: ${step.action}`);
       await changePlan.prepareBeforeStep(index, startedAt);
       if (step === result && step.action !== "waitFor" && !step.frame) {
@@ -238,7 +246,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
         }
       };
       const pushEvent = (action, point, extra = {}, timeEnd = Date.now() - startedAt) => {
-        if (actionsExecuted && executedSteps.at(-1)?.index !== index) {
+        if (stepActionExecuted && executedSteps.at(-1)?.index !== index) {
           executedSteps.push({ index, action: step.action, ...(step.id ? { stepId: step.id } : {}) });
         }
         events.push({
@@ -266,6 +274,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
 
           case "goto": {
             await navigate(page, step.url || url);
+            markStepExecuted();
             await page.waitForLoadState("networkidle", { timeout: 15000 }).catch(() => {});
             checkpoint();
             await page.waitForTimeout(Number(step.pause ?? 500));
@@ -276,7 +285,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const remaining = createStepBudget(step);
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await moveAndClick(page, resolvedLocator, 0, remaining(), { position: step.position });
-            actionsExecuted = true;
+            markStepExecuted();
             pushEvent("click", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
@@ -286,7 +295,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const remaining = createStepBudget(step);
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await moveAndDblClick(page, resolvedLocator, 0, remaining(), step.position);
-            actionsExecuted = true;
+            markStepExecuted();
             pushEvent("dblclick", point, { label: step.text || step.name || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
@@ -297,7 +306,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const value = String(step.value ?? step.text ?? "");
             const point = await clickAndType(page, resolvedLocator, value, 0, remaining());
-            actionsExecuted = true;
+            markStepExecuted();
             pushEvent("type", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 400));
             break;
@@ -308,7 +317,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const value = String(step.value ?? step.text ?? "");
             const point = await selectOption(page, resolvedLocator, value, 0, remaining());
-            actionsExecuted = true;
+            markStepExecuted();
             pushEvent("select", point, { label: value });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
@@ -318,7 +327,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const remaining = createStepBudget(step);
             resolvedLocator = await resolveLocator(page, step, { timeout: remaining() });
             const point = await hover(page, resolvedLocator, 0, remaining());
-            actionsExecuted = true;
+            markStepExecuted();
             pushEvent("hover", point, { label: step.text || step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 500));
             break;
@@ -359,7 +368,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               remaining(),
               { from: step.from, waypoints: step.waypoints },
             );
-            actionsExecuted = true;
+            markStepExecuted();
             pushEvent("drag", point, { label: step.selector || "" });
             await page.waitForTimeout(Number(step.pause ?? 600));
             break;
@@ -370,6 +379,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             await page.evaluate((dy) => {
               window.scrollBy({ top: dy, behavior: "smooth" });
             }, y);
+            markStepExecuted();
             pushEvent("scroll", { x: viewport.width / 2, y: viewport.height / 2 });
             await page.waitForTimeout(Number(step.pause ?? 700));
             break;
@@ -388,7 +398,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
               if (error && typeof error === "object") error.actionMayHaveExecuted = true;
               throw error;
             }
-            actionsExecuted = true;
+            markStepExecuted();
             if (!preview && changesFocus) point = await measure();
             pushEvent("press", point || { x: viewport.width / 2, y: viewport.height / 2 });
             await page.waitForTimeout(Number(step.pause ?? 500));
@@ -432,7 +442,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             const chooser = page.waitForEvent("filechooser", { timeout: remaining() });
             chooser.catch(() => {});
             const point = await moveAndClick(page, resolvedLocator, 0, remaining(), { position: step.position });
-            actionsExecuted = true;
+            markStepExecuted();
             let fileChooser;
             try {
               fileChooser = await chooser;
@@ -487,7 +497,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
           ? error.hint
           : "Re-run plan with the same login state, check this step's target or wait condition, then retry record.";
         const priorActionsExecuted = hadPriorActions;
-        const currentActionExecuted = Boolean(error.actionExecuted) || (!hadPriorActions && actionsExecuted);
+        const currentActionExecuted = Boolean(error.actionExecuted || stepActionExecuted);
+        if (currentActionExecuted && executedSteps.at(-1)?.index !== index) {
+          executedSteps.push({ index, action: step.action, ...(step.id ? { stepId: step.id } : {}) });
+        }
         const currentMayHaveExecuted = Boolean(error.actionMayHaveExecuted || error.clickAttempted);
         const anyExecuted = priorActionsExecuted || currentActionExecuted;
         const executionState = anyExecuted
@@ -496,7 +509,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             ? "may_have_executed"
             : "none";
         const recovery = anyExecuted
-          ? { actionsExecuted: true, ...(currentMayHaveExecuted ? { actionsMayHaveExecuted: true } : {}) }
+          ? { actionsExecuted: true, ...(currentMayHaveExecuted ? { actionsExecuted: true, actionsMayHaveExecuted: true } : {}) }
           : currentMayHaveExecuted
             ? { actionsMayHaveExecuted: true }
             : undefined;
@@ -518,9 +531,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             executionState,
             priorActionsExecuted,
             currentMayHaveExecuted,
-            executedSteps: priorActionsExecuted
-              ? executedSteps.filter((s) => s.index < index)
-              : [],
+            executedSteps: [...executedSteps],
             unchangedPreExisting: Boolean(error.unchangedPreExisting),
           });
         } finally {

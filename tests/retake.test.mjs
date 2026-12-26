@@ -434,6 +434,45 @@ test("capture conservatively skips variable binding on pre-existing text, ambigu
     ],
   });
   assert.equal(templateBraces.variables, undefined);
+
+  // Standalone literal {{foo}} in capture (alone or alongside another list step) never crashes buildCapturedStory
+  const standaloneTemplateCapture = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "type", selector: "#tpl", value: "{{standalone_tag}}", existedBeforeInput: false, at: 100 },
+      { action: "type", selector: "#item", value: "Valid Task", existedBeforeInput: false, at: 200 },
+      {
+        action: "click",
+        within: 'li:has(> span:text-is("Valid Task"))',
+        rowMatch: { selector: "li", matchText: "Valid Task" },
+        role: "button",
+        name: "Open",
+        strictTarget: true,
+        at: 500,
+      },
+    ],
+  });
+  assert.equal(standaloneTemplateCapture.variables, undefined);
+
+  // >40-char input item pinned with focus binds fullLabel into focus caption instead of leaving a 40-char truncated prefix
+  const longItem = "Finalize release candidate verification checklist 2026";
+  const longFocusStory = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "type", selector: "#item", value: longItem, existedBeforeInput: false, at: 100 },
+      {
+        action: "focus",
+        within: `li:has(> span:text-is(${JSON.stringify(longItem)}))`,
+        rowMatch: { selector: "li", matchText: longItem },
+        selector: "span",
+        label: longItem.slice(0, 40),
+        fullLabel: longItem,
+        at: 500,
+      },
+    ],
+  });
+  assert.deepEqual(longFocusStory.variables, { item: longItem });
+  assert.equal(longFocusStory.steps[1].caption, "{{item}}");
 });
 
 test("static preflight rejects selector placeholders and invalid/undeclared variables with structured fixes across validate and CLI entrypoints", async t => {
@@ -515,8 +554,23 @@ test("static preflight rejects selector placeholders and invalid/undeclared vari
       "placeholder_in_name",
     ],
     [
-      { url: "https://example.com", steps: [{ action: "type", selector: "#in", value: "{{undeclared_task}}" }] },
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "click", text: "Delete {{task}}" }] },
+      "/steps/0/text",
+      "placeholder_in_text",
+    ],
+    [
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "select", selector: "#plan", value: "{{missing_plan}}" }] },
       "/steps/0/value",
+      "undeclared_variable",
+    ],
+    [
+      { url: "https://example.com", variables: { task: "A" }, steps: [{ action: "type", selector: "#in", value: "{{undeclared_task}}" }] },
+      "/steps/0/value",
+      "undeclared_variable",
+    ],
+    [
+      { url: "https://example.com", steps: [{ action: "click", within: { selector: "li", matchText: "{{undeclared_task}}" }, role: "button", name: "Open" }] },
+      "/steps/0/within/matchText",
       "undeclared_variable",
     ],
     [
@@ -553,6 +607,15 @@ test("static preflight rejects selector placeholders and invalid/undeclared vari
       { action: "click", within: { selector: "li", matchText: "Constant Row" }, role: "button", name: "Open" },
     ],
   }).ok, true);
+
+  // Legacy / captured story without /variables typing standalone "{{undeclared_task}}" stays valid literal + emits structured warning
+  const legacyStandalone = inspectConfig({
+    url: "https://example.com",
+    steps: [{ action: "type", selector: "#in", value: "{{undeclared_task}}" }],
+  });
+  assert.equal(legacyStandalone.ok, true);
+  assert.equal(legacyStandalone.warnings?.[0]?.code, "POTENTIAL_UNDECLARED_VARIABLE");
+  assert.equal(legacyStandalone.warnings?.[0]?.fix?.path, "/variables/undeclared_task");
 
   // Literal {{foo}} typing via single-pass variable value works cleanly
   assert.equal(inspectConfig({
@@ -619,10 +682,16 @@ test("waitFor changed:true verifies before/after state transitions while keeping
   let mode = "delayed-fresh";
   const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    const preSaved = ["stale-noop", "stale-inflight", "stale-inflight-eventual", "reappear-delayed", "reappear-fast"].includes(mode);
+    const preSaved = ["stale-noop", "stale-inflight", "stale-inflight-eventual", "reappear-delayed", "reappear-fast", "stale-uppercase", "stale-opacity0", "fade-in-opacity"].includes(mode);
+    const pillStyle = mode === "stale-uppercase"
+      ? "text-transform:uppercase"
+      : (mode === "stale-opacity0" || mode === "fade-in-opacity")
+        ? "opacity:0"
+        : "";
+    const pillText = mode === "stale-uppercase" ? "Saved" : (preSaved ? "已保存" : "未保存草稿");
     res.end(`<!doctype html>
       <button id="save" type="button">保存设置</button>
-      <div id="wrap"><span id="pill">${preSaved ? "已保存" : "未保存草稿"}</span></div>
+      <div id="wrap"><span id="pill" style="${pillStyle}">${pillText}</span></div>
       <p id="meta">初始</p>
       <script>
         const mode = ${JSON.stringify(mode)};
@@ -635,8 +704,10 @@ test("waitFor changed:true verifies before/after state transitions while keeping
             setTimeout(() => { pill.textContent = "已保存"; }, 380);
           } else if (mode === "fast-sync") {
             pill.textContent = "已保存";
-          } else if (mode === "stale-noop") {
+          } else if (mode === "stale-noop" || mode === "stale-uppercase" || mode === "stale-opacity0") {
             meta.textContent = "校验拦截未保存";
+          } else if (mode === "fade-in-opacity") {
+            setTimeout(() => { pill.style.opacity = "1"; }, 180);
           } else if (mode === "stale-inflight") {
             meta.textContent = "慢请求进行中但旧提示未清除";
             setTimeout(() => { meta.textContent = "后台完成但状态文字从未变化"; }, 900);
@@ -745,6 +816,29 @@ test("waitFor changed:true verifies before/after state transitions while keeping
     runMode("timeout", { changed: true, waitTimeout: 350 }),
     { code: "STEP_TIMEOUT" },
   );
+
+  // 9. Pre-existing CSS text-transform:uppercase or opacity:0 never falsely passes changed:true, while opacity 0->1 fade-in succeeds
+  const runWaitText = async (nextMode, waitText, waitTimeout = 450) => {
+    mode = nextMode;
+    const cfgPath = path.join(dir, `${nextMode}.json`);
+    const outDir = path.join(dir, `out-${nextMode}`);
+    await writeFile(cfgPath, JSON.stringify({
+      url,
+      viewport: { width: 640, height: 360 },
+      initialWait: 0,
+      tail: 100,
+      steps: [
+        { id: "save_click", action: "click", role: "button", name: "保存设置", pause: 0 },
+        { id: "save_done", action: "waitFor", text: waitText, changed: true, pause: 0, timeout: waitTimeout },
+      ],
+    }));
+    await executeRecord({ config: cfgPath, out: outDir }, { reporter: { log() {} } });
+    return JSON.parse(await readFile(path.join(outDir, "record.json"), "utf8"));
+  };
+  await assert.rejects(runWaitText("stale-uppercase", "Saved", 450), { code: "STEP_TIMEOUT" });
+  await assert.rejects(runWaitText("stale-opacity0", "已保存", 450), { code: "STEP_TIMEOUT" });
+  const fadedIn = await runWaitText("fade-in-opacity", "已保存", 1500);
+  assert.equal(fadedIn.checkpoints[0].changed, true);
 });
 
 test("failure diagnostics identify stepId, targetField, originalLocator, scoped candidates, execution state, and preserve prior run outputs without leaking input values", { timeout: 120000 }, async t => {
@@ -763,9 +857,10 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       <title>Diagnostics 0.8</title>
       <input type="password" value="pw-hidden-999">
       <input id="ws-input" aria-label="${renamed ? "Workspace title" : "Project title"}" value="prefilled-private-data">
+      <div role="textbox" aria-label="Custom editor">role-textbox-secret-value</div>
       <button id="create-btn" type="button" onclick="fetch('/hit/create')">Create</button>
       <ul id="items">
-        <li><span>Alpha Row</span><button type="button" onclick="fetch('/hit/alpha')">${renamed ? "Confirm" : "Apply"}</button></li>
+        <li><span>Alpha Row</span><span hidden>hidden-row-secret</span><div contenteditable="true">editable-cell-secret</div><button type="button" onclick="fetch('/hit/alpha')">${renamed ? "Confirm" : "Apply"}</button></li>
         <li><span>Beta Row</span><button type="button" onclick="fetch('/hit/beta')">${renamed ? "Confirm" : "Apply"}</button></li>
         <li><span>pw-hidden-999</span><button type="button">Apply</button></li>
       </ul>`);
@@ -839,6 +934,9 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       assert.ok(!combined.includes("pw-hidden-999"));
       assert.ok(!combined.includes("prefilled-private-data"));
       assert.ok(!combined.includes("typed-private-data"));
+      assert.ok(!combined.includes("hidden-row-secret"));
+      assert.ok(!combined.includes("editable-cell-secret"));
+      assert.ok(!combined.includes("role-textbox-secret-value"));
       return true;
     },
   );
@@ -861,7 +959,10 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       const d = report.error.diagnostics;
       assert.equal(d.stepId, "fill_title");
       assert.equal(d.targetField, "/steps/0/name");
-      assert.deepEqual(d.candidates, [{ role: "textbox", name: "Workspace title" }]);
+      assert.deepEqual(d.candidates, [
+        { role: "textbox", name: "Workspace title" },
+        { role: "textbox", name: "Custom editor" },
+      ]);
       assert.equal(d.execution.state, "none");
       assert.equal(d.execution.executedStepCount, 0);
       assert.deepEqual(d.nextAction, {
@@ -875,10 +976,41 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       assert.ok(!combined.includes("pw-hidden-999"));
       assert.ok(!combined.includes("prefilled-private-data"));
       assert.ok(!combined.includes("typed-private-data"));
+      assert.ok(!combined.includes("role-textbox-secret-value"));
       return true;
     },
   );
   assert.deepEqual(clicked, []);
+
+  // 4. goto + upload (UPLOAD_NO_CHOOSER after target click) accurately marks execution.state === "executed" with both executed step IDs
+  const uploadPath = path.join(dir, "dummy.txt");
+  await writeFile(uploadPath, "fictional upload");
+  const uploadFailStoryPath = path.join(dir, "upload-fail.json");
+  await writeFile(uploadFailStoryPath, JSON.stringify({
+    url,
+    viewport: { width: 640, height: 420 },
+    initialWait: 0,
+    tail: 100,
+    steps: [
+      { id: "nav_reload", action: "goto", url, pause: 0 },
+      { id: "bad_upload", action: "upload", role: "button", name: "Create", file: "dummy.txt", timeout: 800, pause: 0 },
+    ],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", uploadFailStoryPath, "--allow-upload", "dummy.txt", "--out", path.join(dir, "rec-upload-fail"), "--json"], {
+      windowsHide: true,
+      timeout: 60000,
+    }),
+    error => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.error.code, "UPLOAD_NO_CHOOSER");
+      const d = report.error.diagnostics;
+      assert.equal(d.execution.state, "executed");
+      assert.deepEqual(d.execution.executedStepIds, ["nav_reload", "bad_upload"]);
+      assert.equal(d.nextAction.resetAppStateRequired, true);
+      return true;
+    },
+  );
 });
 
 test("new captures generate data-free stable step IDs and preserve existing IDs across edits, step insertions, and control renames", { timeout: 60000 }, async t => {

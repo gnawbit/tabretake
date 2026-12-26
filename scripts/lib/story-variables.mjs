@@ -18,6 +18,18 @@ function hasStandaloneQuotedPlaceholder(selector) {
   return false;
 }
 
+function firstNonDollarPlaceholderMatch(text) {
+  const raw = String(text || "");
+  ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
+  let m;
+  while ((m = ANY_CURLY_PLACEHOLDER_RE.exec(raw)) !== null) {
+    const inner = m[1];
+    const isDollarExpr = m.index > 0 && raw[m.index - 1] === "$" && !VALID_VAR_NAME_RE.test(inner);
+    if (!isDollarExpr) return m;
+  }
+  return null;
+}
+
 export function suggestVariableName(raw) {
   const cleaned = String(raw || "")
     .trim()
@@ -153,14 +165,10 @@ export function expandStorySteps(story, overrides = new Map()) {
     if (!step || typeof step !== "object") return step;
     const result = { ...step };
 
-    // 1. Check non-expandable selector, within, frame, role, name, and url fields for misused {{...}} placeholders.
+    // 1. Check non-expandable selector, within, frame, role, name, action text, and url fields for misused {{...}} placeholders.
     if (typeof step.within === "string") {
-      ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-      const withinMatch = ANY_CURLY_PLACEHOLDER_RE.exec(step.within);
-      if (
-        withinMatch &&
-        (hasVariablesContext || hasUnquotedCurlyPlaceholder(step.within) || hasStandaloneQuotedPlaceholder(step.within))
-      ) {
+      const withinMatch = firstNonDollarPlaceholderMatch(step.within);
+      if (withinMatch) {
         const parsedWithin = extractCapturedRowWithinTemplate(step.within);
         const { varName, token } = normalizedTokenFromMatch(withinMatch[1]);
         const replacement = {
@@ -168,25 +176,42 @@ export function expandStorySteps(story, overrides = new Map()) {
           matchText: token,
         };
         const missingDecl = !variables || !Object.hasOwn(variables, varName);
-        errors.push({
-          path: `/steps/${index}/within`,
-          reason: "placeholder_in_string_within",
-          message: "String within selectors do not expand {{...}} variable placeholders.",
-          hint: parsedWithin
-            ? `Replace /steps/${index}/within with ${JSON.stringify(replacement)}${missingDecl ? ` and declare "${varName}" in /variables` : ""}.`
-            : `Rewrite /steps/${index}/within as {"selector":"<static-row-selector>","matchText":${JSON.stringify(token)}} and keep CSS selectors static.`,
-          fix: {
-            action: "replace",
+        if (hasVariablesContext || hasUnquotedCurlyPlaceholder(step.within)) {
+          errors.push({
             path: `/steps/${index}/within`,
-            value: replacement,
-            ...(missingDecl ? { declareVariable: { path: `/variables/${varName}`, value: "<default-value>" } } : {}),
-          },
-        });
+            reason: "placeholder_in_string_within",
+            message: "String within selectors do not expand {{...}} variable placeholders.",
+            hint: parsedWithin
+              ? `Replace /steps/${index}/within with ${JSON.stringify(replacement)}${missingDecl ? ` and declare "${varName}" in /variables` : ""}.`
+              : `Rewrite /steps/${index}/within as {"selector":"<static-row-selector>","matchText":${JSON.stringify(token)}} and keep CSS selectors static.`,
+            fix: {
+              action: "replace",
+              path: `/steps/${index}/within`,
+              value: replacement,
+              ...(missingDecl ? { declareVariable: { path: `/variables/${varName}`, value: "<default-value>" } } : {}),
+            },
+          });
+        } else if (hasStandaloneQuotedPlaceholder(step.within)) {
+          warnings.push({
+            code: "POTENTIAL_PLACEHOLDER_IN_STRING_WITHIN",
+            path: `/steps/${index}/within`,
+            reason: "potential_placeholder_in_string_within",
+            message: "String within selector contains literal \"{{...}}\" text without /variables and will match that literal string.",
+            hint: parsedWithin
+              ? `Keep it unchanged for literal "{{...}}" DOM text, or declare "${varName}" in /variables and replace /steps/${index}/within with ${JSON.stringify(replacement)}.`
+              : `Keep it unchanged for literal "{{...}}" DOM text, or declare "${varName}" in /variables and use {"selector":"<static-row-selector>","matchText":${JSON.stringify(token)}}.`,
+            fix: {
+              action: "replace",
+              path: `/steps/${index}/within`,
+              value: replacement,
+              declareVariable: { path: `/variables/${varName}`, value: "<default-value>" },
+            },
+          });
+        }
       }
     } else if (step.within && typeof step.within === "object" && typeof step.within.selector === "string") {
-      ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-      const wsMatch = ANY_CURLY_PLACEHOLDER_RE.exec(step.within.selector);
-      if (wsMatch) {
+      const wsMatch = firstNonDollarPlaceholderMatch(step.within.selector);
+      if (wsMatch && (hasVariablesContext || hasUnquotedCurlyPlaceholder(step.within.selector))) {
         const { token } = normalizedTokenFromMatch(wsMatch[1]);
         const base = extractSelectorMatchTextBase(step.within.selector) || "<static-row-selector>";
         errors.push({
@@ -209,12 +234,8 @@ export function expandStorySteps(story, overrides = new Map()) {
     }
 
     if (typeof step.selector === "string") {
-      ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-      const selMatch = ANY_CURLY_PLACEHOLDER_RE.exec(step.selector);
-      if (
-        selMatch &&
-        (hasVariablesContext || hasUnquotedCurlyPlaceholder(step.selector) || hasStandaloneQuotedPlaceholder(step.selector))
-      ) {
+      const selMatch = firstNonDollarPlaceholderMatch(step.selector);
+      if (selMatch && (hasVariablesContext || hasUnquotedCurlyPlaceholder(step.selector))) {
         const { varName, token } = normalizedTokenFromMatch(selMatch[1]);
         const base = extractSelectorMatchTextBase(step.selector);
         const missingDecl = !variables || !Object.hasOwn(variables, varName);
@@ -261,6 +282,20 @@ export function expandStorySteps(story, overrides = new Map()) {
             },
           });
         }
+      } else if (selMatch && hasStandaloneQuotedPlaceholder(step.selector)) {
+        const { varName, token } = normalizedTokenFromMatch(selMatch[1]);
+        warnings.push({
+          code: "POTENTIAL_PLACEHOLDER_IN_SELECTOR",
+          path: `/steps/${index}/selector`,
+          reason: "potential_placeholder_in_selector",
+          message: "CSS selector contains literal \"{{...}}\" text without /variables and will match that literal string.",
+          hint: `Keep it unchanged for literal "{{...}}" DOM text, or declare "${varName}" in /variables and move ${token} to matchText / within.matchText.`,
+          fix: {
+            action: "declare_variable",
+            path: `/variables/${varName}`,
+            value: "<default-value>",
+          },
+        });
       }
     }
 
@@ -268,8 +303,7 @@ export function expandStorySteps(story, overrides = new Map()) {
       const frames = Array.isArray(step.frame) ? step.frame : [step.frame];
       frames.forEach((frameSel, frameIdx) => {
         if (typeof frameSel !== "string") return;
-        ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-        if (ANY_CURLY_PLACEHOLDER_RE.test(frameSel)) {
+        if (firstNonDollarPlaceholderMatch(frameSel) && (hasVariablesContext || hasUnquotedCurlyPlaceholder(frameSel))) {
           const framePath = Array.isArray(step.frame)
             ? `/steps/${index}/frame/${frameIdx}`
             : `/steps/${index}/frame`;
@@ -289,8 +323,7 @@ export function expandStorySteps(story, overrides = new Map()) {
     }
 
     if (typeof step.url === "string") {
-      ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-      if (ANY_CURLY_PLACEHOLDER_RE.test(step.url)) {
+      if (firstNonDollarPlaceholderMatch(step.url)) {
         errors.push({
           path: `/steps/${index}/url`,
           reason: "placeholder_in_url",
@@ -306,8 +339,7 @@ export function expandStorySteps(story, overrides = new Map()) {
     }
 
     if (typeof step.role === "string") {
-      ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-      if (ANY_CURLY_PLACEHOLDER_RE.test(step.role)) {
+      if (firstNonDollarPlaceholderMatch(step.role)) {
         errors.push({
           path: `/steps/${index}/role`,
           reason: "placeholder_in_role",
@@ -323,38 +355,55 @@ export function expandStorySteps(story, overrides = new Map()) {
     }
 
     if (typeof step.name === "string" && hasVariablesContext) {
-      ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
-      const nameMatch = ANY_CURLY_PLACEHOLDER_RE.exec(step.name);
+      const nameMatch = firstNonDollarPlaceholderMatch(step.name);
       if (nameMatch) {
-        const inner = nameMatch[1];
-        const isDollarExpr = nameMatch.index > 0 && step.name[nameMatch.index - 1] === "$" && /[.\s]/.test(inner);
-        if (!isDollarExpr) {
-          const { token } = normalizedTokenFromMatch(inner);
-          const canUseText = step.action === "focus" || step.action === "waitFor";
-          errors.push({
-            path: `/steps/${index}/name`,
-            reason: "placeholder_in_name",
-            message: "Step name does not expand {{...}} variable placeholders.",
-            hint: canUseText
-              ? `Move the dynamic placeholder from /steps/${index}/name to /steps/${index}/text or /steps/${index}/matchText.`
-              : `Keep /steps/${index}/name static for the control and scope the dynamic item via /steps/${index}/within: {"selector":"<static-row-selector>","matchText":${JSON.stringify(token)}}.`,
-            fix: canUseText
-              ? { action: "replace_fields", path: `/steps/${index}`, value: { text: token } }
-              : {
-                  action: "replace_fields",
-                  path: `/steps/${index}`,
-                  value: {
-                    within: { selector: "<static-row-selector>", matchText: token },
-                    name: "<static-control-name>",
-                  },
+        const { token } = normalizedTokenFromMatch(nameMatch[1]);
+        const canUseText = step.action === "focus" || step.action === "waitFor";
+        errors.push({
+          path: `/steps/${index}/name`,
+          reason: "placeholder_in_name",
+          message: "Step name does not expand {{...}} variable placeholders.",
+          hint: canUseText
+            ? `Move the dynamic placeholder from /steps/${index}/name to /steps/${index}/text or /steps/${index}/matchText.`
+            : `Keep /steps/${index}/name static for the control and scope the dynamic item via /steps/${index}/within: {"selector":"<static-row-selector>","matchText":${JSON.stringify(token)}}.`,
+          fix: canUseText
+            ? { action: "replace_fields", path: `/steps/${index}`, value: { text: token } }
+            : {
+                action: "replace_fields",
+                path: `/steps/${index}`,
+                value: {
+                  within: { selector: "<static-row-selector>", matchText: token },
+                  name: "<static-control-name>",
                 },
-          });
-        }
+              },
+        });
+      }
+    }
+
+    const expandsTextField = ["type", "select", "waitFor", "focus"].includes(step.action);
+    if (!expandsTextField && typeof step.text === "string" && hasVariablesContext) {
+      const textMatch = firstNonDollarPlaceholderMatch(step.text);
+      if (textMatch) {
+        const { token } = normalizedTokenFromMatch(textMatch[1]);
+        errors.push({
+          path: `/steps/${index}/text`,
+          reason: "placeholder_in_text",
+          message: `Step text on ${step.action || "this action"} does not expand {{...}} variable placeholders.`,
+          hint: `Keep /steps/${index}/text static for the control and scope dynamic row text via /steps/${index}/within: {"selector":"<static-row-selector>","matchText":${JSON.stringify(token)}}.`,
+          fix: {
+            action: "replace_fields",
+            path: `/steps/${index}`,
+            value: {
+              within: { selector: "<static-row-selector>", matchText: token },
+              text: "<static-control-text>",
+            },
+          },
+        });
       }
     }
 
     // 2. Check and expand expandable text fields.
-    const fields = step.action === "type"
+    const fields = step.action === "type" || step.action === "select"
       ? ["value", "text", "caption"]
       : step.action === "waitFor" || step.action === "focus"
         ? ["text", "matchText", "caption"]
@@ -364,6 +413,7 @@ export function expandStorySteps(story, overrides = new Map()) {
       if (typeof value !== "string") return value;
       const path = `/steps/${index}/${field}`;
       let hasFieldPlaceholderError = false;
+      const isMatchTextField = field === "matchText" || field === "within/matchText";
 
       ANY_CURLY_PLACEHOLDER_RE.lastIndex = 0;
       let match;
@@ -373,13 +423,27 @@ export function expandStorySteps(story, overrides = new Map()) {
         // Respect literal expressions such as ${{ secrets.TOKEN }} or ${{ env.NODE }}.
         if (precededByDollar && !VALID_VAR_NAME_RE.test(inner)) continue;
 
-        if (!VALID_VAR_NAME_RE.test(inner)) {
-          // In legacy stories without /variables, allow non-identifier template expressions like {{ user.name }}
-          // in type.value/caption unless it is a locator matchText field or /variables is in use.
-          const isMatchTextField = field === "matchText" || field === "within/matchText";
-          if (!hasVariablesContext && !isMatchTextField && /[.|()[\]]/.test(inner)) {
-            continue;
+        // Without /variables (and without --var or matchText placeholders), preserve legacy & captured literals,
+        // emitting a non-blocking advisory warning when a standalone "{{var}}" placeholder looks like an undeclared variable.
+        if (!hasVariablesContext && !isMatchTextField) {
+          if (STANDALONE_PLACEHOLDER_RE.test(value.trim()) && VALID_VAR_NAME_RE.test(inner)) {
+            warnings.push({
+              code: "POTENTIAL_UNDECLARED_VARIABLE",
+              path,
+              reason: "potential_undeclared_variable",
+              message: `Literal "${value.trim()}" at ${path} has no /variables block and will be used as literal text.`,
+              hint: `Keep it unchanged if typing literal "{{${inner}}}" syntax, or declare "${inner}" in /variables to expand it.`,
+              fix: {
+                action: "declare_variable",
+                path: `/variables/${inner}`,
+                value: "<default-value>",
+              },
+            });
           }
+          continue;
+        }
+
+        if (!VALID_VAR_NAME_RE.test(inner)) {
           const suggested = suggestVariableName(inner);
           hasFieldPlaceholderError = true;
           errors.push({
@@ -399,12 +463,6 @@ export function expandStorySteps(story, overrides = new Map()) {
         }
 
         if (!variables || !Object.hasOwn(variables, inner)) {
-          const isMatchTextField = field === "matchText" || field === "within/matchText";
-          // Without /variables, embedded template phrases such as "Hello {{world}}" stay valid literals,
-          // while standalone "{{var}}" or matchText "{{var}}" reports an undeclared variable error.
-          if (!hasVariablesContext && !isMatchTextField && !STANDALONE_PLACEHOLDER_RE.test(value.trim())) {
-            continue;
-          }
           hasFieldPlaceholderError = true;
           errors.push({
             path,

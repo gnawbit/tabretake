@@ -91,7 +91,10 @@ async function findOuterOverlay(page, box) {
     else if (top.classList?.length) {
       selector += `.${[...top.classList].slice(0, 2).map((c) => CSS.escape(c)).join(".")}`;
     }
+    const topRole = (top.getAttribute("role") || "").toLowerCase();
     const isEditableControl = top.tagName === "TEXTAREA" ||
+      top.isContentEditable ||
+      ["textbox", "searchbox", "combobox", "spinbutton"].includes(topRole) ||
       (top.tagName === "INPUT" && !["button", "submit", "reset"].includes((top.type || "text").toLowerCase()));
     const text = isEditableControl
       ? clean(top.getAttribute("aria-label") || top.getAttribute("placeholder") || "")
@@ -169,7 +172,8 @@ async function inspectTargetAndOcclusion(page, step, resolvedLocator, secrets = 
             "",
           );
         }
-        if (tag === "TEXTAREA" || node.isContentEditable) {
+        const nodeRole = (node.getAttribute("role") || "").toLowerCase();
+        if (tag === "TEXTAREA" || node.isContentEditable || ["textbox", "searchbox", "combobox", "spinbutton"].includes(nodeRole)) {
           return clean(
             node.getAttribute("aria-label") ||
             node.labels?.[0]?.innerText ||
@@ -287,14 +291,56 @@ async function repairHints(page, step, secrets) {
           const totalGroupRows = await groupRows.count().catch(() => 0);
           hints.totalGroupRows = totalGroupRows;
           if (totalGroupRows > 0 && typeof step.within === "object") {
-            const rawRows = await groupRows.evaluateAll((rows) =>
-              rows.slice(0, 8).map((row) => {
-                const clone = row.cloneNode(true);
-                clone.querySelectorAll?.("button, input, textarea, select, [role='button'], script, style")
-                  .forEach((n) => n.remove());
-                return String(clone.textContent || "").replace(/\s+/g, " ").trim();
-              }),
-            ).catch(() => []);
+            const rawRows = await groupRows.evaluateAll((rows) => {
+              const isRendered = (node) => {
+                if (!node || node.nodeType !== 1) return false;
+                if (node.closest("[hidden], [aria-hidden='true'], script, style, noscript, template")) return false;
+                if (typeof node.checkVisibility === "function") {
+                  if (!node.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
+                } else {
+                  for (let cur = node; cur && cur.nodeType === 1; cur = cur.parentElement) {
+                    const st = window.getComputedStyle(cur);
+                    if (st.display === "none" || st.visibility === "hidden" || st.visibility === "collapse" || Number(st.opacity) === 0) {
+                      return false;
+                    }
+                  }
+                }
+                const r = node.getBoundingClientRect();
+                return r.width > 0 && r.height > 0;
+              };
+              const excludedControlSelector = [
+                "button",
+                "input",
+                "textarea",
+                "select",
+                "[contenteditable]",
+                "[role='button']",
+                "[role='textbox']",
+                "[role='searchbox']",
+                "[role='combobox']",
+                "[role='spinbutton']",
+                "[hidden]",
+                "[aria-hidden='true']",
+                "script",
+                "style",
+                "noscript",
+                "template",
+              ].join(", ");
+              return rows.slice(0, 8).map((row) => {
+                const doc = row.ownerDocument || document;
+                const walker = doc.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+                const chunks = [];
+                for (let tn; (tn = walker.nextNode());) {
+                  const parent = tn.parentElement;
+                  if (!parent) continue;
+                  if (parent.closest(excludedControlSelector)) continue;
+                  if (!isRendered(parent)) continue;
+                  const piece = String(tn.textContent || "").replace(/\s+/g, " ").trim();
+                  if (piece) chunks.push(piece);
+                }
+                return chunks.join(" ").replace(/\s+/g, " ").trim();
+              });
+            }).catch(() => []);
             const rowCandidates = [];
             for (const raw of rawRows) {
               const clean = sanitizeTextUrls(raw).replace(/\s+/g, " ").trim();
@@ -322,17 +368,22 @@ async function repairHints(page, step, secrets) {
 
   for (const role of roles) {
     if (!CANDIDATE_ROLES.has(role)) continue;
-    const names = await scope.getByRole(role).filter({ visible: true }).evaluateAll((elements) =>
+    const isEditableRole = ["textbox", "searchbox", "combobox", "spinbutton"].includes(role);
+    const names = await scope.getByRole(role).filter({ visible: true }).evaluateAll((elements, roleIsEditable) =>
       elements.slice(0, 10).map((el) => {
         const tag = el.tagName;
-        const isEditable = tag === "TEXTAREA" || el.isContentEditable ||
+        const elRole = (el.getAttribute("role") || "").toLowerCase();
+        const isEditable = roleIsEditable ||
+          tag === "TEXTAREA" ||
+          el.isContentEditable ||
+          ["textbox", "searchbox", "combobox", "spinbutton"].includes(elRole) ||
           (tag === "INPUT" && !["button", "submit", "reset"].includes((el.getAttribute("type") || "text").toLowerCase()));
         if (isEditable) {
           return el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.getAttribute("placeholder") || "";
         }
         return el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.innerText || "";
       }),
-    ).catch(() => []);
+    isEditableRole).catch(() => []);
     for (const raw of names) {
       const name = sanitizeTextUrls(raw).replace(/\s+/g, " ").trim();
       if (secrets.some((secret) => raw.includes(secret) || name.includes(secret))) continue;
