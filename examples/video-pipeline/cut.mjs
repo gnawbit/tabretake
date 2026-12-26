@@ -12,7 +12,9 @@ export function ranges(record, segments, duration) {
   for (const event of record.events) {
     if (event.stepId) points.set(event.stepId, event.tEnd ?? event.t);
   }
-  for (const point of record.checkpoints ?? []) points.set(point.stepId, point.t);
+  for (const point of record.checkpoints ?? []) {
+    if (point.stepId) points.set(point.stepId, point.t);
+  }
 
   if (!Array.isArray(segments) || !segments.length) throw new Error("Expected a nonempty list of segments");
   return segments.map(({ stepId, before, after }) => {

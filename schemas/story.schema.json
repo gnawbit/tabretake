@@ -308,6 +308,14 @@
         "captionDuration": { "$ref": "#/definitions/captionDuration" },
         "zoom": {
           "type": "boolean"
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "Require an observable page state transition since before the preceding action (or the step named by after) rather than matching unchanged pre-existing content. Records observation timing only; does not verify backend transactions."
+        },
+        "after": {
+          "$ref": "#/definitions/stepId",
+          "description": "Optional earlier step ID establishing the pre-action baseline when changed is true on waitFor."
         }
       },
       "additionalProperties": false,
@@ -444,6 +452,22 @@
           }
         },
         {
+          "if": { "required": ["changed"] },
+          "then": {
+            "properties": { "action": { "const": "waitFor" } }
+          }
+        },
+        {
+          "if": { "required": ["after"] },
+          "then": {
+            "required": ["changed"],
+            "properties": {
+              "action": { "const": "waitFor" },
+              "changed": { "const": true }
+            }
+          }
+        },
+        {
           "if": {
             "properties": {
               "action": {
@@ -452,7 +476,12 @@
             }
           },
           "then": {
-            "if": { "required": ["id"] },
+            "if": {
+              "anyOf": [
+                { "required": ["id"] },
+                { "required": ["changed"], "properties": { "changed": { "const": true } } }
+              ]
+            },
             "then": {
               "oneOf": [
                 { "required": ["url"] },
@@ -539,11 +568,18 @@
       "type": "object",
       "properties": {
         "stepId": { "$ref": "#/definitions/stepId" },
+        "stepIndex": { "type": "integer", "minimum": 0 },
         "action": { "enum": ["waitFor", "goto", "wait", "screenshot"] },
-        "t": { "type": "number", "minimum": 0, "description": "Milliseconds from timeline start to completion, before any pause." }
+        "t": { "type": "number", "minimum": 0, "description": "Milliseconds from timeline start when observed, before any pause." },
+        "sinceT": { "type": "number", "minimum": 0, "description": "Milliseconds from timeline start when the pre-action baseline was sampled." },
+        "changed": { "type": "boolean", "description": "True when waitFor verified an observable state transition since sinceT." }
       },
       "additionalProperties": false,
-      "required": ["stepId", "action", "t"]
+      "required": ["action", "t"],
+      "anyOf": [
+        { "required": ["stepId"] },
+        { "required": ["changed", "stepIndex"] }
+      ]
     },
     "event": {
       "type": "object",

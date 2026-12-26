@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
+import { BASELINE_ACTION_KINDS } from "./result-change.mjs";
 import { expandStorySteps, suggestVariableName } from "./story-variables.mjs";
 import { isUploadPath } from "./uploads.mjs";
 
@@ -114,6 +115,43 @@ export function inspectConfig(config, { kind } = {}) {
     if (kind === "story" || (kind === "record" && config.config?.steps)) {
       const storyTarget = kind === "record" ? config.config : config;
       const prefix = kind === "record" ? "/config" : "";
+      storyTarget.steps.forEach((step, index) => {
+        if (step?.action !== "waitFor" || !step.changed) return;
+        if (step.after !== undefined) {
+          const baselineIdx = storyTarget.steps.findIndex((s, i) => i < index && s?.id === step.after);
+          if (baselineIdx < 0) {
+            errors.push({
+              code: "INVALID_CONFIG",
+              path: `${prefix}/steps/${index}/after`,
+              reason: "invalid_after_baseline",
+              message: `Step ID "${step.after}" must refer to an earlier step before this waitFor.`,
+              hint: `Point ${prefix}/steps/${index}/after at an earlier action step's id, or omit "after" to use the preceding browser action.`,
+              fix: {
+                action: "remove_or_update_after",
+                path: `${prefix}/steps/${index}/after`,
+              },
+            });
+          }
+        } else {
+          const hasPriorAction = storyTarget.steps
+            .slice(0, index)
+            .some((s) => BASELINE_ACTION_KINDS.has(s?.action));
+          if (!hasPriorAction) {
+            errors.push({
+              code: "INVALID_CONFIG",
+              path: `${prefix}/steps/${index}/changed`,
+              reason: "missing_preceding_action_for_changed_wait",
+              message: "waitFor with changed: true requires an earlier browser action step to establish a pre-action baseline.",
+              hint: `Place this waitFor after an action such as click, type, select, press, or goto, or omit "changed" for an initial visibility wait.`,
+              fix: {
+                action: "replace",
+                path: `${prefix}/steps/${index}/changed`,
+                value: false,
+              },
+            });
+          }
+        }
+      });
       const varResult = expandStorySteps(storyTarget);
       errors.push(...varResult.errors.map((error) => ({
         code: "INVALID_CONFIG",
@@ -140,8 +178,7 @@ export function inspectConfig(config, { kind } = {}) {
       // IDs in the source story and the emitted timeline belong to separate namespaces.
       stepIds.clear();
       function checkAnchor(point, path) {
-        if (!point.stepId) return;
-        checkId(point.stepId, `${path}/stepId`);
+        if (point.stepId) checkId(point.stepId, `${path}/stepId`);
         const key = point.tEnd === undefined ? "t" : "tEnd";
         if (duration !== undefined && point[key] / 1000 > duration) {
           errors.push({
@@ -149,6 +186,14 @@ export function inspectConfig(config, { kind } = {}) {
             path: `${path}/${key}`,
             message: "Step time exceeds timeline duration.",
             hint: "Re-record the story or keep checkpoint and event timestamps within record.duration.",
+          });
+        }
+        if (point.sinceT !== undefined && point.sinceT > point.t) {
+          errors.push({
+            code: "INVALID_CONFIG",
+            path: `${path}/sinceT`,
+            message: "must be at most t",
+            hint: "Ensure pre-action baseline sinceT does not exceed observed checkpoint time t.",
           });
         }
       }

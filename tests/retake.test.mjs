@@ -587,3 +587,160 @@ test("static preflight rejects selector placeholders and invalid/undeclared vari
     assert.equal(inspectConfig(parsed).ok, true, rel);
   }
 });
+
+test("waitFor changed:true verifies before/after state transitions while keeping default visibility semantics", { timeout: 90000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-wait-changed-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  // Static validation checks for changed / after
+  assert.equal(inspectConfig({
+    url: "https://example.com",
+    steps: [{ action: "waitFor", text: "Saved", changed: true }],
+  }).ok, false, "changed:true without a preceding action step must fail static validation");
+  assert.equal(inspectConfig({
+    url: "https://example.com",
+    steps: [
+      { id: "save", action: "click", text: "Save" },
+      { action: "waitFor", text: "Saved", changed: true, after: "missing_id" },
+    ],
+  }).ok, false, "after referencing an unknown or later step ID must fail static validation");
+  assert.equal(inspectConfig({
+    url: "https://example.com",
+    steps: [
+      { id: "save", action: "click", text: "Save" },
+      { action: "wait", ms: 50 },
+      { id: "saved", action: "waitFor", text: "Saved", changed: true, after: "save" },
+    ],
+  }).ok, true);
+
+  let mode = "delayed-fresh";
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    const preSaved = ["stale-noop", "stale-inflight", "stale-inflight-eventual", "reappear-delayed", "reappear-fast"].includes(mode);
+    res.end(`<!doctype html>
+      <button id="save" type="button">保存设置</button>
+      <div id="wrap"><span id="pill">${preSaved ? "已保存" : "未保存草稿"}</span></div>
+      <p id="meta">初始</p>
+      <script>
+        const mode = ${JSON.stringify(mode)};
+        const pill = document.getElementById("pill");
+        const wrap = document.getElementById("wrap");
+        const meta = document.getElementById("meta");
+        document.getElementById("save").onclick = () => {
+          if (mode === "delayed-fresh") {
+            pill.textContent = "保存中…";
+            setTimeout(() => { pill.textContent = "已保存"; }, 380);
+          } else if (mode === "fast-sync") {
+            pill.textContent = "已保存";
+          } else if (mode === "stale-noop") {
+            meta.textContent = "校验拦截未保存";
+          } else if (mode === "stale-inflight") {
+            meta.textContent = "慢请求进行中但旧提示未清除";
+            setTimeout(() => { meta.textContent = "后台完成但状态文字从未变化"; }, 900);
+          } else if (mode === "stale-inflight-eventual") {
+            meta.textContent = "慢请求进行中但旧提示未清除";
+            setTimeout(() => {
+              const fresh = document.createElement("span");
+              fresh.textContent = "已保存";
+              pill.replaceWith(fresh);
+            }, 550);
+          } else if (mode === "reappear-delayed") {
+            pill.textContent = "保存中…";
+            setTimeout(() => { pill.textContent = "已保存"; }, 320);
+          } else if (mode === "reappear-fast") {
+            pill.hidden = true;
+            setTimeout(() => { pill.hidden = false; }, 25);
+          } else if (mode === "duplicate") {
+            pill.textContent = "已保存";
+            const dup = document.createElement("span");
+            dup.textContent = "已保存";
+            wrap.appendChild(dup);
+          } else if (mode === "timeout") {
+            pill.textContent = "保存中…";
+          }
+        };
+      </script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const runMode = async (nextMode, { changed = true, clickPause = 0, waitTimeout = 1500, outName = nextMode } = {}) => {
+    mode = nextMode;
+    const cfgPath = path.join(dir, `${outName}.json`);
+    const outDir = path.join(dir, `out-${outName}`);
+    await writeFile(cfgPath, JSON.stringify({
+      url,
+      viewport: { width: 640, height: 360 },
+      initialWait: 0,
+      tail: 100,
+      steps: [
+        { id: "save_click", action: "click", role: "button", name: "保存设置", pause: clickPause },
+        {
+          id: "save_done",
+          action: "waitFor",
+          text: "已保存",
+          ...(changed ? { changed: true } : {}),
+          pause: 0,
+          timeout: waitTimeout,
+        },
+      ],
+    }));
+    await executeRecord({ config: cfgPath, out: outDir }, { reporter: { log() {} } });
+    return JSON.parse(await readFile(path.join(outDir, "record.json"), "utf8"));
+  };
+
+  // 1. Default waitFor visibility semantics remain intact on pre-existing text
+  const legacyVisible = await runMode("stale-noop", { changed: false, outName: "legacy-visible" });
+  assert.equal(legacyVisible.checkpoints.length, 1);
+  assert.equal(legacyVisible.checkpoints[0].changed, undefined);
+
+  // 2. stale-noop and stale-inflight MUST NOT write premature checkpoints when changed:true
+  await assert.rejects(
+    runMode("stale-noop", { changed: true, waitTimeout: 450 }),
+    error => error.code === "STEP_TIMEOUT" && /already visible before the action/i.test(error.message),
+  );
+  await assert.rejects(
+    runMode("stale-inflight", { changed: true, waitTimeout: 450 }),
+    error => error.code === "STEP_TIMEOUT" && /already visible before the action/i.test(error.message),
+  );
+
+  // 3. stale-inflight-eventual waits past the unchanged pre-existing badge until the actual 550ms replacement occurs
+  const eventual = await runMode("stale-inflight-eventual", { changed: true, waitTimeout: 2000 });
+  assert.deepEqual(inspectConfig(eventual).errors, []);
+  const eventualCp = eventual.checkpoints.find(c => c.stepId === "save_done");
+  assert.equal(eventualCp.changed, true);
+  assert.ok(eventualCp.sinceT <= eventual.events[0].t);
+  assert.ok(eventualCp.t - eventual.events[0].tEnd >= 450, `Expected observation after ~550ms save, got delta ${eventualCp.t - eventual.events[0].tEnd}ms`);
+
+  // 4. Normal delayed completion
+  const delayed = await runMode("delayed-fresh", { changed: true, waitTimeout: 2000 });
+  assert.deepEqual(inspectConfig(delayed).errors, []);
+  const delayedCp = delayed.checkpoints.find(c => c.stepId === "save_done");
+  assert.equal(delayedCp.changed, true);
+  assert.ok(delayedCp.t - delayed.events[0].tEnd >= 300);
+
+  // 5. Fast synchronous completion inside click (even with click.pause = 200ms before waitFor starts!)
+  const fast = await runMode("fast-sync", { changed: true, clickPause: 200, waitTimeout: 1500 });
+  assert.deepEqual(inspectConfig(fast).errors, []);
+  assert.equal(fast.checkpoints[0].changed, true);
+
+  // 6. Old notice disappears then reappears (both delayed and fast 25ms blink inside click's 220ms pause)
+  const reappearDelayed = await runMode("reappear-delayed", { changed: true, waitTimeout: 2000 });
+  assert.ok(reappearDelayed.checkpoints[0].t - reappearDelayed.events[0].tEnd >= 240);
+  const reappearFast = await runMode("reappear-fast", { changed: true, clickPause: 220, waitTimeout: 1500 });
+  assert.equal(reappearFast.checkpoints[0].changed, true);
+
+  // 7. Duplicate results -> TARGET_AMBIGUOUS
+  await assert.rejects(
+    runMode("duplicate", { changed: true, waitTimeout: 1000 }),
+    { code: "TARGET_AMBIGUOUS" },
+  );
+
+  // 8. Genuine timeout -> STEP_TIMEOUT
+  await assert.rejects(
+    runMode("timeout", { changed: true, waitTimeout: 350 }),
+    { code: "STEP_TIMEOUT" },
+  );
+});
+

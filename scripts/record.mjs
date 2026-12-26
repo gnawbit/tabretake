@@ -15,7 +15,6 @@ import {
   stageVideoFile,
 } from "./lib/record-save.mjs";
 import {
-  buildLocatorCandidates,
   clickAndType,
   dragBy,
   hover,
@@ -26,7 +25,6 @@ import {
   moveAndDblClick,
   openRecordedPage,
   resolveLocator,
-  resolveScope,
   runWithStrictGuard,
   selectOption,
 } from "./lib/browser.mjs";
@@ -38,6 +36,7 @@ import { navigate } from "./lib/navigation.mjs";
 import { assertStoryComplete, stepReference } from "./lib/story-preflight.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { resolveTheme } from "./lib/themes.mjs";
+import { buildWaitTargetLocator, createResultChangePlan } from "./lib/result-change.mjs";
 import { recordTail, resultStep, uniqueWaitBounds, watchStatus } from "./lib/result-focus.mjs";
 
 function visibleBounds(box, viewport) {
@@ -213,17 +212,28 @@ export async function executeRecord(values, { command = "record", reporter = cre
     const result = !preview && resultStep(steps, tail, Number(values["zoom-duration"] ?? config.zoomDuration ?? 0.35));
     let readResult;
     let actionsExecuted = false;
+    const changePlan = createResultChangePlan(page, steps);
 
+    try {
     for (const [index, step] of steps.entries()) {
       const hadPriorActions = actionsExecuted;
       if (preview) reporter.log(`Step ${index + 1}/${steps.length}: ${step.action}`);
+      await changePlan.prepareBeforeStep(index, startedAt);
       if (step === result && step.action !== "waitFor" && !step.frame) {
         readResult = await watchStatus(page).catch(() => undefined);
       }
       const t = Date.now() - startedAt;
       let resolvedLocator = null;
-      const checkpoint = () => {
-        if (step.id) checkpoints.push({ stepId: step.id, action: step.action, t: Date.now() - startedAt });
+      const checkpoint = (extra = {}) => {
+        if (step.id || extra.changed) {
+          checkpoints.push({
+            ...(step.id ? { stepId: step.id } : { stepIndex: index }),
+            action: step.action,
+            t: extra.t ?? (Date.now() - startedAt),
+            ...(extra.sinceT !== undefined ? { sinceT: extra.sinceT } : {}),
+            ...(extra.changed ? { changed: true } : {}),
+          });
+        }
       };
       const pushEvent = (action, point, extra = {}, timeEnd = Date.now() - startedAt) => {
         events.push({
@@ -381,16 +391,19 @@ export async function executeRecord(values, { command = "record", reporter = cre
           }
 
           case "waitFor": {
-            const scope = resolveScope(page, step.frame);
             const waitTimeout = Number(step.timeout ?? 20000);
-            if (step.url) {
+            if (step.changed) {
+              const { target, sinceT, observedAt } = await changePlan.waitForChangedResult(index, waitTimeout, startedAt);
+              if (target) {
+                resolvedLocator = target;
+                if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
+              }
+              checkpoint({ t: observedAt, sinceT, changed: true });
+            } else if (step.url) {
               await page.waitForURL(step.url, { timeout: waitTimeout });
+              checkpoint();
             } else {
-              const target = (step.matchText
-                ? buildLocatorCandidates(page, step)[0]
-                : step.selector
-                  ? scope.locator(step.selector)
-                  : scope.getByText(step.text, { exact: Boolean(step.id) })).filter({ visible: true });
+              const target = buildWaitTargetLocator(page, step);
               const condition = step.id ? target : target.first();
               if (step.matchText || step.id) resolvedLocator = condition;
               await runWithStrictGuard(
@@ -398,8 +411,8 @@ export async function executeRecord(values, { command = "record", reporter = cre
                 "Multiple visible results match this waitFor step. Use a unique selector or more specific exact text.",
               );
               if (step === result && events.length) readResult = () => uniqueWaitBounds(target);
+              checkpoint();
             }
-            checkpoint();
             await page.waitForTimeout(Number(step.pause ?? 300));
             break;
           }
@@ -511,6 +524,9 @@ export async function executeRecord(values, { command = "record", reporter = cre
           hint: diag.hint,
         });
       }
+    }
+    } finally {
+      await changePlan.disposeAll();
     }
 
     stepsCompleted = true;
