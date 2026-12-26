@@ -6,6 +6,21 @@ const MAX_ARIA_CHARS = 12000;
 const MAX_FRAME_ARIA_CHARS = 6000;
 const MAX_TEXT_CHARS = 4000;
 const LOCATOR_KEYS = ["frame", "within", "strictTarget", "selector", "role", "name", "text", "matchText", "key"];
+const CANDIDATE_ROLES = new Set([
+  "button",
+  "link",
+  "checkbox",
+  "radio",
+  "tab",
+  "menuitem",
+  "switch",
+  "textbox",
+  "searchbox",
+  "combobox",
+  "listbox",
+  "spinbutton",
+  "option",
+]);
 
 export function sanitizeUrl(rawUrl) {
   if (!rawUrl) return "";
@@ -30,9 +45,16 @@ export function extractLocatorSpec(step) {
   if (!step || typeof step !== "object") return null;
   const spec = {};
   for (const key of LOCATOR_KEYS) {
-    if (step[key] !== undefined) spec[key] = step[key];
+    if (step[key] === undefined) continue;
+    // Legacy type/select steps without `value` store typed data in `text`; never echo typed input values.
+    if (key === "text" && (step.action === "type" || step.action === "select") && step.value === undefined) {
+      continue;
+    }
+    spec[key] = step[key];
   }
   if (step.url !== undefined) spec.url = sanitizeUrl(step.url);
+  if (step.changed !== undefined) spec.changed = step.changed;
+  if (step.after !== undefined) spec.after = step.after;
   return Object.keys(spec).length > 0 ? spec : null;
 }
 
@@ -69,18 +91,23 @@ async function findOuterOverlay(page, box) {
     else if (top.classList?.length) {
       selector += `.${[...top.classList].slice(0, 2).map((c) => CSS.escape(c)).join(".")}`;
     }
+    const isEditableControl = top.tagName === "TEXTAREA" ||
+      (top.tagName === "INPUT" && !["button", "submit", "reset"].includes((top.type || "text").toLowerCase()));
+    const text = isEditableControl
+      ? clean(top.getAttribute("aria-label") || top.getAttribute("placeholder") || "")
+      : clean(top.innerText || top.getAttribute("aria-label") || "");
     return {
       tag: top.tagName.toLowerCase(),
       selector,
-      text: clean(top.innerText || top.getAttribute("aria-label") || ""),
+      text,
       box: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
     };
   }, { cx, cy }).catch(() => null);
 }
 
-async function inspectTargetAndOcclusion(page, step, resolvedLocator) {
+async function inspectTargetAndOcclusion(page, step, resolvedLocator, secrets = []) {
   let target = null;
-  if (step.action === "waitFor" && step.id) {
+  if (step.action === "waitFor" && (step.id || step.changed)) {
     // A checkpoint must never diagnose a partial match as its result.
     target = resolvedLocator;
   } else if (resolvedLocator && (await resolvedLocator.count().catch(() => 0)) > 0) {
@@ -125,11 +152,35 @@ async function inspectTargetAndOcclusion(page, step, resolvedLocator) {
         return parts.join(" > ");
       };
       const readText = (node) => {
-        if (node.tagName === "INPUT" && node.type === "password") return "";
+        if (!node || node.nodeType !== 1) return "";
+        const tag = node.tagName;
+        if (tag === "INPUT") {
+          const inputType = (node.getAttribute("type") || "text").toLowerCase();
+          if (inputType === "password") return "";
+          if (["button", "submit", "reset"].includes(inputType)) {
+            return clean(node.getAttribute("aria-label") || node.value || node.getAttribute("title") || "");
+          }
+          // Never expose editable <input> values in diagnostics.
+          return clean(
+            node.getAttribute("aria-label") ||
+            node.labels?.[0]?.innerText ||
+            node.getAttribute("placeholder") ||
+            node.getAttribute("title") ||
+            "",
+          );
+        }
+        if (tag === "TEXTAREA" || node.isContentEditable) {
+          return clean(
+            node.getAttribute("aria-label") ||
+            node.labels?.[0]?.innerText ||
+            node.getAttribute("placeholder") ||
+            node.getAttribute("title") ||
+            "",
+          );
+        }
         return clean(
           node.innerText ||
           node.getAttribute("aria-label") ||
-          node.value ||
           node.getAttribute("placeholder") ||
           node.getAttribute("title") ||
           "",
@@ -184,11 +235,14 @@ async function inspectTargetAndOcclusion(page, step, resolvedLocator) {
   if (!coveredBy && step.frame && box) {
     coveredBy = await findOuterOverlay(page, box);
   }
+  if (coveredBy?.text) {
+    coveredBy = { ...coveredBy, text: redactSecrets(sanitizeTextUrls(coveredBy.text), secrets) };
+  }
 
   return {
     resolved: {
       tag: info.tag,
-      text: info.text,
+      text: redactSecrets(sanitizeTextUrls(info.text), secrets),
       visible,
       box,
     },
@@ -198,7 +252,7 @@ async function inspectTargetAndOcclusion(page, step, resolvedLocator) {
 
 function redactSecrets(text, secrets) {
   let out = String(text || "");
-  for (const secret of secrets) {
+  for (const secret of secrets || []) {
     if (!secret) continue;
     const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (secret.length >= 4) {
@@ -220,32 +274,141 @@ function redactAriaSnapshot(tree, secrets) {
 // Read-only hints for a human or agent. Never feed alternatives into replay.
 async function repairHints(page, step, secrets) {
   const hints = { candidates: [] };
-  const scope = step.within ? visibleRow(page, step) : resolveScope(page, step.frame);
+  const frameScope = resolveScope(page, step.frame);
+  const scope = step.within ? visibleRow(page, step) : frameScope;
+
   if (step.within) {
     hints.matchingRows = await scope.count();
-    if (hints.matchingRows !== 1) return hints;
+    if (hints.matchingRows !== 1) {
+      if (hints.matchingRows === 0) {
+        const groupSelector = step.within.selector ?? step.within;
+        if (typeof groupSelector === "string" && groupSelector.trim()) {
+          const groupRows = frameScope.locator(groupSelector).filter({ visible: true });
+          const totalGroupRows = await groupRows.count().catch(() => 0);
+          hints.totalGroupRows = totalGroupRows;
+          if (totalGroupRows > 0 && typeof step.within === "object") {
+            const rawRows = await groupRows.evaluateAll((rows) =>
+              rows.slice(0, 8).map((row) => {
+                const clone = row.cloneNode(true);
+                clone.querySelectorAll?.("button, input, textarea, select, [role='button'], script, style")
+                  .forEach((n) => n.remove());
+                return String(clone.textContent || "").replace(/\s+/g, " ").trim();
+              }),
+            ).catch(() => []);
+            const rowCandidates = [];
+            for (const raw of rawRows) {
+              const clean = sanitizeTextUrls(raw).replace(/\s+/g, " ").trim();
+              if (!clean || clean.length > 120) continue;
+              if (secrets.some((secret) => raw.includes(secret) || clean.includes(secret))) continue;
+              if (!rowCandidates.includes(clean)) rowCandidates.push(clean);
+              if (rowCandidates.length === 5) break;
+            }
+            if (rowCandidates.length > 0) hints.rowCandidates = rowCandidates;
+          }
+        }
+      }
+      return hints;
+    }
+  } else if (step.selector && step.matchText) {
+    hints.selectorMatches = await frameScope.locator(step.selector).filter({ visible: true }).count().catch(() => 0);
   }
-  const roles = step.role ? [step.role] : ["button", "link"];
+
+  const defaultRoles = step.action === "type"
+    ? ["textbox", "searchbox", "combobox", "spinbutton"]
+    : step.action === "select"
+      ? ["combobox", "listbox"]
+      : ["button", "link"];
+  const roles = step.role ? [step.role] : defaultRoles;
+
   for (const role of roles) {
-    if (!["button", "link", "checkbox", "radio", "tab", "menuitem", "switch"].includes(role)) continue;
-    const names = await scope.getByRole(role).filter({ visible: true }).evaluateAll(elements =>
-      elements.slice(0, 10).map(el =>
-        el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.innerText || ""));
+    if (!CANDIDATE_ROLES.has(role)) continue;
+    const names = await scope.getByRole(role).filter({ visible: true }).evaluateAll((elements) =>
+      elements.slice(0, 10).map((el) => {
+        const tag = el.tagName;
+        const isEditable = tag === "TEXTAREA" || el.isContentEditable ||
+          (tag === "INPUT" && !["button", "submit", "reset"].includes((el.getAttribute("type") || "text").toLowerCase()));
+        if (isEditable) {
+          return el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.getAttribute("placeholder") || "";
+        }
+        return el.getAttribute("aria-label") || el.labels?.[0]?.innerText || el.innerText || "";
+      }),
+    ).catch(() => []);
     for (const raw of names) {
       const name = sanitizeTextUrls(raw).replace(/\s+/g, " ").trim();
-      if (secrets.some(secret => raw.includes(secret) || name.includes(secret))) continue;
-      if (name && name.length <= 120) hints.candidates.push({ role, name });
+      if (secrets.some((secret) => raw.includes(secret) || name.includes(secret))) continue;
+      if (name && name.length <= 120 && !hints.candidates.some((c) => c.role === role && c.name === name)) {
+        hints.candidates.push({ role, name });
+      }
       if (hints.candidates.length === 5) return hints;
     }
   }
   return hints;
 }
 
+function inferTargetField(index, step, hints) {
+  const base = `/steps/${index}`;
+  if (!step || typeof step !== "object") return base;
+  if ("within" in step && step.within) {
+    if (hints.matchingRows !== undefined && hints.matchingRows !== 1) {
+      if (typeof step.within === "object") {
+        return hints.matchingRows === 0 && hints.totalGroupRows === 0
+          ? `${base}/within/selector`
+          : `${base}/within/matchText`;
+      }
+      return `${base}/within`;
+    }
+    if (step.selector !== undefined) return `${base}/selector`;
+    if (step.name !== undefined) return `${base}/name`;
+    if (step.text !== undefined && step.action !== "type" && step.action !== "select") return `${base}/text`;
+    if (step.role !== undefined) return `${base}/role`;
+    return `${base}/within`;
+  }
+  if (step.action === "goto") return `${base}/url`;
+  if (step.action === "waitFor") {
+    if (step.url !== undefined) return `${base}/url`;
+    if (step.matchText !== undefined && (hints.selectorMatches ?? 1) > 0) return `${base}/matchText`;
+    if (step.selector !== undefined) return `${base}/selector`;
+    if (step.text !== undefined) return `${base}/text`;
+    return base;
+  }
+  if (step.matchText !== undefined && (hints.selectorMatches ?? 1) > 0) return `${base}/matchText`;
+  if (step.selector !== undefined) return `${base}/selector`;
+  if (step.name !== undefined) return `${base}/name`;
+  if (step.text !== undefined && step.action !== "type" && step.action !== "select") return `${base}/text`;
+  if (step.role !== undefined) return `${base}/role`;
+  return base;
+}
+
+function buildNextAction({ code, step, targetField, diagnostics, executionState }) {
+  const resetAppStateRequired = executionState !== "none";
+  let action = "inspect_snapshot_and_verify_condition";
+  if (code === "PAGE_UNREACHABLE" || code === "PAGE_HTTP_ERROR") {
+    action = "check_url_or_auth";
+  } else if (diagnostics.coveredBy) {
+    action = "clear_covering_element";
+  } else if (diagnostics.unchangedPreExisting) {
+    action = "ensure_pre_action_state_differs_or_unset_changed";
+  } else if (code === "UPLOAD_NO_CHOOSER") {
+    action = "target_file_chooser_trigger";
+  } else if (code === "TARGET_AMBIGUOUS") {
+    action = "narrow_locator_or_deduplicate_data";
+  } else if (code === "TARGET_NOT_FOUND") {
+    action = "verify_candidates_and_update_locator";
+  }
+  return {
+    action,
+    targetField,
+    preserveStepId: step?.id ?? null,
+    resetAppStateRequired,
+    blindRetryAllowed: false,
+  };
+}
+
 async function passwordValues(page) {
   // Match the open shadow roots and frames exposed by Playwright snapshots.
-  const values = await Promise.all(page.frames().map(frame =>
-    frame.locator('input[type="password"]').evaluateAll(els => els.map(el => el.value).filter(Boolean))));
-  const secrets = values.flat().flatMap(value => [value, value.replace(/\s+/g, " ").trim()]);
+  const values = await Promise.all(page.frames().map((frame) =>
+    frame.locator('input[type="password"]').evaluateAll((els) => els.map((el) => el.value).filter(Boolean))));
+  const secrets = values.flat().flatMap((value) => [value, value.replace(/\s+/g, " ").trim()]);
   return [...new Set(secrets.filter(Boolean))];
 }
 
@@ -265,8 +428,11 @@ async function capturePageSnapshot(page, step, snapshotPath, meta, secrets) {
   const sections = [
     "TabRetake Failure Snapshot",
     `stepIndex: ${meta.stepIndex} (step ${meta.stepIndex + 1})`,
+    ...(meta.stepId ? [`stepId: ${meta.stepId}`] : []),
     `action: ${meta.action}`,
+    `targetField: ${meta.targetField}`,
     `locator: ${meta.locator ? JSON.stringify(meta.locator) : "none"}`,
+    ...(meta.originalLocator ? [`originalLocator: ${JSON.stringify(meta.originalLocator)}`] : []),
     `page.url: ${meta.page.url || "(unknown)"}`,
     `page.title: ${meta.page.title || ""}`,
     `viewport: ${meta.viewport.width}x${meta.viewport.height}`,
@@ -306,8 +472,10 @@ function formatElementSummary(item, { includeVisible = false } = {}) {
 }
 
 function formatDiagnosticLines(d) {
+  const stepIdSuffix = d.stepId ? ` | stepId: ${d.stepId}` : "";
+  const fieldSuffix = d.targetField ? ` | field: ${d.targetField}` : "";
   return [
-    `stepIndex: ${d.stepIndex} | action: ${d.action} | locator: ${d.locator ? JSON.stringify(d.locator) : "none"}`,
+    `stepIndex: ${d.stepIndex} | action: ${d.action} | locator: ${d.locator ? JSON.stringify(d.locator) : "none"}${stepIdSuffix}${fieldSuffix}`,
     `resolved: ${formatElementSummary(d.resolved, { includeVisible: true })}`,
     `coveredBy: ${formatElementSummary(d.coveredBy)}`,
     `page: ${JSON.stringify(d.page.title)} (${d.page.url || "unknown"}) | viewport: ${d.viewport.width}x${d.viewport.height}`,
@@ -323,13 +491,17 @@ function buildDiagnosticHint(
   baseHint,
   { executionState = "none", priorActionsExecuted = false, currentMayHaveExecuted = false } = {},
 ) {
+  const fieldRef = diagnostics.targetField || "this step's locator";
+  const preserveIdNote = diagnostics.stepId ? ` Preserve step ID "${diagnostics.stepId}".` : "";
   let lead = baseHint;
   if (executionState === "none") {
     if (diagnostics.coveredBy) {
       const blocker = diagnostics.coveredBy.selector || `<${diagnostics.coveredBy.tag}>`;
-      lead = `Target is covered by ${blocker}; wait for or dismiss the covering element before retrying.`;
+      lead = `Target is covered by ${blocker}; wait for or dismiss the covering element before retrying.${preserveIdNote}`;
     } else if (code === "TARGET_NOT_FOUND") {
-      lead = "Inspect the page snapshot or re-run plan with the same login state to update this step's locator.";
+      lead = `Inspect the page snapshot or re-run plan with the same login state to update ${fieldRef}.${preserveIdNote}`;
+    } else if (diagnostics.unchangedPreExisting) {
+      lead = `Matching content at ${fieldRef} was already visible before the action and did not change; reset initial state or adjust the wait condition.${preserveIdNote}`;
     }
   } else {
     const statusPrefix = executionState === "executed"
@@ -341,22 +513,27 @@ function buildDiagnosticHint(
       : "This step's action may already have taken effect.";
     if (diagnostics.coveredBy) {
       const blocker = diagnostics.coveredBy.selector || `<${diagnostics.coveredBy.tag}>`;
-      lead = `${statusPrefix} Target is covered by ${blocker}; check or reset the app state and address the covering element before running this story again.`;
+      lead = `${statusPrefix} Target is covered by ${blocker}; check or reset the app state and address the covering element before running this story again.${preserveIdNote}`;
     } else if (code === "TARGET_NOT_FOUND") {
-      lead = `${statusPrefix} Inspect the page snapshot to update this step's locator, and check or reset the app state before running this story again.`;
+      lead = `${statusPrefix} Inspect the page snapshot to update ${fieldRef}, and check or reset the app state before running this story again.${preserveIdNote}`;
     } else if (code === "UPLOAD_NO_CHOOSER") {
-      lead = `${statusPrefix} Point the step at the button, label or drop zone that opens the file dialog, and check or reset the app state before running this story again.`;
+      lead = `${statusPrefix} Point ${fieldRef} at the button, label or drop zone that opens the file dialog, and check or reset the app state before running this story again.${preserveIdNote}`;
     } else if (code === "PAGE_UNREACHABLE" || code === "PAGE_HTTP_ERROR") {
-      lead = `${statusPrefix} Check the target URL, permissions, and app state before running this story again.`;
+      lead = `${statusPrefix} Check the target URL, permissions, and app state before running this story again.${preserveIdNote}`;
+    } else if (diagnostics.unchangedPreExisting) {
+      lead = `${statusPrefix} Matching content at ${fieldRef} was already visible before the action and never changed; check or reset the app state and wait condition before running this story again.${preserveIdNote}`;
     } else {
-      lead = `${statusPrefix} Check or reset the app state and verify this step's target or wait condition before running this story again.`;
+      lead = `${statusPrefix} Check or reset the app state and verify ${fieldRef} before running this story again.${preserveIdNote}`;
     }
   }
 
   if (diagnostics.matchingRows !== undefined && diagnostics.matchingRows !== 1) {
     lead += ` Found ${diagnostics.matchingRows} visible rows. Check the item text and narrow within to one row.`;
+    if (diagnostics.rowCandidates?.length) {
+      lead += " Review diagnostics.rowCandidates against the app without guessing.";
+    }
   } else if (diagnostics.candidates?.length) {
-    lead += " Review diagnostics.candidates against the app before editing the locator. Preserve any existing step ID.";
+    lead += ` Review diagnostics.candidates against the app before editing ${fieldRef}. Preserve any existing step ID.`;
   }
   const saved = [
     diagnostics.snapshotPath ? `snapshot: ${diagnostics.snapshotPath}` : null,
@@ -368,12 +545,18 @@ function buildDiagnosticHint(
   return `${lead} ${location} Review the snapshot and screenshot before sharing publicly, as they can contain current page contents.`;
 }
 
+function redactLocatorObject(locator, secrets) {
+  if (!locator || !secrets?.length) return locator;
+  return JSON.parse(redactSecrets(JSON.stringify(locator), secrets));
+}
+
 /**
  * Collects failure-only page context, occlusion info, text snapshot, and screenshot.
  */
 export async function collectStepFailureDiagnostics({
   page,
   step,
+  rawStep = null,
   index,
   viewport,
   outDir,
@@ -383,6 +566,8 @@ export async function collectStepFailureDiagnostics({
   executionState = "none",
   priorActionsExecuted = false,
   currentMayHaveExecuted = false,
+  executedSteps = [],
+  unchangedPreExisting = false,
 }) {
   const diagnosticsDir = path.join(outDir, "diagnostics");
   await mkdir(diagnosticsDir, { recursive: true }).catch(() => {});
@@ -390,24 +575,38 @@ export async function collectStepFailureDiagnostics({
   const rawUrl = await Promise.resolve().then(() => page.url()).catch(() => "");
   const title = await page.title().catch(() => "");
   const pageInfo = { url: sanitizeUrl(rawUrl), title: sanitizeTextUrls(title) };
-  const locator = extractLocatorSpec(step);
+  const secrets = await passwordValues(page).catch(() => null);
+
+  const locator = redactLocatorObject(extractLocatorSpec(step), secrets);
+  const rawLocatorCandidate = rawStep ? redactLocatorObject(extractLocatorSpec(rawStep), secrets) : null;
+  const originalLocator = rawLocatorCandidate && JSON.stringify(rawLocatorCandidate) !== JSON.stringify(locator)
+    ? rawLocatorCandidate
+    : undefined;
   const view = { width: viewport.width, height: viewport.height };
 
-  const { resolved, coveredBy } = await inspectTargetAndOcclusion(page, step, resolvedLocator)
-    .catch(() => ({ resolved: null, coveredBy: null }));
+  const { resolved, coveredBy } = unchangedPreExisting
+    ? { resolved: null, coveredBy: null }
+    : await inspectTargetAndOcclusion(page, step, resolvedLocator, secrets || [])
+        .catch(() => ({ resolved: null, coveredBy: null }));
 
   const prefix = `step-${index + 1}`;
   const snapshotTarget = path.join(diagnosticsDir, `${prefix}-snapshot.txt`);
   const screenshotTarget = path.join(diagnosticsDir, `${prefix}-failure.png`);
 
-  const secrets = await passwordValues(page).catch(() => null);
   const hints = secrets && step.action !== "waitFor" && ["TARGET_NOT_FOUND", "TARGET_AMBIGUOUS"].includes(code) && !page.isClosed()
     ? await repairHints(page, step, secrets).catch(() => ({}))
-    : {};
+    : step.action === "waitFor" && step.selector && step.matchText && !page.isClosed()
+      ? { selectorMatches: await resolveScope(page, step.frame).locator(step.selector).filter({ visible: true }).count().catch(() => 0) }
+      : {};
+  const targetField = inferTargetField(index, step, hints);
+
   const snapshotPath = !secrets || page.isClosed() ? null : await capturePageSnapshot(page, step, snapshotTarget, {
     stepIndex: index,
+    stepId: step.id,
     action: step.action,
+    targetField,
     locator,
+    originalLocator,
     page: pageInfo,
     viewport: view,
   }, secrets);
@@ -415,18 +614,39 @@ export async function collectStepFailureDiagnostics({
     .then(() => screenshotTarget)
     .catch(() => null);
 
+  const executedStepIds = executedSteps.filter((s) => s.stepId).map((s) => s.stepId);
+  const execution = {
+    state: executionState,
+    priorActionsExecuted,
+    currentActionAttempted: currentMayHaveExecuted,
+    executedStepCount: executedSteps.length,
+    ...(executedStepIds.length > 0 ? { executedStepIds } : {}),
+  };
+
   const diagnostics = {
     ...hints,
     stepIndex: index,
+    ...(step.id ? { stepId: step.id } : {}),
     action: step.action,
+    targetField,
     locator,
+    ...(originalLocator ? { originalLocator } : {}),
+    ...(unchangedPreExisting ? { unchangedPreExisting: true } : {}),
     resolved,
     coveredBy,
+    execution,
     page: pageInfo,
     viewport: view,
     snapshotPath,
     screenshotPath,
   };
+  diagnostics.nextAction = buildNextAction({
+    code,
+    step,
+    targetField,
+    diagnostics,
+    executionState,
+  });
 
   return {
     diagnostics,

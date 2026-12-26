@@ -744,3 +744,136 @@ test("waitFor changed:true verifies before/after state transitions while keeping
   );
 });
 
+test("failure diagnostics identify stepId, targetField, originalLocator, scoped candidates, execution state, and preserve prior run outputs without leaking input values", { timeout: 120000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-diag-080-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let renamed = false;
+  const clicked = [];
+  const server = createServer((req, res) => {
+    if (req.url.startsWith("/hit/")) {
+      clicked.push(decodeURIComponent(req.url.slice(5)));
+      return res.writeHead(204).end();
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html>
+      <title>Diagnostics 0.8</title>
+      <input type="password" value="pw-hidden-999">
+      <input id="ws-input" aria-label="${renamed ? "Workspace title" : "Project title"}" value="prefilled-private-data">
+      <button id="create-btn" type="button" onclick="fetch('/hit/create')">Create</button>
+      <ul id="items">
+        <li><span>Alpha Row</span><button type="button" onclick="fetch('/hit/alpha')">${renamed ? "Confirm" : "Apply"}</button></li>
+        <li><span>Beta Row</span><button type="button" onclick="fetch('/hit/beta')">${renamed ? "Confirm" : "Apply"}</button></li>
+        <li><span>pw-hidden-999</span><button type="button">Apply</button></li>
+      </ul>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const storyPath = path.join(dir, "story.json");
+  const outDir = path.join(dir, "published");
+  const baseStory = {
+    url,
+    variables: { row: "Alpha Row" },
+    viewport: { width: 640, height: 420 },
+    initialWait: 0,
+    tail: 150,
+    steps: [
+      { id: "fill_title", action: "type", role: "textbox", name: "Project title", value: "typed-private-data", pause: 0, timeout: 500 },
+      { id: "click_create", action: "click", role: "button", name: "Create", pause: 0, timeout: 500 },
+      {
+        id: "apply_row",
+        action: "click",
+        within: { selector: "#items > li", matchText: "{{row}}" },
+        role: "button",
+        name: "Apply",
+        pause: 0,
+        timeout: 500,
+      },
+    ],
+  };
+  await writeFile(storyPath, JSON.stringify(baseStory));
+
+  // 1. Initial successful `run` creates published media artifacts
+  await exec(process.execPath, [cli, "run", "--config", storyPath, "--out", outDir, "--no-captions", "--json"], {
+    windowsHide: true,
+    timeout: 90000,
+  });
+  const preservedFiles = ["demo-16x9.mp4", "demo.gif", "poster.png", "record.json", "recording.webm", "last-success.json"];
+  const beforeBytes = await Promise.all(preservedFiles.map(f => readFile(path.join(outDir, f))));
+
+  // 2. Missing row override after prior actions already ran -> reports targetField, originalLocator, rowCandidates, executedStepIds, and preserves outputs!
+  clicked.length = 0;
+  await assert.rejects(
+    exec(process.execPath, [cli, "run", "--config", storyPath, "--var", "row=Nonexistent Row", "--out", outDir, "--no-captions", "--json"], {
+      windowsHide: true,
+      timeout: 60000,
+    }),
+    error => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "TARGET_AMBIGUOUS");
+      assert.equal(report.error.step.stepId, "apply_row");
+      const d = report.error.diagnostics;
+      assert.equal(d.stepId, "apply_row");
+      assert.equal(d.targetField, "/steps/2/within/matchText");
+      assert.equal(d.locator.within.matchText, "Nonexistent Row");
+      assert.equal(d.originalLocator.within.matchText, "{{row}}");
+      assert.equal(d.matchingRows, 0);
+      assert.deepEqual(d.rowCandidates, ["Alpha Row", "Beta Row"]);
+      assert.equal(d.execution.state, "executed");
+      assert.equal(d.execution.executedStepCount, 2);
+      assert.deepEqual(d.execution.executedStepIds, ["fill_title", "click_create"]);
+      assert.deepEqual(d.nextAction, {
+        action: "narrow_locator_or_deduplicate_data",
+        targetField: "/steps/2/within/matchText",
+        preserveStepId: "apply_row",
+        resetAppStateRequired: true,
+        blindRetryAllowed: false,
+      });
+      const combined = `${error.stdout}\n${error.stderr}`;
+      assert.ok(!combined.includes("pw-hidden-999"));
+      assert.ok(!combined.includes("prefilled-private-data"));
+      assert.ok(!combined.includes("typed-private-data"));
+      return true;
+    },
+  );
+  // Only "create" ran before stopping at step 2; neither alpha nor beta row was guessed/clicked!
+  assert.deepEqual(clicked, ["create"]);
+  const afterBytes = await Promise.all(preservedFiles.map(f => readFile(path.join(outDir, f))));
+  assert.ok(afterBytes.every((buf, idx) => buf.equals(beforeBytes[idx])), "failed retake must preserve prior published artifacts byte-for-byte");
+
+  // 3. UI rename at step 0 (textbox label renamed, zero actions executed) -> reports textbox candidate without leaking input.value or step.value
+  renamed = true;
+  clicked.length = 0;
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "rec-renamed"), "--json"], {
+      windowsHide: true,
+      timeout: 60000,
+    }),
+    error => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.error.code, "TARGET_NOT_FOUND");
+      const d = report.error.diagnostics;
+      assert.equal(d.stepId, "fill_title");
+      assert.equal(d.targetField, "/steps/0/name");
+      assert.deepEqual(d.candidates, [{ role: "textbox", name: "Workspace title" }]);
+      assert.equal(d.execution.state, "none");
+      assert.equal(d.execution.executedStepCount, 0);
+      assert.deepEqual(d.nextAction, {
+        action: "verify_candidates_and_update_locator",
+        targetField: "/steps/0/name",
+        preserveStepId: "fill_title",
+        resetAppStateRequired: false,
+        blindRetryAllowed: false,
+      });
+      const combined = `${error.stdout}\n${error.stderr}`;
+      assert.ok(!combined.includes("pw-hidden-999"));
+      assert.ok(!combined.includes("prefilled-private-data"));
+      assert.ok(!combined.includes("typed-private-data"));
+      return true;
+    },
+  );
+  assert.deepEqual(clicked, []);
+});

@@ -212,6 +212,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     const result = !preview && resultStep(steps, tail, Number(values["zoom-duration"] ?? config.zoomDuration ?? 0.35));
     let readResult;
     let actionsExecuted = false;
+    const executedSteps = [];
     const changePlan = createResultChangePlan(page, steps);
 
     try {
@@ -236,6 +237,9 @@ export async function executeRecord(values, { command = "record", reporter = cre
         }
       };
       const pushEvent = (action, point, extra = {}, timeEnd = Date.now() - startedAt) => {
+        if (actionsExecuted && executedSteps.at(-1)?.index !== index) {
+          executedSteps.push({ index, action: step.action, ...(step.id ? { stepId: step.id } : {}) });
+        }
         events.push({
           ...(step.id && { stepId: step.id }),
           t,
@@ -503,6 +507,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
           diag = await collectStepFailureDiagnostics({
             page,
             step,
+            rawStep: config.steps?.[index] ?? null,
             index,
             viewport,
             outDir,
@@ -512,6 +517,10 @@ export async function executeRecord(values, { command = "record", reporter = cre
             executionState,
             priorActionsExecuted,
             currentMayHaveExecuted,
+            executedSteps: priorActionsExecuted
+              ? executedSteps.filter((s) => s.index < index)
+              : [],
+            unchangedPreExisting: Boolean(error.unchangedPreExisting),
           });
         } finally {
           clearTimeout(stopDiagnostics);
