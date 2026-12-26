@@ -675,6 +675,83 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     return nodes.some((node) => isElementVisible(node) && elementDomText(node) === label);
   }
 
+  function rowHasExactVisibleText(candidateRow, label) {
+    if (!candidateRow || !label) return false;
+    if (isElementVisible(candidateRow) && elementDomText(candidateRow) === label) return true;
+    for (const node of candidateRow.querySelectorAll("*")) {
+      if (node.closest("script, style, noscript, template")) continue;
+      if (!isElementVisible(node)) continue;
+      if (node.tagName === "INPUT") {
+        const t = (node.getAttribute("type") || "text").toLowerCase();
+        if (["button", "submit", "reset"].includes(t) && cleanText(node.value) === label) return true;
+        continue;
+      }
+      if (node.tagName === "TEXTAREA") continue;
+      if (elementDomText(node) === label) return true;
+    }
+    return false;
+  }
+
+  function collectVisibleExactTexts() {
+    const texts = new Set();
+    const root = doc.documentElement;
+    if (!root) return texts;
+    const add = (raw) => {
+      const val = cleanText(raw);
+      if (val && val.length <= 120) texts.add(val);
+    };
+    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+      if (node.nodeType === 3) {
+        const parent = node.parentElement;
+        if (!parent || parent.closest("#__tabretake_capture_hud, script, style, noscript, template")) continue;
+        if (parent.closest("input, textarea") || parent.isContentEditable) continue;
+        if (isElementVisible(parent)) add(node.nodeValue);
+        continue;
+      }
+      if (node.id === "__tabretake_capture_hud" || node.closest?.("#__tabretake_capture_hud, script, style, noscript, template")) {
+        continue;
+      }
+      const tag = node.tagName.toLowerCase();
+      if (tag === "textarea" || node.isContentEditable) continue;
+      if (!isElementVisible(node)) continue;
+      if (tag === "input") {
+        const t = (node.getAttribute("type") || "text").toLowerCase();
+        if (["button", "submit", "reset"].includes(t)) add(node.value);
+        continue;
+      }
+      add(elementDomText(node));
+      if (tag === "button" || tag === "a" || node.hasAttribute("aria-label")) {
+        add(computeAccessibleName(node));
+      }
+    }
+    return texts;
+  }
+
+  const SENSITIVE_FIELD_ATTR_RE = /(?:^|[^a-z0-9])(?:pass(?:word|code|phrase)?|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|credential|ssn|cvv|cvc|pin|otp|card[-_]?number)(?:$|[^a-z0-9])|密码|口令|密钥|令牌|验证码|身份证|银行卡/i;
+  const SENSITIVE_AUTOCOMPLETE_RE = /\b(?:current-password|new-password|one-time-code|cc-[a-z-]+)\b/i;
+  const SENSITIVE_VALUE_RE = /^(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|(?:sk|pk|ghp|gho|github_pat|glpat|xox[baprs]|AKIA)[-_A-Za-z0-9]{12,})$|^https?:\/\/[^/\s]+:[^/\s]+@/i;
+
+  function isSensitiveField(el, value = "") {
+    if (!el || el.nodeType !== 1) return false;
+    const type = el.tagName === "INPUT" ? (el.getAttribute("type") || "text").toLowerCase() : "";
+    if (type === "password" || type === "hidden") return true;
+    const auto = cleanText(el.getAttribute?.("autocomplete"));
+    if (auto && SENSITIVE_AUTOCOMPLETE_RE.test(auto)) return true;
+    const hints = [
+      el.getAttribute?.("name"),
+      el.getAttribute?.("id"),
+      el.getAttribute?.("aria-label"),
+      el.getAttribute?.("placeholder"),
+      el.getAttribute?.("aria-placeholder"),
+      controlLabel(el, false),
+    ].map(cleanText).filter(Boolean);
+    if (hints.some((h) => SENSITIVE_FIELD_ATTR_RE.test(h))) return true;
+    const trimmed = cleanText(value);
+    if (trimmed && SENSITIVE_VALUE_RE.test(trimmed)) return true;
+    return false;
+  }
+
   function rowControlFallback(target, tag, role) {
     const name = computeAccessibleName(target);
     if ((role === "button" || role === "link" || role === "tab" || role === "menuitem") && name) {
@@ -760,12 +837,24 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     }
     // Check normal visible labels before visually-clipped sr-only labels.
     labelCandidates.sort((a, b) => Number(a.srOnly) - Number(b.srOnly));
+    let rowMatch = null;
+    let rowMatchAmbiguousText = "";
+    const duplicateRowLabels = [];
     for (const { label, childPath } of labelCandidates) {
       const matchedRows = allGroupRows.filter((cand) => rowMatchesDirectChildText(cand, childPath, label));
       if (matchedRows.length === 1 && matchedRows[0] === row) {
         const exact = `:text-is(${JSON.stringify(label)})`;
         within = childPath.length ? `${group}:has(> ${childPath.join(" > ")}${exact})` : group + exact;
+        const exactGroupRows = allGroupRows.filter((cand) => rowHasExactVisibleText(cand, label));
+        if (exactGroupRows.length === 1 && exactGroupRows[0] === row) {
+          rowMatch = { selector: group, matchText: label };
+        } else if (exactGroupRows.length > 1) {
+          rowMatchAmbiguousText = label;
+        }
         break;
+      }
+      if (matchedRows.length > 1 && !duplicateRowLabels.includes(label)) {
+        duplicateRowLabels.push(label);
       }
     }
 
@@ -793,17 +882,24 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       }
     }
 
+    const rowMeta = rowMatch
+      ? { rowMatch }
+      : rowMatchAmbiguousText
+        ? { rowMatchAmbiguousText }
+        : {};
+    const nullRowMeta = duplicateRowLabels.length ? { rowAmbiguousLabels: duplicateRowLabels } : {};
+
     if (!within) {
       // Guarded row without reliable identity: keep within:null (and omit strictTarget).
-      if (target === row) return { within: null, selector: ":scope" };
-      return { within: null, ...rowControlFallback(target, tag, role) };
+      if (target === row) return { within: null, selector: ":scope", ...nullRowMeta };
+      return { within: null, ...rowControlFallback(target, tag, role), ...nullRowMeta };
     }
 
-    if (target === row) return { within, selector: ":scope", strictTarget: true };
+    if (target === row) return { within, selector: ":scope", strictTarget: true, ...rowMeta };
 
     // Inside a uniquely identified row, verify the target itself is uniquely identified in the row.
     const inRowControl = uniqueNamedControlLocator(row, target, tag, role, true);
-    if (inRowControl) return { within, ...inRowControl, strictTarget: true };
+    if (inRowControl) return { within, ...inRowControl, strictTarget: true, ...rowMeta };
 
     const uniquelyMatchesInRow = (sel) => {
       const found = [...row.querySelectorAll(sel)].filter(isElementVisible);
@@ -814,23 +910,23 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
       const value = stableAttr(target, attr);
       if (!value || isIndexedAttr(attr, value, peers)) continue;
       const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
-      if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true };
+      if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true, ...rowMeta };
     }
     if (target.id && !unstableId(target.id) && !isIndexedAttr("id", target.id, peers)) {
       const sel = "#" + CSS.escape(target.id);
-      if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true };
+      if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true, ...rowMeta };
     }
     for (const attr of ["name", "aria-label", "placeholder", "aria-placeholder", "type"]) {
       const value = stableAttr(target, attr);
       if (!value || isIndexedAttr(attr, value, peers)) continue;
       const sel = `${tag}[${attr}="${escapeAttr(value)}"]`;
-      if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true };
+      if (uniquelyMatchesInRow(sel)) return { within, selector: sel, strictTarget: true, ...rowMeta };
     }
     const clsSel = tag + stableClassesOf(target).map((c) => "." + CSS.escape(c)).join("");
-    if (uniquelyMatchesInRow(clsSel)) return { within, selector: clsSel, strictTarget: true };
+    if (uniquelyMatchesInRow(clsSel)) return { within, selector: clsSel, strictTarget: true, ...rowMeta };
 
     // Could not uniquely identify the control inside this row without ordinal selection; fail closed.
-    return { within: null, ...rowControlFallback(target, tag, role) };
+    return { within: null, ...rowControlFallback(target, tag, role), ...nullRowMeta };
   }
 
   function buildLocator(el) {
@@ -923,6 +1019,8 @@ export function createCaptureLocatorEngine(doc, win, frameElementSelectorFn) {
     cssPath,
     controlLabel,
     computeAccessibleName,
+    collectVisibleExactTexts,
+    isSensitiveField,
     rowLocator,
     buildLocator,
     snapshotSameOriginFrameChain,

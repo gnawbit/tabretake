@@ -473,7 +473,7 @@ export function visibleRow(page, step) {
   const scope = resolveScope(page, step.frame);
   const item = scope.locator(step.within.selector ?? step.within).filter({ visible: true });
   if (!step.within.matchText) return item;
-  const text = page.getByText(step.within.matchText, { exact: true }).filter({ visible: true });
+  const text = scope.getByText(step.within.matchText, { exact: true }).filter({ visible: true });
   return item.filter({ has: text });
 }
 

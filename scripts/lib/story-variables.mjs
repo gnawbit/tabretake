@@ -29,8 +29,8 @@ export function expandStorySteps(story, overrides = new Map()) {
   if (!variables && !steps.some(step => step.within?.matchText)) return { steps, errors };
 
   const expanded = steps.map((step, index) => {
-    const fields = step.action === "type" ? ["value", "text"] :
-      step.action === "waitFor" || step.action === "focus" ? ["text", "matchText"] : ["matchText"];
+    const fields = step.action === "type" ? ["value", "text", "caption"] :
+      step.action === "waitFor" || step.action === "focus" ? ["text", "matchText", "caption"] : ["matchText", "caption"];
     const result = { ...step };
     function expand(value, field) {
       const path = `/steps/${index}/${field}`;
@@ -41,7 +41,7 @@ export function expandStorySteps(story, overrides = new Map()) {
         }
         return overrides.get(name) ?? variables[name];
       });
-      if (field !== "value" && text !== value && !text.trim()) {
+      if (field !== "value" && field !== "caption" && text !== value && !text.trim()) {
         errors.push({ path, message: "Expanded text must contain a non-whitespace character." });
       }
       return text;

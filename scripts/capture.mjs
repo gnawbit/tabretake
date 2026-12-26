@@ -147,6 +147,8 @@ function pushCapturedEvent(merged, item) {
   if (item.action === "type" && prev?.action === "type" && currKey && currKey === prevKey) {
     prev.value = item.value;
     prev.at = item.at ?? prev.at;
+    if ("existedBeforeInput" in item) prev.existedBeforeInput = item.existedBeforeInput;
+    if (item.sensitiveInput) prev.sensitiveInput = true;
     return merged;
   }
   if (item.action === "type" && prev?.action === "click" && prev.isInput && currKey && currKey === prevKey) {
@@ -165,10 +167,190 @@ function pushCapturedEvent(merged, item) {
   return merged;
 }
 
+const cleanCaptureText = (value) => String(value || "").replace(/\s+/g, " ").trim();
+const CAPTURE_SENSITIVE_VALUE_RE = /^(?:eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.|(?:sk|pk|ghp|gho|github_pat|glpat|xox[baprs]|AKIA)[-_A-Za-z0-9]{12,})$|^https?:\/\/[^/\s]+:[^/\s]+@/i;
+const CAPTURE_SENSITIVE_LABEL_RE = /(?:^|[^a-z0-9])(?:pass(?:word|code|phrase)?|secret|token|api[-_]?key|private[-_]?key|access[-_]?key|credential|ssn|cvv|cvc|pin|otp|card[-_]?number)(?:$|[^a-z0-9])|密码|口令|密钥|令牌|验证码|身份证|银行卡/i;
+
+function analyzeCapturedInputVariables(merged, steps) {
+  const hints = [];
+  if (merged.length !== steps.length || steps.length < 2) {
+    return { variables: undefined, bindings: [], hints };
+  }
+
+  const typeIndicesByText = new Map();
+  for (let i = 0; i < merged.length; i += 1) {
+    const ev = merged[i];
+    if (ev.action !== "type") continue;
+    const norm = cleanCaptureText(ev.value);
+    if (!norm || norm.length < 2 || /^\d+$/.test(norm)) continue;
+    const key = `${frameKey(ev.frame)}||${norm}`;
+    const list = typeIndicesByText.get(key) || [];
+    list.push(i);
+    typeIndicesByText.set(key, list);
+  }
+
+  const approved = [];
+  for (const [key, typeIndices] of typeIndicesByText.entries()) {
+    const firstIdx = typeIndices[0];
+    const firstEv = merged[firstIdx];
+    const targetFrame = frameKey(firstEv.frame);
+    const norm = key.slice(targetFrame.length + 2);
+
+    const matchingRowSteps = [];
+    const ambiguousRowSteps = [];
+    const unrelatedSameTextSteps = [];
+
+    for (let j = firstIdx + 1; j < merged.length; j += 1) {
+      const later = merged[j];
+      if (frameKey(later.frame) !== targetFrame) continue;
+      if (later.rowMatch?.matchText === norm && later.within && typeof later.within === "string") {
+        matchingRowSteps.push(j);
+      } else if (
+        later.rowMatchAmbiguousText === norm ||
+        (Array.isArray(later.rowAmbiguousLabels) && later.rowAmbiguousLabels.includes(norm))
+      ) {
+        ambiguousRowSteps.push(j);
+      } else if (
+        !later.rowMatch &&
+        !("within" in later) &&
+        later.action !== "type" &&
+        later.action !== "select" &&
+        (cleanCaptureText(later.name) === norm || cleanCaptureText(later.text) === norm)
+      ) {
+        unrelatedSameTextSteps.push(j);
+      }
+    }
+
+    if (matchingRowSteps.length === 0 && ambiguousRowSteps.length === 0) continue;
+
+    if (typeIndices.length > 1) {
+      hints.push(
+        `Skipped automatic variable binding for steps ${typeIndices.map((idx) => idx + 1).join(", ")}: multiple input steps typed the same text, so variable ownership is ambiguous.`,
+      );
+      continue;
+    }
+
+    const rawValue = String(firstEv.value ?? "");
+    const looksSensitive = Boolean(
+      firstEv.sensitiveInput ||
+      CAPTURE_SENSITIVE_VALUE_RE.test(norm) ||
+      CAPTURE_SENSITIVE_LABEL_RE.test(String(firstEv.label || "")) ||
+      CAPTURE_SENSITIVE_LABEL_RE.test(String(firstEv.selector || "")) ||
+      CAPTURE_SENSITIVE_LABEL_RE.test(String(firstEv.name || "")),
+    );
+    if (looksSensitive) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: input field appears sensitive; bind variables manually only with fictional demo data.`,
+      );
+      continue;
+    }
+
+    if (/\{\{|\}\}/.test(rawValue) || /[\r\n\x00-\x1f]/.test(rawValue) || rawValue !== norm) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: input contains template braces, line breaks, or surrounding/collapsed whitespace that differs from row text.`,
+      );
+      continue;
+    }
+
+    if (firstEv.existedBeforeInput) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: matching text already existed on the page before typing, so it may refer to an existing row or unrelated label.`,
+      );
+      continue;
+    }
+
+    if ("within" in firstEv && firstEv.rowMatch?.matchText === norm) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: input is already scoped inside a matching row.`,
+      );
+      continue;
+    }
+
+    if (ambiguousRowSteps.length > 0) {
+      hints.push(
+        `Skipped automatic variable binding at step ${ambiguousRowSteps[0] + 1}: multiple visible rows or elements matched the typed text.`,
+      );
+      continue;
+    }
+
+    if (unrelatedSameTextSteps.length > 0) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: later step ${unrelatedSameTextSteps[0] + 1} also targets a non-row control with the same text.`,
+      );
+      continue;
+    }
+
+    const laterTypesBeforeLastRow = merged
+      .slice(firstIdx + 1, matchingRowSteps.at(-1))
+      .some((ev, offset) => {
+        const idx = firstIdx + 1 + offset;
+        return ev.action === "type" && targetKey(ev) === targetKey(firstEv) && !matchingRowSteps.includes(idx);
+      });
+    // Even if the same input typed a second item later, each distinct item value is still unambiguous,
+    // unless the input overwrote its value BEFORE the first row action occurred!
+    const overwrittenBeforeFirstRow = merged
+      .slice(firstIdx + 1, matchingRowSteps[0])
+      .some((ev) => ev.action === "type" && targetKey(ev) === targetKey(firstEv));
+    if (overwrittenBeforeFirstRow && !laterTypesBeforeLastRow) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: the same input was overwritten before interacting with the matching row.`,
+      );
+      continue;
+    }
+    if (overwrittenBeforeFirstRow) {
+      hints.push(
+        `Skipped automatic variable binding for step ${firstIdx + 1}: the same input was overwritten before interacting with the matching row.`,
+      );
+      continue;
+    }
+
+    approved.push({
+      typeIndex: firstIdx,
+      rowIndices: matchingRowSteps,
+      defaultValue: rawValue,
+    });
+  }
+
+  if (approved.length === 0) {
+    return { variables: undefined, bindings: [], hints };
+  }
+
+  const variables = {};
+  const bindings = [];
+  approved.forEach((entry, idx) => {
+    const varName = approved.length === 1 ? "item" : `item_${idx + 1}`;
+    const token = `{{${varName}}}`;
+    variables[varName] = entry.defaultValue;
+    steps[entry.typeIndex].value = token;
+    for (const rowIdx of entry.rowIndices) {
+      const rowEv = merged[rowIdx];
+      const rowStep = steps[rowIdx];
+      rowStep.within = {
+        selector: rowEv.rowMatch.selector,
+        matchText: token,
+      };
+      if (
+        rowEv.caption === undefined &&
+        typeof rowStep.caption === "string" &&
+        rowStep.caption.includes(entry.defaultValue)
+      ) {
+        rowStep.caption = rowStep.caption.replaceAll(entry.defaultValue, token);
+      }
+    }
+    bindings.push({
+      variable: varName,
+      inputStepIndex: entry.typeIndex,
+      rowStepIndices: entry.rowIndices,
+    });
+  });
+
+  return { variables, bindings, hints };
+}
+
 export function buildCapturedStory({ rawEvents = [], ...options }) {
   const merged = [];
   for (const item of rawEvents) pushCapturedEvent(merged, item);
-  return storyFromMergedEvents(options, merged);
+  return storyFromMergedEvents(options, merged).story;
 }
 
 function storyFromMergedEvents({
@@ -179,6 +361,7 @@ function storyFromMergedEvents({
   scale = 1,
 }, merged) {
   const steps = [];
+  const keptEvents = [];
   for (let i = 0; i < merged.length; i += 1) {
     const curr = merged[i];
     const next = merged[i + 1];
@@ -194,8 +377,13 @@ function storyFromMergedEvents({
       }
     }
     const step = toStep(curr, pause);
-    if (step) steps.push(step);
+    if (step) {
+      steps.push(step);
+      keptEvents.push(curr);
+    }
   }
+
+  const { variables, bindings, hints } = analyzeCapturedInputVariables(keptEvents, steps);
 
   if (steps.length === 0) {
     steps.push({ action: "wait", ms: 1500 });
@@ -204,6 +392,7 @@ function storyFromMergedEvents({
   const parsedUrl = new URL(url);
   const theme = resolveTheme({}, preset);
   const story = {
+    ...(variables ? { variables } : {}),
     url: parsedUrl.href,
     displayUrl: displayUrl || parsedUrl.host,
     viewport,
@@ -213,7 +402,11 @@ function storyFromMergedEvents({
     brand: { preset: theme.preset, background: theme.background, accent: theme.accent },
     steps,
   };
-  return assertConfig(story, { kind: "story" });
+  return {
+    story: assertConfig(story, { kind: "story" }),
+    variableBindings: bindings,
+    variableHints: hints,
+  };
 }
 
 function captureDocument(createLocatorEngine, frameElementSelector) {
@@ -233,7 +426,16 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
 
   const HUD_ID = "__tabretake_capture_hud";
   const locators = createLocatorEngine(document, window, frameElementSelector);
-  const { cleanText, cssPath, controlLabel, rowLocator, buildLocator, snapshotSameOriginFrameChain } = locators;
+  const {
+    cleanText,
+    cssPath,
+    controlLabel,
+    collectVisibleExactTexts,
+    isSensitiveField,
+    rowLocator,
+    buildLocator,
+    snapshotSameOriginFrameChain,
+  } = locators;
 
   let focusMode = false;
   let stepCount = 0;
@@ -514,6 +716,40 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
   }
 
   let pendingEditableInput = null;
+  let activeTypingElement = null;
+  let activeTypingPreTexts = null;
+
+  function ensurePreInputSnapshot(el) {
+    if (!el || el.nodeType !== 1) return null;
+    const isEditable = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
+    if (!isEditable || el.tagName === "SELECT") return null;
+    if (activeTypingElement !== el || !activeTypingPreTexts) {
+      activeTypingElement = el;
+      activeTypingPreTexts = collectVisibleExactTexts();
+    }
+    return activeTypingPreTexts;
+  }
+
+  function resetTypingBurst(exceptEl = null) {
+    if (exceptEl && activeTypingElement === exceptEl) return;
+    activeTypingElement = null;
+    activeTypingPreTexts = null;
+  }
+
+  window.addEventListener("focusin", (event) => {
+    if (isHudEvent(event)) return;
+    const el = event.target;
+    if (el && el !== activeTypingElement) ensurePreInputSnapshot(el);
+  }, true);
+
+  if (document.activeElement && document.activeElement !== document.body) {
+    ensurePreInputSnapshot(document.activeElement);
+  }
+  window.addEventListener("DOMContentLoaded", () => {
+    if (document.activeElement && document.activeElement !== document.body) {
+      ensurePreInputSnapshot(document.activeElement);
+    }
+  }, true);
 
   window.addEventListener("keydown", (event) => {
     flushEditableInput();
@@ -543,6 +779,7 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
       ? buildLocator(event.target).locator : undefined;
     stepCount += 1;
     syncHud();
+    resetTypingBurst();
     report({
       kind: "step",
       action: "press",
@@ -564,9 +801,13 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
     }
     const isEditable = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable;
     if (!isEditable) return;
+    const preTexts = ensurePreInputSnapshot(el);
     const frameSnapshot = readFrameSnapshot();
     const { target, locator } = buildLocator(el);
     const value = el.tagName === "INPUT" || el.tagName === "TEXTAREA" ? el.value : (el.innerText || "");
+    const normalizedValue = cleanText(value);
+    const existedBeforeInput = Boolean(normalizedValue && preTexts?.has(normalizedValue));
+    const sensitiveInput = isSensitiveField(target, value);
     stepCount += 1;
     syncHud();
     report({
@@ -575,6 +816,8 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
       ...locator,
       value,
       insertedLineBreak,
+      existedBeforeInput,
+      ...(sensitiveInput ? { sensitiveInput: true } : {}),
       label: controlLabel(target, false).slice(0, 40),
       ...(frameSnapshot ? { frameSnapshot } : {}),
       at: Date.now(),
@@ -589,7 +832,9 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
 
   window.addEventListener("beforeinput", (event) => {
     const el = event.target;
-    if (isHudEvent(event) || !el?.isContentEditable) return;
+    if (isHudEvent(event) || !el) return;
+    ensurePreInputSnapshot(el);
+    if (!el.isContentEditable) return;
     // Some editors handle beforeinput themselves and change the DOM without firing input.
     flushEditableInput();
     const pending = { el, previousValue: el.innerText };
@@ -919,6 +1164,9 @@ function captureDocument(createLocatorEngine, frameElementSelector) {
       labelControl = target;
       setTimeout(() => { if (labelControl === target) labelControl = undefined; }, 0);
     }
+
+    if (!isInput) resetTypingBurst();
+    else ensurePreInputSnapshot(target);
 
     stepCount += 1;
     syncHud();
@@ -1468,9 +1716,17 @@ export async function runCaptureSession({
     await browser.close().catch(() => {});
   }
 
-  if (discarded) return { discarded: true, story: null, passwordSkipped };
-  const story = storyFromMergedEvents({ url, viewport, preset, scale }, merged);
-  return { discarded: false, story, passwordSkipped };
+  if (discarded) return { discarded: true, story: null, passwordSkipped, variableBindings: [], variableHints: [] };
+  const { story, variableBindings, variableHints } = storyFromMergedEvents({ url, viewport, preset, scale }, merged);
+  for (const binding of variableBindings) {
+    reporter?.log?.(
+      `Bound story variable "${binding.variable}" across step ${binding.inputStepIndex + 1} and ${binding.rowStepIndices.length} list step(s); override on retake with --var "${binding.variable}=...".`,
+    );
+  }
+  for (const hint of variableHints) {
+    reporter?.warn?.(`Note: ${hint}`);
+  }
+  return { discarded: false, story, passwordSkipped, variableBindings, variableHints };
 }
 
 // Errors guaranteed to fail BEFORE browser launch or step execution, even when carrying error.step.

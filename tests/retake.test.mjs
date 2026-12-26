@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
 import { executeRecord } from "../scripts/record.mjs";
 
@@ -202,4 +203,225 @@ test("explicit zero waits and navigation pauses do not shift the next checkpoint
   const [ready, now, next] = take.checkpoints;
   assert.ok(now.t - ready.t < 450);
   assert.ok(next.t - now.t < 450);
+});
+
+test("capture auto-binds verified new input values across row actions and focus, and replays with --var", { timeout: 60000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-cap-var-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let items = [{ title: "归档旧草稿", done: false }];
+  let prependNew = false;
+  const actions = [];
+  const server = createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "POST" && u.pathname === "/add") {
+      let body = "";
+      req.on("data", c => { body += c; });
+      req.on("end", () => {
+        const { title } = JSON.parse(body);
+        const entry = { title, done: false };
+        if (prependNew) items.unshift(entry);
+        else items.push(entry);
+        actions.push({ type: "add", title });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(items));
+      });
+      return;
+    }
+    if (req.method === "POST" && u.pathname === "/toggle") {
+      let body = "";
+      req.on("data", c => { body += c; });
+      req.on("end", () => {
+        const { idx } = JSON.parse(body);
+        items[idx].done = !items[idx].done;
+        actions.push({ type: "toggle", title: items[idx].title, done: items[idx].done });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(items));
+      });
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html>
+      <form id="f"><input aria-label="新增任务" placeholder="输入虚构任务名"><button type="submit">添加</button></form>
+      <ul id="tasks"></ul>
+      <script>
+        const list = document.getElementById("tasks");
+        const input = document.querySelector("input");
+        function render(rows) {
+          list.innerHTML = "";
+          rows.forEach((row, idx) => {
+            const li = document.createElement("li");
+            const span = document.createElement("span");
+            span.textContent = row.title;
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = "完成";
+            btn.onclick = async () => render(await (await fetch("/toggle", { method: "POST", body: JSON.stringify({ idx }) })).json());
+            li.append(span, btn);
+            list.appendChild(li);
+          });
+        }
+        document.getElementById("f").onsubmit = async (e) => {
+          e.preventDefault();
+          const title = input.value;
+          input.value = "";
+          render(await (await fetch("/add", { method: "POST", body: JSON.stringify({ title }) })).json());
+        };
+        render(${JSON.stringify(items)});
+      </script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const captured = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page }) => {
+      await page.getByRole("textbox", { name: "新增任务" }).click();
+      await page.keyboard.type("发布 0.8 候选");
+      await Promise.all([
+        page.waitForResponse(r => r.url().endsWith("/add")),
+        page.getByRole("button", { name: "添加" }).click(),
+      ]);
+      const row = page.locator("#tasks > li").filter({ hasText: "发布 0.8 候选" });
+      await Promise.all([
+        page.waitForResponse(r => r.url().endsWith("/toggle")),
+        row.getByRole("button", { name: "完成" }).click(),
+      ]);
+      await page.locator("#__tabretake_capture_hud").locator("#focus").click();
+      await row.click();
+      await page.locator("#__tabretake_capture_hud").locator("#save").click();
+    },
+  });
+
+  const { story, variableBindings, variableHints } = captured;
+  assert.deepEqual(variableHints, []);
+  assert.equal(variableBindings.length, 1);
+  assert.deepEqual(story.variables, { item: "发布 0.8 候选" });
+  assert.equal(story.steps[0].value, "{{item}}");
+  assert.deepEqual(story.steps[2].within, { selector: "#tasks > li", matchText: "{{item}}" });
+  assert.deepEqual(story.steps[3].within, { selector: "#tasks > li", matchText: "{{item}}" });
+  assert.match(story.steps[3].caption, /\{\{item\}\}/);
+
+  // Without editing the story at all, retain the old item, prepend new items, and override --var once:
+  items = [{ title: "发布 0.8 候选", done: true }, { title: "归档旧草稿", done: false }];
+  prependNew = true;
+  actions.length = 0;
+  const storyPath = path.join(dir, "captured.json");
+  await writeFile(storyPath, JSON.stringify({ ...story, initialWait: 0, tail: 100 }));
+  const nextTitle = "核对 '0.8' \"[RC]\" >> #new";
+  const out = path.join(dir, "take-next");
+  await executeRecord({ config: storyPath, out, var: [`item=${nextTitle}`] }, { reporter: { log() {} } });
+  assert.deepEqual(actions, [
+    { type: "add", title: nextTitle },
+    { type: "toggle", title: nextTitle, done: true },
+  ]);
+  const take = JSON.parse(await readFile(path.join(out, "record.json"), "utf8"));
+  assert.ok(take.events.at(-1).caption.includes(nextTitle));
+});
+
+test("capture conservatively skips variable binding on pre-existing text, ambiguity, sensitive inputs, and template characters", async t => {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html>
+      <input id="search" aria-label="Search">
+      <input id="token" name="api_token" aria-label="API token">
+      <ul id="list">
+        <li><span>Existing Row</span><button type="button">Open</button></li>
+      </ul>
+      <script>
+        const list = document.getElementById("list");
+        document.getElementById("token").onchange = (e) => {
+          const li = document.createElement("li");
+          li.innerHTML = "<span></span><button type='button'>Open</button>";
+          li.querySelector("span").textContent = e.target.value;
+          list.appendChild(li);
+        };
+      </script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. Pre-existing row with same text before typing (e.g. search/filter or duplicate seed row)
+  const preExisting = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.locator("#search").click();
+      await page.keyboard.type("Existing Row");
+      await page.locator("#list > li").first().getByRole("button", { name: "Open" }).click();
+      finish();
+    },
+  });
+  assert.equal(preExisting.story.variables, undefined);
+  assert.equal(typeof preExisting.story.steps[1].within, "string");
+  assert.ok(preExisting.variableHints.some(h => /already existed/i.test(h)));
+
+  // 2. Sensitive input field (api_token)
+  const sensitive = await runCaptureSession({
+    url,
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.locator("#token").click();
+      await page.keyboard.type("CustomTokenLabel");
+      await page.keyboard.press("Tab");
+      await page.locator("#list > li").last().getByRole("button", { name: "Open" }).click();
+      finish();
+    },
+  });
+  assert.equal(sensitive.story.variables, undefined);
+  assert.ok(sensitive.variableHints.some(h => /sensitive/i.test(h)));
+  assert.ok(!sensitive.variableHints.some(h => h.includes("CustomTokenLabel")));
+
+  // 3. Synthetic checks: duplicate type inputs, unrelated same-text control, and {{...}} special chars
+  const dupInputs = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "type", selector: "#a", value: "New Item", existedBeforeInput: false, at: 100 },
+      { action: "type", selector: "#b", value: "New Item", existedBeforeInput: false, at: 200 },
+      {
+        action: "click",
+        within: 'li:has(> span:text-is("New Item"))',
+        rowMatch: { selector: "li", matchText: "New Item" },
+        role: "button",
+        name: "Done",
+        strictTarget: true,
+        at: 400,
+      },
+    ],
+  });
+  assert.equal(dupInputs.variables, undefined);
+  assert.equal(typeof dupInputs.steps[2].within, "string");
+
+  const unrelatedBtn = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "type", selector: "#a", value: "Archive", existedBeforeInput: false, at: 100 },
+      { action: "click", role: "button", name: "Archive", strictTarget: true, at: 250 },
+      {
+        action: "click",
+        within: 'li:has(> span:text-is("Archive"))',
+        rowMatch: { selector: "li", matchText: "Archive" },
+        role: "button",
+        name: "Open",
+        strictTarget: true,
+        at: 400,
+      },
+    ],
+  });
+  assert.equal(unrelatedBtn.variables, undefined);
+
+  const templateBraces = buildCapturedStory({
+    url: "https://example.com",
+    rawEvents: [
+      { action: "type", selector: "#a", value: "Hello {{world}}", existedBeforeInput: false, at: 100 },
+      {
+        action: "click",
+        within: 'li:has(> span:text-is("Hello {{world}}"))',
+        rowMatch: { selector: "li", matchText: "Hello {{world}}" },
+        role: "button",
+        name: "Open",
+        strictTarget: true,
+        at: 400,
+      },
+    ],
+  });
+  assert.equal(templateBraces.variables, undefined);
 });
