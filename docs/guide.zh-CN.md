@@ -8,10 +8,10 @@
 
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.7.4。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.8.0。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.4
+npm install --global --include=optional @gnawbit/tabretake@0.8.0
 ```
 
 <a name="guide-registry"></a>
@@ -23,13 +23,13 @@ npm install --global --include=optional @gnawbit/tabretake@0.7.4
 下载慢或连接超时，可以试用**国内镜像**。
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.7.4
+npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.8.0
 ```
 
 镜像报 `ETARGET`、`No matching version` 或本版 404 时，改用 **npm 官方源**。保留版本号，避免装到镜像里较旧的 `latest`。
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.4
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.8.0
 ```
 
 <a name="guide-install-checks"></a>
@@ -78,7 +78,7 @@ try {
 在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.4 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
 ```
 
 Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
@@ -104,7 +104,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -114,7 +114,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.4"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.0"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -135,7 +135,7 @@ claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.4"
 推荐使用 Node.js 22 或 24，在一个空目录打开终端。已有 Chrome 或 Edge 时，运行下面两条命令即可。如需安装浏览器，先执行第一条命令，再按[浏览器安装说明](#浏览器设置)配置好环境，然后执行第二条。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.4
+npm install --global --include=optional @gnawbit/tabretake@0.8.0
 tabretake demo --preset daylight
 ```
 
@@ -155,7 +155,7 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 把 `demo.json` 和项目一起保存。下次界面改版后，在同一地址启动应用，重置演示数据，再运行下面的命令。如果控件变了，先更新对应步骤。
 
-给任务改名时，要同步修改字符串 `within` 选择器里的旧名称。源码开发版可以[用同一个变量关联输入和列表行](#用新数据重拍同一个故事)。
+给任务改名时，要同步修改字符串 `within` 选择器里的旧名称，也可以[用同一个变量关联输入和列表行](#用新数据重拍同一个故事)，后续重拍只需覆盖 `--var`。
 
 ```bash
 tabretake run --config demo.json --readme --vertical
@@ -183,7 +183,7 @@ tabretake render --config demo/record.json --out smaller --readme --max-size 2MB
 
 `--readme` 会稳定相邻操作的镜头，在自动缩放时尽量完整展示显式聚焦的目标，保留原有时间顺序。横屏 GIF 最多尝试六种编码。默认以 2 MB 为目标，超出时保留最小成片并警告。指定 `--max-size` 后，超限会返回 `GIF_SIZE_EXCEEDED`，最小实测字节数在 `error.budget.smallestBytes` 中，上次成功的成片保持不变。KB、MB 按十进制计算，KiB、MiB 按二进制计算。此模式与 `--no-gif` 冲突，捕获时需要同时指定 `--run`。
 
-`report.json` 记录编码参数、抽帧时间和体积、聚焦、停顿、字体等提示。开发版中，显式 `waitFor` 结果标记（带 `id` 或 `changed: true`）还会在 `results` 和 `reviews[].resultFrames` 中映射到 `review.png` 与 `review-9x16.png` 的具体审阅帧（`kind: "observed_wait_condition"`，仅记录界面可见状态观察时间，不承诺后台事务成功），并在结果停留不足或被 `vertical.outro` 提前遮挡时给出 `RESULT_HOLD_TOO_SHORT` 提示。使用 `--vertical` 时另有 `review-9x16.png`。审阅文件建议仅留本地，体积限制只作用于 `demo.gif`。
+`report.json` 记录编码参数、抽帧时间和体积、聚焦、停顿、字体等提示。显式 `waitFor` 结果标记（带 `id` 或 `changed: true`）还会在 `results` 和 `reviews[].resultFrames` 中映射到 `review.png` 与 `review-9x16.png` 的具体审阅帧（`kind: "observed_wait_condition"`，仅记录界面可见状态观察时间，不承诺后台事务成功），并在结果停留不足或被 `vertical.outro` 提前遮挡时给出 `RESULT_HOLD_TOO_SHORT` 提示。使用 `--vertical` 时另有 `review-9x16.png`。审阅文件建议仅留本地，体积限制只作用于 `demo.gif`。
 
 Windows 实测中，SVG Path Editor 的 28.46 秒演示从 5.67 MB 降至 1.88 MB，优化后宽 860 像素、每秒 8 帧。按[复现步骤](../evals/2026-12-04-long-workflows/README.md)录制展示版故事，再对其 `record.json` 执行上面的命令。不同录制的大小会有差异。
 
@@ -281,8 +281,8 @@ demo/
 `"value": "{{task}}"`。用 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`
 等待本轮结果。`matchText` 在选择器范围内精确匹配可见文本，也适用于 `drag` 和 `focus`。
 
-开发版的交互式 `capture` 在新输入值与后续列表行唯一匹配时，会自动生成 `"variables": { "item": "..." }`，并将输入步骤、后续行定位对象（如 `{"action":"click","within":{"selector":".todo-list li","matchText":"{{item}}"},"role":"checkbox"}`）及整行 `focus` 字幕关联到同一变量；对已有同名行、多处输入歧义、敏感字段和模板花括号则保守跳过并给出提示。
-行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。变量可在 `value`、`text`、`matchText`、`within.matchText` 和 `caption` 中展开，CSS 与 `frame` 选择器本身不替换变量。`tabretake validate` 与实际运行入口共用静态检查，对字符串 `within` 或选择器误用 `{{...}}`、无效或未声明变量返回具体路径、原因和结构化 `fix` 修正建议，同时兼容合法字面量与旧故事常量关联。0.7.4 重放只支持字符串形式的行选择器。
+交互式 `capture` 在新输入值与后续列表行唯一匹配时，会自动生成 `"variables": { "item": "..." }`，并将输入步骤、后续行定位对象（如 `{"action":"click","within":{"selector":".todo-list li","matchText":"{{item}}"},"role":"checkbox"}`）及整行 `focus` 字幕关联到同一变量；对已有同名行、多处输入歧义、敏感字段和模板花括号则保守跳过并给出提示。
+行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。变量可在 `value`、`text`、`matchText`、`within.matchText` 和 `caption` 中展开，CSS 与 `frame` 选择器本身不替换变量。`tabretake validate` 与实际运行入口共用静态检查，对字符串 `within` 或选择器误用 `{{...}}`、无效或未声明变量返回具体路径、原因和结构化 `fix` 修正建议，同时兼容合法字面量与旧故事常量关联。0.7.4 及更早版本重放只支持字符串形式的行选择器。
 
 捕获列表控件时，`within` 保存所属条目的选择器。列表重排后，重放仍在该条目内查找控件。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
 `waitFor` 与 `focus` 的 `text` 字段同样支持变量。
@@ -293,19 +293,19 @@ demo/
 
 ### 重拍后沿用剪辑点
 
-在已安装依赖和浏览器的开发分支根目录运行 `node examples/video-pipeline/demo.mjs`。
+在已安装依赖和浏览器的源码目录运行 `node examples/video-pipeline/demo.mjs`。
 [示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页，第二版增加存草稿步骤、改名保存按钮并推迟结果出现时间。
 两版共用一份[剪辑配置](../examples/video-pipeline/segments.json)，按步骤 ID 指定前后各保留几秒。
 在新建的 `demo-pipeline-*` 目录对比 `original/clip.mp4` 和 `revised/clip.mp4`。示例依赖仓库内的 FFmpeg 工具代码，需在源码目录运行。
 
-开发版中，浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）以及 `error.diagnostics` 中的 `targetField`、`locator`、`originalLocator`、`execution` 和 `nextAction`。找不到控件或存在歧义时，`matchingRows` 与 `rowCandidates` 可辅助核查当前可见行，`candidates` 最多列出五个可见控件标签（不会回显可编辑输入框的值）。对照页面确认后仅修改 `targetField` 并保留原 ID。当 `nextAction.resetAppStateRequired`（`actionsExecuted` 或 `actionsMayHaveExecuted`）为真时，重放前须先核对或重置应用状态，自动修正最多两轮。诊断内容可能含有私有数据。
+浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）以及 `error.diagnostics` 中的 `targetField`、`locator`、`originalLocator`、`execution` 和 `nextAction`。找不到控件或存在歧义时，`matchingRows` 与 `rowCandidates` 可辅助核查当前可见行，`candidates` 最多列出五个可见控件标签（不会回显可编辑输入框的值）。对照页面确认后仅修改 `targetField` 并保留原 ID。当 `nextAction.resetAppStateRequired`（`actionsExecuted` 或 `actionsMayHaveExecuted`）为真时，重放前须先核对或重置应用状态，自动修正最多两轮。诊断内容可能含有私有数据。
 
-开发版新捕获会自动为每步生成唯一且不含输入数据的稳定 `id`（如 `type_1`、`click_1`），编辑、插步或改名时保留既有 ID；请勿批量给依赖宽松匹配的老故事补加 ID。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
+新捕获会自动为每步生成唯一且不含输入数据的稳定 `id`（如 `type_1`、`click_1`），编辑、插步或改名时保留既有 ID；请勿批量给依赖宽松匹配的老故事补加 ID。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
 
 有 `id` 的控件操作默认启用 `strictTarget`，在 `within` 以外可显式设置为 `false` 沿用旧匹配规则。带 ID 或 `changed: true` 的 `waitFor` 只选一种条件（`url`、精确 `text` 或可附加 `matchText` 的 `selector`），文本和选择器必须匹配唯一可见结果。显式开启 `"changed": true`（可配合 `"after": "<stepId>"`）时，要求操作前后出现可核实的页面状态变化，已存在的成功文字不会提前写出锚点；`record.json` 记录 `sinceT` 与观察时刻 `t`，不承诺验证后台事务。
 
 异步结果可单独配置 `{"id":"saved","action":"waitFor","text":"保存成功"}`。按 `checkpoints[].stepId` 查找，用 `videoOffset + t / 1000` 得到检测到结果的时间。该标记不会新增镜头。
-[ID 格式与时间单位](../references/story.md#retake-timing)适用于源码版 CLI。正式版 0.7.4 不接受这些新字段。
+详见[ID 格式与时间单位](../references/story.md#retake-timing)。使用这些新字段的故事和时间线需要 TabRetake 0.8.0 或更高版本。
 
 ### 预览与聚焦
 
@@ -389,7 +389,7 @@ demo/
 
 ### 镜头移动
 
-新录制的网页演示默认使用 `"arrow"` 箭头光标，静止 860 毫秒后会在 220 毫秒内淡出，拖动期间保持可见，移动或点击时重新出现。开发版可在故事顶层设置 `"cursor": "touch"`（或在 `capture`、`record`、`run`、`preview` 传入 `--cursor touch`）显示纯视觉触摸圆点与点击波纹（不冒充移动设备 `TouchEvent`），或设为 `"cursor": "none"`（`--cursor none`）隐藏指针并跳过跨控件的中间悬停轨迹，无需修改目标应用 CSS。重新渲染已有录像会保留录制时的指针效果。
+新录制的网页演示默认使用 `"arrow"` 箭头光标，静止 860 毫秒后会在 220 毫秒内淡出，拖动期间保持可见，移动或点击时重新出现。可在故事顶层设置 `"cursor": "touch"`（或在 `capture`、`record`、`run`、`preview` 传入 `--cursor touch`）显示纯视觉触摸圆点与点击波纹（不冒充移动设备 `TouchEvent`），或设为 `"cursor": "none"`（`--cursor none`）隐藏指针并跳过跨控件的中间悬停轨迹，无需修改目标应用 CSS。重新渲染已有录像会保留录制时的指针效果。
 
 使用 `--readme` 时，如果点击后紧接着在附近点击或选择选项，且第二步设了 `"zoom": false`，镜头会在目标仍在画面内、回退时间充足时等到第二步完成再拉回。两步都设为 `"zoom": false` 可保持全景。
 

@@ -7,19 +7,9 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 * **v0.4.0 and later**: Package `@gnawbit/tabretake`, CLI command `tabretake`, Agent Skill `tabretake`.
 * **v0.3.3 and earlier**: Formerly published as `demo-reel`. Existing `.json` story files work unchanged with `tabretake`.
 
-## Development checkout
-
-Step IDs (including automatic data-free IDs on new captures), capture-assisted
-variable bindings, structured `within` filters, static variable/selector
-placeholder preflight, `waitFor` `changed`/`after` state-transition checks,
-`cursor` / `--cursor` (`arrow`, `touch`, `none`), timeline checkpoints, and
-result-driven `--readme` review mappings require the development CLI. Version
-0.7.4 rejects the extra fields. This checkout still reads
-[older stories](guide.md#reuse-a-story-with-fresh-data) and timelines without
-requiring edits. Use explicit IDs for [cuts across retakes](guide.md#retake-timing).
-
 ## Behavioral Changes by Release
 
+* **v0.8.0** reads [older stories](guide.md#reuse-a-story-with-fresh-data) and timelines without requiring edits. Stories and timelines using step IDs (generated automatically without input data on new captures), capture-assisted variable bindings, structured `within` filters, `waitFor` `changed`/`after` state-transition checks, `cursor` / `--cursor` (`arrow`, `touch`, `none`), timeline `checkpoints`, or result-driven `--readme` review mappings require 0.8.0 or later (0.7.4 and earlier reject the extra fields). Static preflight rejects `{{...}}` placeholders misused inside CSS or string `within` selectors when variables are active while keeping literal stories working. Use explicit IDs for [cuts across retakes](guide.md#retake-timing).
 * **v0.7.4** — Portrait browser recordings with automatic framing and no vertical settings now fit inside the portrait canvas on re-render. For the earlier card and title, set `vertical.layout` to `"card"` in a story or `config.vertical.layout` in a saved timeline. Imported videos with marks retain the card by default. Re-capture interactions to replace generated UUID locators in old stories.
 * **v0.7.3** reads older stories and timelines. Replay now stops before opening the app for unresolved manual steps or unsafe positional list targets. Stories and timelines containing `strictTarget` require 0.7.3 or later.
 * **v0.7.2** adjusts pointer caption timing, camera motion and GIF encoding when re-rendering. Fullscreen captions use action points if an old timeline lacks control bounds. Record again for smoother pointer movement, measured controls and automatic result framing. Set `vertical.captionY` to keep captions fixed.

@@ -2,7 +2,7 @@
 
 ## Retake timing
 
-Development builds accept an optional unique, case-sensitive `id` on each step,
+Each step accepts an optional unique, case-sensitive `id`,
 and new interactive captures generate stable data-free IDs (`type_1`, `click_1`, …)
 automatically. Start with an ASCII letter, digit or underscore. Subsequent
 characters may also include dots and hyphens. Keep IDs independent of labels,
@@ -46,7 +46,7 @@ tree. Use the supplied `selector` when the intended locator is uncertain.
 New captures avoid regenerated UUIDs in control locators. If an older story
 still uses one, re-capture or choose a stable label, name or item selector.
 
-In a development checkout, interactive `capture` automatically binds verified new
+Interactive `capture` automatically binds verified new
 input values across `variables.item`, subsequent row `within` objects
 (`{"action":"click","within":{"selector":"li","matchText":"{{item}}"},"role":"checkbox"}`),
 and row `focus` captions, while conservatively skipping pre-existing rows,

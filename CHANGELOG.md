@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0
+
+- Assign stable, data-free step IDs (`type_1`, `click_1`, …) on new captures and record `stepId` on timeline events and `checkpoints` in `record.json`. Targeting steps with an `id` default to `strictTarget: true` (set `strictTarget: false` outside `within` to keep legacy matching). Honor zero-millisecond waits and navigation pauses in retake timing, reject cuts or anchors outside the declared timeline, and include a runnable FFmpeg cutting example in `examples/video-pipeline/demo.mjs`.
+- Bind verified new input values during `capture` to `variables.item`, structured `within: { selector, matchText }` row locators, and row `focus` captions while skipping pre-existing text, ambiguous inputs, sensitive fields, and template braces.
+- Check story variable placeholders before opening a browser across `validate`, `preview`, `record`, and `run`. Flag `{{...}}` placeholders misused inside CSS or string `within` selectors and undeclared or invalid variables with structured `fix` guidance, while preserving literal template strings when variables are inactive.
+- Verify observable before/after page or URL transitions on `waitFor` steps with `"changed": true` (and optional `"after": "<stepId>"`), requiring visibly rendered (`opacity > 0`) text matches and recording `sinceT` and observed `t` without claiming backend transaction persistence.
+- Report `stepId`, `targetField`, `originalLocator`, scoped `matchingRows`, `rowCandidates`, `candidates`, `execution` (`state`, `priorActionsExecuted`, `currentActionExecuted`, `currentActionAttempted`, `executedStepCount`, `executedStepIds`), and `nextAction` in failure diagnostics. Redact mirrored password values from open shadow roots, iframes, and locator strings without exposing editable input values or breaking JSON recovery reports, and preserve previous exports on failure.
+- Map explicit `waitFor` result checkpoints (`id` or `changed: true`) to `results` and `reviews[].resultFrames` tiles in `--readme` reports and review sheets, warning with `RESULT_HOLD_TOO_SHORT` when a result is cut short by the next action, clip end, or `vertical.outro`.
+- Add `"cursor": "arrow" | "touch" | "none"` and `--cursor` on `capture`, `record`, `run`, and `preview` (`touch` draws a visual-only touch dot and tap ripple without emulating `TouchEvent`s; `none` hides the pointer and skips intermediate hover sweeps).
+- Document the two-round AI assistant retake repair workflow separating render-only `record.json` edits from state-reset browser retakes across `SKILL.md`, guides, and references.
+
 ## 0.7.4
 
 - Avoid regenerated UUIDs in new captures. Prefer stable field labels, control names and list items. Re-capture or edit older stories that still refer to generated IDs.

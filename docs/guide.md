@@ -8,10 +8,10 @@
 
 ## Install
 
-Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.7.4.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.8.0.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.4
+npm install --global --include=optional @gnawbit/tabretake@0.8.0
 ```
 
 <a name="guide-registry"></a>
@@ -21,7 +21,7 @@ npm install --global --include=optional @gnawbit/tabretake@0.7.4
 If a mirror reports `ETARGET`, `No matching version` or a 404 for this release, retry the same version from npm. This registry override applies to one command.
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.7.4
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.8.0
 ```
 
 For slow downloads in China, see the [npmmirror instructions](guide.zh-CN.md#国内镜像与官方源切换). Check `tabretake --version` and run `tabretake doctor` before retrying the demo. Browser downloads use a separate host.
@@ -62,7 +62,7 @@ Run `tabretake demo` from your working directory to generate output in
 `./demo`. With a working browser, you can try the demo without a global install:
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.4 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
 ```
 
 Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. For a local install, run `npm install --include=optional` in that project. Check the result with `tabretake doctor`. Capture and preview can run with the browser alone when the rendering binaries are missing.
@@ -88,7 +88,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -99,7 +99,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.7.4"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.0"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -122,7 +122,7 @@ the video and the moments to highlight instead.
 Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.4
+npm install --global --include=optional @gnawbit/tabretake@0.8.0
 tabretake demo --preset daylight
 ```
 
@@ -142,7 +142,7 @@ After an interactive `capture --run`, the terminal offers an optional GitHub fee
 
 Keep `demo.json` with your project. After a UI change, start the app at the same address, reset any demo data, and rerun the story. If a control changed, update its step first.
 
-If you rename a task, update any literal `within` selector that contains the old name. In a development checkout you can [bind the row to a variable](#reuse-a-story-with-fresh-data).
+If you rename a task, update any literal `within` selector that contains the old name, or [bind the row to a variable](#reuse-a-story-with-fresh-data) so later takes only override `--var`.
 
 ```bash
 tabretake run --config demo.json --readme --vertical
@@ -170,7 +170,7 @@ tabretake render --config demo/record.json --out smaller --readme --max-size 2MB
 
 `--readme` steadies nearby actions and fits explicit focus targets when zoom is automatic. It preserves the timeline. It tries up to six encodings for the landscape GIF. Without a limit it aims for 2 MB and warns if the smallest result is larger. With `--max-size` it fails with `GIF_SIZE_EXCEEDED` and reports the smallest measured size in `error.budget.smallestBytes`. The previous export stays intact. Use KB or MB for decimal units, KiB or MiB for binary units. This mode requires GIF export and `--run` during capture.
 
-`report.json` records the encoding, review timestamps and warnings about file size, focus, timing and fonts. In the development checkout, explicit `waitFor` result checkpoints (`id` or `changed: true`) are also indexed under `results` and `reviews[].resultFrames`, mapping each result ID directly to its tile in `review.png` and `review-9x16.png` (`kind: "observed_wait_condition"`—reflecting UI observation time, not backend persistence) and warning with `RESULT_HOLD_TOO_SHORT` when a result stays on screen too briefly or is covered early by `vertical.outro`. Check `review-9x16.png` too when using `--vertical`. Keep the review files local. The size limit applies only to `demo.gif`.
+`report.json` records the encoding, review timestamps and warnings about file size, focus, timing and fonts. Explicit `waitFor` result checkpoints (`id` or `changed: true`) are also indexed under `results` and `reviews[].resultFrames`, mapping each result ID directly to its tile in `review.png` and `review-9x16.png` (`kind: "observed_wait_condition"`—reflecting UI observation time, not backend persistence) and warning with `RESULT_HOLD_TOO_SHORT` when a result stays on screen too briefly or is covered early by `vertical.outro`. Check `review-9x16.png` too when using `--vertical`. Keep the review files local. The size limit applies only to `demo.gif`.
 
 **Example.** On Windows, a 28.46 s SVG Path Editor walkthrough went from 5.67 MB to 1.88 MB at 860 px and 8 fps. [Reproduce the recording](../evals/2026-12-04-long-workflows/README.md) with the presentation story, then run the command above against its `record.json`. Sizes vary by take.
 
@@ -267,8 +267,8 @@ demo/
 Add `"variables": { "task": "Draft release notes" }` to the story and use
 `"value": "{{task}}"` in a `type` step. For example, wait for this run's result with
 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`.
-In a development checkout, interactive `capture` automatically binds a verified new input value to `"variables": { "item": "..." }`, subsequent row `within` objects (`{"action":"click","within":{"selector":".todo-list li","matchText":"{{item}}"},"role":"checkbox"}`), and row `focus` captions, while conservatively skipping pre-existing rows, ambiguous inputs, sensitive fields, and template braces.
-The row must contain a visible descendant with that exact text. Replay requires a single visible row and a single visible control. Duplicate rows stop the action. Variables expand in `value`, `text`, `matchText`, `within.matchText` and `caption`, never inside CSS or frame selectors. `tabretake validate` and runtime entrypoints reject `{{...}}` placeholders misused inside string `within` or `selector` fields and invalid or undeclared variables with structured `fix` guidance, while keeping valid literals and legacy constant stories working. The 0.7.4 release accepts only literal row selectors for replay.
+Interactive `capture` automatically binds a verified new input value to `"variables": { "item": "..." }`, subsequent row `within` objects (`{"action":"click","within":{"selector":".todo-list li","matchText":"{{item}}"},"role":"checkbox"}`), and row `focus` captions, while conservatively skipping pre-existing rows, ambiguous inputs, sensitive fields, and template braces.
+The row must contain a visible descendant with that exact text. Replay requires a single visible row and a single visible control. Duplicate rows stop the action. Variables expand in `value`, `text`, `matchText`, `within.matchText` and `caption`, never inside CSS or frame selectors. `tabretake validate` and runtime entrypoints reject `{{...}}` placeholders misused inside string `within` or `selector` fields and invalid or undeclared variables with structured `fix` guidance, while keeping valid literals and legacy constant stories working. TabRetake 0.7.4 and earlier accept only literal row selectors for replay.
 
 Captured list controls use `within` to identify the item after reordering. Recapture older steps that rely on row numbers or supply a stable item selector.
 
@@ -282,19 +282,19 @@ repeatable flag. Use fictional values because demo data can appear in recordings
 
 ### Keep cuts aligned after a retake
 
-From the development checkout with dependencies and a browser installed, run `node examples/video-pipeline/demo.mjs`.
+From a source checkout with dependencies and a browser installed, run `node examples/video-pipeline/demo.mjs`.
 The [example](../examples/video-pipeline/demo.mjs) records a local fictional profile twice. The second page adds a draft button, renames Save and delays the result.
 Both takes use the same [segment list](../examples/video-pipeline/segments.json). Each segment specifies seconds before and after a step ID.
 Compare `original/clip.mp4` with `revised/clip.mp4` inside the new `demo-pipeline-*` directory. The example uses the repository’s FFmpeg helpers.
 
 For a failed browser step, check `error.step.stepId` (when assigned) and `error.diagnostics` (`targetField`, `locator`, `originalLocator`, `execution`, `nextAction`) in JSON. For missing or ambiguous targets, `matchingRows` and `rowCandidates` help inspect visible rows when `within` misses, and `candidates` shows up to five visible control labels (without exposing editable input values). Verify these hints against the page and keep the ID when editing `targetField`. When `nextAction.resetAppStateRequired` (`actionsExecuted` or `actionsMayHaveExecuted`) is true, check or reset app state before replaying any actions, and cap automated repair attempts at two rounds. Treat diagnostic output as private.
 
-In a development checkout, new interactive captures automatically assign each step a unique, data-free `id` (`type_1`, `click_1`, …) that stays stable across edits, step insertions and control renames; do not batch-add IDs to older stories that rely on non-strict matching.
+New interactive captures automatically assign each step a unique, data-free `id` (`type_1`, `click_1`, …) that stays stable across edits, step insertions and control renames; do not batch-add IDs to older stories that rely on non-strict matching.
 Targeting actions with an `id` default to `strictTarget: true`. Explicit `false` restores legacy matching outside `within`. A named `waitFor` (or one with `changed: true`) takes one condition (`url`, exact `text` or `selector` with optional `matchText`). Text and selector checks require one visible match. Setting `"changed": true` (and optional `"after": "<stepId>"`) on `waitFor` requires an observable before/after page state transition so pre-existing unchanged text never records an early checkpoint; `record.json` stores `sinceT` and observed `t` without claiming backend transaction verification.
 
 For a click, find that `stepId` in `record.json` under `events` and use `videoOffset + tEnd / 1000` for source seconds.
 For an asynchronous result, follow the click with a named `waitFor` and use its `checkpoints` entry with `videoOffset + t / 1000`.
-See [timing and ID rules](../references/story.md#retake-timing). Use the checkout CLI for these stories. The 0.7.4 release rejects the new fields.
+See [timing and ID rules](../references/story.md#retake-timing). Stories and timelines using these fields require TabRetake 0.8.0 or later.
 
 ### Preview and focus
 
@@ -383,7 +383,7 @@ Captions wrap and shrink to fit the frame. If a caption still cannot fit at a re
 
 ### Camera movement
 
-In new browser recordings the default `"arrow"` pointer fades out over 220 ms after 860 ms of inactivity, stays visible while dragging and returns on movement or a click. In the development checkout, set top-level `"cursor": "touch"` (or `--cursor touch` on `capture`, `record`, `run` or `preview`) for a visual-only circular touch dot and tap ripple without emulating mobile `TouchEvent`s, or `"cursor": "none"` (`--cursor none`) to hide the pointer and skip intermediate hover sweeps without modifying target app CSS. Rendering a saved recording preserves its original recorded pointer.
+In new browser recordings the default `"arrow"` pointer fades out over 220 ms after 860 ms of inactivity, stays visible while dragging and returns on movement or a click. Set top-level `"cursor": "touch"` (or `--cursor touch` on `capture`, `record`, `run` or `preview`) for a visual-only circular touch dot and tap ripple without emulating mobile `TouchEvent`s, or `"cursor": "none"` (`--cursor none`) to hide the pointer and skip intermediate hover sweeps without modifying target app CSS. Rendering a saved recording preserves its original recorded pointer.
 
 With `--readme`, a click followed by a nearby click or selection with `"zoom": false` can hold the zoom until the second action finishes. This requires a visible target and time to zoom out before the next move. Use `"zoom": false` on both steps for a fixed overview.
 

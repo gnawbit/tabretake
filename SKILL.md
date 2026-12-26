@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.7.4"
+  version: "0.8.0"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -42,7 +42,7 @@ to 0.6 seconds before completion. Describe the outcome on a later `focus` step.
 Set `captionDuration` on a step, mark or timeline event
 to specify a positive hold in seconds (default 2.8). A new caption or the clip
 end cuts it short. This does not delay the next action. Exported MP4s are silent.
-In a development checkout, new captures assign each step a unique, data-free `id`
+New captures assign each step a unique, data-free `id`
 (`type_1`, `click_1`, …); keep each `id` stable when editing, renaming controls or
 inserting new steps, and do not batch-add IDs to legacy stories that rely on
 non-strict matching. Targeting actions with IDs default to `strictTarget: true`
@@ -59,9 +59,10 @@ In a source checkout with the example present, run `node examples/video-pipeline
 to compare two local takes cut with the same IDs. Set `"cursor": "arrow" | "touch" | "none"`
 or `--cursor arrow|touch|none` on `capture`, `record`, `run` or `preview` (`touch`
 draws a visual-only touch dot without emulating `TouchEvent`s; `none` hides the
-pointer and skips intermediate hover sweeps). These fields are unavailable in 0.7.4.
+pointer and skips intermediate hover sweeps). Stories and timelines using these
+fields require TabRetake 0.8.0 or later.
 
-In the development build, inspect
+Inspect
 `error.step.stepId`, `error.diagnostics.targetField`, `error.diagnostics.locator`,
 `error.diagnostics.originalLocator`, `error.diagnostics.execution`,
 `error.diagnostics.nextAction`, and any `matchingRows`, `rowCandidates` or
@@ -90,7 +91,7 @@ For repeated takes with persistent app data, declare fictional defaults in the
 story's `variables`, use `{{name}}` in a `type` value, `caption`, or scoped
 visible-text `matchText` on `waitFor`, `drag` or `focus`, and pass
 `--var "name=New demo value"` to `run`, `record`, or `preview` to override for
-that take. In the development checkout, interactive `capture` automatically binds
+that take. Interactive `capture` automatically binds
 verified new input values across `variables.item`, subsequent row `within` objects
 (`{"selector":"li","matchText":"{{item}}"}`), and row `focus` captions while
 conservatively skipping pre-existing rows, ambiguity, sensitive fields, and
@@ -109,7 +110,7 @@ For older releases, including `demo-reel` through v0.3.3, see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.7.4`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.8.0`.
 If a mirror cannot find this release (`ETARGET` or 404), retry the same command
 with `--registry=https://registry.npmjs.org`. For slow npm downloads in China,
 offer `--registry=https://registry.npmmirror.com` for this install only.
@@ -229,7 +230,7 @@ story with `tabretake run --config demo.json --readme --json`. Add
 `--max-size 2MB` only for a strict landscape GIF limit. Without a limit the
 2 MB target is advisory. Do not combine this mode with `--no-gif`.
 
-1. Read `readme`, `warnings`, `reviews`, and (in the development checkout)
+1. Read `readme`, `warnings`, `reviews`, and any
    `results` in the JSON response or `report.json`. Open the `review` PNG
    artifacts (`review.png` and `review-9x16.png` when `--vertical`), use
    `results[].frames` or `reviews[].resultFrames` to jump from each explicit

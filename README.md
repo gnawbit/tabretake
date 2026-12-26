@@ -15,7 +15,7 @@
 With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#guide-install) · <a name="browser-setup"></a>[Browser setup](docs/guide.md#guide-browser-setup)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.4
+npm install --global --include=optional @gnawbit/tabretake@0.8.0
 tabretake demo --preset daylight
 ```
 
@@ -30,7 +30,7 @@ If npm cannot find this version, [check the registry](docs/guide.md#guide-regist
 After installing the CLI, run this in your project for **Claude Code, Codex or Cursor**. The installer needs Node.js 22.20 or later in the 22.x series, or Node.js 24.
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
 ```
 
 [Claude Code plugin and client selection](docs/guide.md#agent-setup) · [SKILL.md](SKILL.md)
@@ -57,7 +57,7 @@ In 2048, **New Game** moved from below the instructions to the right. The same [
 
 [Before](docs/examples/2048/before.mp4) · [After](docs/examples/2048/after.mp4) · [Read the tutorial](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [Reproduce both takes](docs/examples/2048/README.md)
 
-If an old story targets a regenerated UUID, re-capture the flow or replace the selector with a stable name or label. For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. In the development build, new captures assign stable data-free step IDs and bind verified new input values to subsequent row steps; targeting steps with an `id` default to `strictTarget: true`, named or `changed: true` `waitFor` steps verify unique visible results (and map to `--readme` review frames), and `--cursor touch|none` controls the recorded pointer style. Keep the original export by writing to a new directory.
+If an old story targets a regenerated UUID, re-capture the flow or replace the selector with a stable name or label. For your own retake, restart the app at the same URL, reset the data and update any steps that refer to renamed controls. Steps with `strictTarget: true` require one visible exact match and stop with `TARGET_AMBIGUOUS` on duplicates. New captures assign stable data-free step IDs and bind verified new input values to subsequent row steps; targeting steps with an `id` default to `strictTarget: true`, named or `changed: true` `waitFor` steps verify unique visible results (and map to `--readme` review frames), and `--cursor touch|none` controls the recorded pointer style. Keep the original export by writing to a new directory.
 
 ```bash
 tabretake run --config demo.json --readme --vertical --out take-2
@@ -86,8 +86,8 @@ TabRetake records and renders locally on Windows, macOS and Linux. Export silent
 | Fit a GIF into your README | [Size limits, review frames and embed code](docs/guide.md#publish-a-readme-gif) |
 | Show a mobile flow | <a name="fullscreen-portrait-video"></a>[Fullscreen portrait video, captions and end cards](docs/guide.md#guide-portrait) |
 | Direct attention to a result | [Focus, zoom and `captionDuration`](docs/guide.md#preview-and-focus) · <a name="theme-presets--vertical-branding"></a>[Themes and frames](docs/guide.md#guide-themes) |
-| Keep cuts aligned after a retake (development build) | [Step IDs, result times and FFmpeg example](docs/guide.md#retake-timing) |
-| Reuse a workflow | [Variables and dynamic rows (development build)](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
+| Keep cuts aligned after a retake | [Step IDs, result times and FFmpeg example](docs/guide.md#retake-timing) |
+| Reuse a workflow | [Variables and dynamic rows](docs/guide.md#reuse-a-story-with-fresh-data) · [Login](docs/guide.md#login-and-protected-pages) · [File uploads](docs/guide.md#file-uploads) |
 | Edit an existing MP4 or WebM | <a name="use-an-existing-screen-recording"></a>[Mark moments to zoom in or add captions](docs/guide.md#guide-existing-recording) |
 
 <a name="commands"></a>[CLI reference](docs/guide.md#guide-commands) · <a name="how-it-works"></a>[How it works](docs/guide.md#guide-how-it-works) · [FAQ](docs/guide.md#faq) · <a name="roadmap"></a>[Roadmap](docs/guide.md#guide-roadmap)

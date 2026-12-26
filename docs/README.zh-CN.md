@@ -17,7 +17,7 @@
 想先看效果？在空目录运行这一条命令，**无需全局安装**。
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.4 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
 ```
 
 打开 `demo/demo.gif` 看动图，打开 `demo/demo-9x16.mp4` 看竖屏视频。
@@ -25,7 +25,7 @@ npm exec --yes --include=optional --package=@gnawbit/tabretake@0.7.4 -- tabretak
 **录自己的应用前**，全局安装并检查浏览器、渲染组件和字体。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.7.4
+npm install --global --include=optional @gnawbit/tabretake@0.8.0
 tabretake doctor
 ```
 
@@ -38,7 +38,7 @@ tabretake doctor
 装好 CLI 后，在项目目录为 **Claude Code、Codex 或 Cursor** 安装 Skill。使用 Node.js 22.x 时需要 22.20 或更高版本，也可以直接用 Node.js 24。
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.7.4" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
 ```
 
 [Claude Code 插件与客户端选择](guide.zh-CN.md#配置编程助手) · [SKILL.md](../SKILL.md)
@@ -65,7 +65,7 @@ tabretake capture --url http://localhost:3000 --out demo.json --run --readme --v
 
 [改版前](examples/2048/before.mp4) · [改版后](examples/2048/after.mp4) · [在线教程](https://gnawbit.github.io/tabretake/retake-readme-gif/) · [复现两次录制](examples/2048/README.md)
 
-如果旧故事使用了每次刷新都会变化的 UUID，请重新捕获或改用稳定的名称或标签。重拍自己的应用时，在原地址启动新版本，重置演示数据。如果控件改了名，先更新引用它的步骤。带 `strictTarget: true` 的步骤要求精确匹配唯一可见目标，出现同名重复项时会以 `TARGET_AMBIGUOUS` 停止。开发版中，新捕获自动生成不含输入数据的稳定步骤 `id` 并关联已核实的新输入变量；有 `id` 的控件操作默认启用 `strictTarget`，带 ID 或 `changed: true` 的 `waitFor` 要求唯一可见结果（并在 `--readme` 报告中映射到横竖屏审阅帧），录制还支持 `--cursor touch|none` 触点与隐藏指针。用新目录保存成片，即可保留上一版。
+如果旧故事使用了每次刷新都会变化的 UUID，请重新捕获或改用稳定的名称或标签。重拍自己的应用时，在原地址启动新版本，重置演示数据。如果控件改了名，先更新引用它的步骤。带 `strictTarget: true` 的步骤要求精确匹配唯一可见目标，出现同名重复项时会以 `TARGET_AMBIGUOUS` 停止。新捕获会自动生成不含输入数据的稳定步骤 `id` 并关联已核实的新输入变量；有 `id` 的控件操作默认启用 `strictTarget`，带 ID 或 `changed: true` 的 `waitFor` 要求唯一可见结果（并在 `--readme` 报告中映射到横竖屏审阅帧），录制还支持 `--cursor touch|none` 触点与隐藏指针。用新目录保存成片，即可保留上一版。
 
 ```bash
 tabretake run --config demo.json --readme --vertical --out take-2
@@ -94,8 +94,8 @@ TabRetake 在 Windows、macOS 和 Linux 上本地录制与渲染，可导出 16:
 | 把动图放进 README | [限制文件大小、检查关键帧、复制嵌入代码](guide.zh-CN.md#发布-readme-动图) |
 | 演示手机端流程 | <a name="全屏竖屏视频"></a>[全屏竖屏、字幕与片尾卡](guide.zh-CN.md#guide-portrait) |
 | 突出操作结果 | [聚焦、缩放与字幕时长 `captionDuration`](guide.zh-CN.md#预览与聚焦) · <a name="主题预设与竖屏品牌配置"></a>[主题与边框](guide.zh-CN.md#guide-themes) |
-| 重拍后沿用剪辑点（开发版） | [步骤 ID、结果时间与 FFmpeg 示例](guide.zh-CN.md#retake-timing) |
-| 复用操作流程 | [变量与动态行定位（开发版）](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
+| 重拍后沿用剪辑点 | [步骤 ID、结果时间与 FFmpeg 示例](guide.zh-CN.md#retake-timing) |
+| 复用操作流程 | [变量与动态行定位](guide.zh-CN.md#用新数据重拍同一个故事) · [登录](guide.zh-CN.md#登录和受保护页面) · [上传文件](guide.zh-CN.md#上传文件) |
 | 剪辑已有 MP4 或 WebM | <a name="用已有录屏"></a>[在录屏上标出放大位置和字幕](guide.zh-CN.md#guide-existing-recording) |
 
 <a name="命令"></a>[命令速查](guide.zh-CN.md#guide-commands) · <a name="工作原理"></a>[工作原理](guide.zh-CN.md#guide-how-it-works) · [常见问题](guide.zh-CN.md#常见问题) · <a name="路线图"></a>[路线图](guide.zh-CN.md#guide-roadmap)
