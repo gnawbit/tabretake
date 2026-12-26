@@ -1505,6 +1505,15 @@ test("browser action helpers distinguish pre-action, may-have-executed, and exec
   });
   assert.equal(await page.evaluate(() => window.focused), 1);
 
+  await page.setContent(`<!doctype html><input id="late-input" value="old"><script>
+    document.getElementById("late-input").addEventListener("click", () => {
+      while (Date.now() < (window.__holdUntil || 0)) {}
+    });
+  </script>`);
+  await page.evaluate((until) => { window.__holdUntil = until; }, Date.now() + 1760);
+  await clickAndType(page, page.locator("#late-input"), "typed-ok", 0, 1800);
+  assert.equal(await page.locator("#late-input").inputValue(), "typed-ok");
+
   // 4. Pointer approach triggering mouseenter + mask timeout marks actionMayHaveExecuted:true across hover/type/select/drag.
   // Leave enough time to reach mouseenter before the overlay causes the timeout.
   const maskTimeout = 1500;

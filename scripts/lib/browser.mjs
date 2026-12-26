@@ -1566,8 +1566,9 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
       });
       const point = await measureTarget(locator, position, remaining);
       pointerPositions.set(page, point);
+      const clickTimeout = remaining();
       try {
-        await locator.click({ position, timeout: remaining() });
+        await locator.click({ position, timeout: clickTimeout });
       } catch (error) {
         if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
           if (!isStrictModeViolation(error)) error.clickAttempted = true;
@@ -1578,10 +1579,11 @@ export async function clickAndType(page, locator, text, pause = 500, timeout = 2
       try {
         await page.waitForTimeout(80);
 
-        await locator.fill("", { timeout: remaining() });
+        const postClickTimeout = Math.max(remaining.ms(), 2000);
+        await locator.fill("", { timeout: postClickTimeout });
         const value = String(text ?? "");
         if (value.length > 0) {
-          const rawHandle = await locator.elementHandle({ timeout: remaining() });
+          const rawHandle = await locator.elementHandle({ timeout: postClickTimeout });
           if (!rawHandle) throw typeFocusLostError();
           let controlHandle = null;
           try {
@@ -1768,8 +1770,9 @@ export async function selectOption(page, locator, value, pause = 500, timeout = 
         checkStability: remaining.ms() >= 250,
       });
       const point = await measureTarget(locator, undefined, remaining);
+      const selectTimeout = remaining();
       try {
-        await locator.selectOption(matched.option, { timeout: remaining() });
+        await locator.selectOption(matched.option, { timeout: selectTimeout });
       } catch (error) {
         if ((!isStrictModeViolation(error) || pointerInteracted) && error && typeof error === "object") {
           error.actionMayHaveExecuted = true;

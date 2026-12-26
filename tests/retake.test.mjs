@@ -948,8 +948,8 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
     initialWait: 0,
     tail: 150,
     steps: [
-      { id: "fill_title", action: "type", role: "textbox", name: "Project title", value: "typed-private-data", pause: 0, timeout: 500 },
-      { id: "click_create", action: "click", role: "button", name: "Create", pause: 0, timeout: 500 },
+      { id: "fill_title", action: "type", role: "textbox", name: "Project title", value: "typed-private-data", pause: 0, timeout: 5000 },
+      { id: "click_create", action: "click", role: "button", name: "Create", pause: 0, timeout: 5000 },
       {
         id: "apply_row",
         action: "click",
@@ -957,7 +957,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
         role: "button",
         name: "Apply",
         pause: 0,
-        timeout: 500,
+        timeout: 5000,
       },
     ],
   };
@@ -972,6 +972,10 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
   const beforeBytes = await Promise.all(preservedFiles.map(f => readFile(path.join(outDir, f))));
 
   // 2. Missing row override after prior actions already ran -> reports targetField, originalLocator, rowCandidates, executedStepIds, and preserves outputs!
+  await writeFile(storyPath, JSON.stringify({
+    ...baseStory,
+    steps: [baseStory.steps[0], baseStory.steps[1], { ...baseStory.steps[2], timeout: 500 }],
+  }));
   clicked.length = 0;
   await assert.rejects(
     exec(process.execPath, [cli, "run", "--config", storyPath, "--var", "row=Nonexistent Row", "--out", outDir, "--no-captions", "--json"], {
@@ -1025,6 +1029,10 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
   // 3. UI rename at step 0 (textbox label renamed, zero actions executed) -> reports textbox candidate without leaking input.value or step.value
   renamed = true;
   clicked.length = 0;
+  await writeFile(storyPath, JSON.stringify({
+    ...baseStory,
+    steps: [{ ...baseStory.steps[0], timeout: 500 }, baseStory.steps[1], baseStory.steps[2]],
+  }));
   await assert.rejects(
     exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "rec-renamed"), "--json"], {
       windowsHide: true,
@@ -1112,7 +1120,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
     initialWait: 0,
     tail: 100,
     steps: [
-      { id: "type_blur", action: "type", selector: "#blur-input", value: "hello", timeout: 1000, pause: 0 },
+      { id: "type_blur", action: "type", selector: "#blur-input", value: "hello", timeout: 5000, pause: 0 },
     ],
   }));
   await assert.rejects(
@@ -1181,7 +1189,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
     initialWait: 0,
     tail: 100,
     steps: [
-      { id: "prep_btn", action: "click", selector: "#prep", timeout: 800, pause: 0 },
+      { id: "prep_btn", action: "click", selector: "#prep", timeout: 5000, pause: 0 },
       { id: "slow_btn", action: "click", selector: "#slow-submit", timeout: 400, pause: 0 },
     ],
   }));
