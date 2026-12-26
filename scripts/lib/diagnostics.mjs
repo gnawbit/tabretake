@@ -605,9 +605,18 @@ function buildDiagnosticHint(
   return `${lead} ${location} Review the snapshot and screenshot before sharing publicly, as they can contain current page contents.`;
 }
 
-function redactLocatorObject(locator, secrets) {
-  if (!locator || !secrets?.length) return locator;
-  return JSON.parse(redactSecrets(JSON.stringify(locator), secrets));
+function redactLocatorObject(value, secrets) {
+  if (!value || !secrets?.length) return value;
+  if (typeof value === "string") {
+    return secrets.includes(value) ? "[REDACTED]" : redactSecrets(value, secrets);
+  }
+  if (Array.isArray(value)) return value.map((item) => redactLocatorObject(item, secrets));
+  if (typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redactLocatorObject(item, secrets)]),
+    );
+  }
+  return value;
 }
 
 /**

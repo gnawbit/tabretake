@@ -360,3 +360,67 @@ test("collectStepFailureDiagnostics avoids retry advice when actions executed or
   });
   assert.match(safeDiag.hint, /Target is covered by #mask; wait for or dismiss the covering element before retrying\./);
 });
+
+test("password values matching JSON literals or keys redact locator strings without breaking failure diagnostics or recovery", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-diag-json-pw-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html>
+      <button id="prep" type="button">Prep</button>
+      <input type="password" value="true">
+      <input type="password" value="selector">
+      <input type="password" value="pw&quot;quote}">`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url,
+    variables: { row: "true" },
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { id: "prep_click", action: "click", selector: "#prep", strictTarget: true, pause: 0 },
+      {
+        id: "fail_click",
+        action: "click",
+        within: { selector: "li", matchText: "{{row}}" },
+        role: "button",
+        name: 'Save pw"quote}',
+        strictTarget: true,
+        timeout: 200,
+        pause: 0,
+      },
+    ],
+  }));
+
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", storyPath, "--out", path.join(dir, "out"), "--json"], {
+      windowsHide: true,
+      timeout: CLI_TIMEOUT,
+    }),
+    (error) => {
+      assert.equal(error.code, 1);
+      const report = parseCliJson(error.stdout, "json-literal-password", error);
+      assert.equal(report.ok, false);
+      assert.equal(report.error.code, "TARGET_AMBIGUOUS");
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true });
+      const d = report.error.diagnostics;
+      assert.equal(d.locator.strictTarget, true);
+      assert.equal(d.locator.within.selector, "li");
+      assert.equal(d.locator.within.matchText, "[REDACTED]");
+      assert.equal(d.locator.name, "Save [REDACTED]");
+      assert.equal(d.originalLocator.strictTarget, true);
+      assert.equal(d.originalLocator.within.matchText, "{{row}}");
+      assert.equal(d.execution.state, "executed");
+      assert.equal(d.execution.priorActionsExecuted, true);
+      assert.ok(!`${error.stdout}${error.stderr}`.includes('pw"quote}'));
+      return true;
+    },
+  );
+});
