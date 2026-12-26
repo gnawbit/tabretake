@@ -501,7 +501,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
         if (currentActionExecuted && executedSteps.at(-1)?.index !== index) {
           executedSteps.push({ index, action: step.action, ...(step.id ? { stepId: step.id } : {}) });
         }
-        const currentMayHaveExecuted = Boolean(error.actionMayHaveExecuted || error.clickAttempted);
+        const currentMayHaveExecuted = Boolean(!currentActionExecuted && (error.actionMayHaveExecuted || error.clickAttempted));
         const anyExecuted = priorActionsExecuted || currentActionExecuted;
         const executionState = anyExecuted
           ? "executed"
@@ -509,7 +509,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             ? "may_have_executed"
             : "none";
         const recovery = anyExecuted
-          ? { actionsExecuted: true, ...(currentMayHaveExecuted ? { actionsExecuted: true, actionsMayHaveExecuted: true } : {}) }
+          ? { actionsExecuted: true, ...(currentMayHaveExecuted ? { actionsMayHaveExecuted: true } : {}) }
           : currentMayHaveExecuted
             ? { actionsMayHaveExecuted: true }
             : undefined;
@@ -530,6 +530,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
             baseHint,
             executionState,
             priorActionsExecuted,
+            currentActionExecuted,
             currentMayHaveExecuted,
             executedSteps: [...executedSteps],
             unchangedPreExisting: Boolean(error.unchangedPreExisting),

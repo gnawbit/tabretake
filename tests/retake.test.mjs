@@ -847,7 +847,22 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
 
   let renamed = false;
   const clicked = [];
+  const pendingResps = [];
+  t.after(() => { for (const r of pendingResps) r.end(); });
   const server = createServer((req, res) => {
+    if (req.url === "/slow-post") {
+      pendingResps.push(res);
+      return;
+    }
+    if (req.url === "/exec-cases") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<!doctype html>
+        <title>Execution States</title>
+        <button id="prep" type="button" onclick="fetch('/hit/prep')">Prep</button>
+        <input id="blur-input" aria-label="Blur input" oninput="this.blur()">
+        <form action="/slow-post" method="POST"><button id="slow-submit" type="submit">Submit slow</button></form>`);
+      return;
+    }
     if (req.url.startsWith("/hit/")) {
       clicked.push(decodeURIComponent(req.url.slice(5)));
       return res.writeHead(204).end();
@@ -920,9 +935,16 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       assert.equal(d.originalLocator.within.matchText, "{{row}}");
       assert.equal(d.matchingRows, 0);
       assert.deepEqual(d.rowCandidates, ["Alpha Row", "Beta Row"]);
-      assert.equal(d.execution.state, "executed");
-      assert.equal(d.execution.executedStepCount, 2);
-      assert.deepEqual(d.execution.executedStepIds, ["fill_title", "click_create"]);
+      assert.deepEqual(d.execution, {
+        state: "executed",
+        priorActionsExecuted: true,
+        currentActionExecuted: false,
+        currentActionAttempted: false,
+        executedStepCount: 2,
+        executedStepIds: ["fill_title", "click_create"],
+      });
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true });
+      assert.match(report.error.hint, /^Earlier browser actions already ran\./);
       assert.deepEqual(d.nextAction, {
         action: "narrow_locator_or_deduplicate_data",
         targetField: "/steps/2/within/matchText",
@@ -963,8 +985,14 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
         { role: "textbox", name: "Workspace title" },
         { role: "textbox", name: "Custom editor" },
       ]);
-      assert.equal(d.execution.state, "none");
-      assert.equal(d.execution.executedStepCount, 0);
+      assert.deepEqual(d.execution, {
+        state: "none",
+        priorActionsExecuted: false,
+        currentActionExecuted: false,
+        currentActionAttempted: false,
+        executedStepCount: 0,
+      });
+      assert.equal(report.error.recovery, undefined);
       assert.deepEqual(d.nextAction, {
         action: "verify_candidates_and_update_locator",
         targetField: "/steps/0/name",
@@ -1005,9 +1033,123 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       const report = JSON.parse(error.stdout);
       assert.equal(report.error.code, "UPLOAD_NO_CHOOSER");
       const d = report.error.diagnostics;
-      assert.equal(d.execution.state, "executed");
-      assert.deepEqual(d.execution.executedStepIds, ["nav_reload", "bad_upload"]);
+      assert.deepEqual(d.execution, {
+        state: "executed",
+        priorActionsExecuted: true,
+        currentActionExecuted: true,
+        currentActionAttempted: true,
+        executedStepCount: 2,
+        executedStepIds: ["nav_reload", "bad_upload"],
+      });
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true });
       assert.equal(d.nextAction.resetAppStateRequired, true);
+      assert.equal(d.nextAction.blindRetryAllowed, false);
+      assert.match(report.error.hint, /^Earlier browser actions and this step's action already ran\./);
+      return true;
+    },
+  );
+
+  // 5. type losing focus mid-input confirms currentActionExecuted=true & currentActionAttempted=true without actionsMayHaveExecuted
+  const typeBlurStoryPath = path.join(dir, "type-blur.json");
+  await writeFile(typeBlurStoryPath, JSON.stringify({
+    url: `${url}exec-cases`,
+    viewport: { width: 640, height: 420 },
+    initialWait: 0,
+    tail: 100,
+    steps: [
+      { id: "type_blur", action: "type", selector: "#blur-input", value: "hello", timeout: 1000, pause: 0 },
+    ],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", typeBlurStoryPath, "--out", path.join(dir, "rec-type-blur"), "--json"], {
+      windowsHide: true,
+      timeout: 60000,
+    }),
+    error => {
+      const report = JSON.parse(error.stdout);
+      assert.equal(report.error.code, "STEP_FAILED");
+      const d = report.error.diagnostics;
+      assert.deepEqual(d.execution, {
+        state: "executed",
+        priorActionsExecuted: false,
+        currentActionExecuted: true,
+        currentActionAttempted: true,
+        executedStepCount: 1,
+        executedStepIds: ["type_blur"],
+      });
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true });
+      assert.equal(d.nextAction.resetAppStateRequired, true);
+      assert.equal(d.nextAction.blindRetryAllowed, false);
+      assert.match(report.error.hint, /^Browser actions already ran during this step\./);
+      return true;
+    },
+  );
+
+  // 6. Uncertain dispatch (slow form submit timeout) marks currentActionExecuted=false & currentActionAttempted=true, preserving actionsMayHaveExecuted
+  const slowFirstStoryPath = path.join(dir, "slow-first.json");
+  await writeFile(slowFirstStoryPath, JSON.stringify({
+    url: `${url}exec-cases`,
+    viewport: { width: 640, height: 420 },
+    initialWait: 0,
+    tail: 100,
+    steps: [
+      { id: "slow_btn", action: "click", selector: "#slow-submit", timeout: 400, pause: 0 },
+    ],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", slowFirstStoryPath, "--out", path.join(dir, "rec-slow-first"), "--json"], {
+      windowsHide: true,
+      timeout: 60000,
+    }),
+    error => {
+      const report = JSON.parse(error.stdout);
+      const d = report.error.diagnostics;
+      assert.deepEqual(d.execution, {
+        state: "may_have_executed",
+        priorActionsExecuted: false,
+        currentActionExecuted: false,
+        currentActionAttempted: true,
+        executedStepCount: 0,
+      });
+      assert.deepEqual(report.error.recovery, { actionsMayHaveExecuted: true });
+      assert.equal(d.nextAction.resetAppStateRequired, true);
+      assert.equal(d.nextAction.blindRetryAllowed, false);
+      assert.match(report.error.hint, /^This step's action may already have taken effect\./);
+      return true;
+    },
+  );
+
+  const slowSecondStoryPath = path.join(dir, "slow-second.json");
+  await writeFile(slowSecondStoryPath, JSON.stringify({
+    url: `${url}exec-cases`,
+    viewport: { width: 640, height: 420 },
+    initialWait: 0,
+    tail: 100,
+    steps: [
+      { id: "prep_btn", action: "click", selector: "#prep", timeout: 800, pause: 0 },
+      { id: "slow_btn", action: "click", selector: "#slow-submit", timeout: 400, pause: 0 },
+    ],
+  }));
+  await assert.rejects(
+    exec(process.execPath, [cli, "record", "--config", slowSecondStoryPath, "--out", path.join(dir, "rec-slow-second"), "--json"], {
+      windowsHide: true,
+      timeout: 60000,
+    }),
+    error => {
+      const report = JSON.parse(error.stdout);
+      const d = report.error.diagnostics;
+      assert.deepEqual(d.execution, {
+        state: "executed",
+        priorActionsExecuted: true,
+        currentActionExecuted: false,
+        currentActionAttempted: true,
+        executedStepCount: 1,
+        executedStepIds: ["prep_btn"],
+      });
+      assert.deepEqual(report.error.recovery, { actionsExecuted: true, actionsMayHaveExecuted: true });
+      assert.equal(d.nextAction.resetAppStateRequired, true);
+      assert.equal(d.nextAction.blindRetryAllowed, false);
+      assert.match(report.error.hint, /^Earlier browser actions already ran and this step's action may also have taken effect\./);
       return true;
     },
   );

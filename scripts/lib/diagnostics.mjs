@@ -542,7 +542,12 @@ function buildDiagnosticHint(
   diagnostics,
   diagnosticsDir,
   baseHint,
-  { executionState = "none", priorActionsExecuted = false, currentMayHaveExecuted = false } = {},
+  {
+    executionState = "none",
+    priorActionsExecuted = false,
+    currentActionExecuted = false,
+    currentMayHaveExecuted = false,
+  } = {},
 ) {
   const fieldRef = diagnostics.targetField || "this step's locator";
   const preserveIdNote = diagnostics.stepId ? ` Preserve step ID "${diagnostics.stepId}".` : "";
@@ -558,11 +563,13 @@ function buildDiagnosticHint(
     }
   } else {
     const statusPrefix = executionState === "executed"
-      ? (priorActionsExecuted && currentMayHaveExecuted
-        ? "Earlier browser actions already ran and this step's action may also have taken effect."
-        : priorActionsExecuted
-          ? "Earlier browser actions already ran."
-          : "Browser actions already ran during this step.")
+      ? (priorActionsExecuted && currentActionExecuted
+        ? "Earlier browser actions and this step's action already ran."
+        : priorActionsExecuted && currentMayHaveExecuted
+          ? "Earlier browser actions already ran and this step's action may also have taken effect."
+          : priorActionsExecuted
+            ? "Earlier browser actions already ran."
+            : "Browser actions already ran during this step.")
       : "This step's action may already have taken effect.";
     if (diagnostics.coveredBy) {
       const blocker = diagnostics.coveredBy.selector || `<${diagnostics.coveredBy.tag}>`;
@@ -618,6 +625,7 @@ export async function collectStepFailureDiagnostics({
   baseHint = "",
   executionState = "none",
   priorActionsExecuted = false,
+  currentActionExecuted = false,
   currentMayHaveExecuted = false,
   executedSteps = [],
   unchangedPreExisting = false,
@@ -667,11 +675,15 @@ export async function collectStepFailureDiagnostics({
     .then(() => screenshotTarget)
     .catch(() => null);
 
+  const currentActionConfirmed = Boolean(currentActionExecuted);
+  const currentActionUncertain = Boolean(!currentActionConfirmed && currentMayHaveExecuted);
+  const currentActionAttempted = currentActionConfirmed || currentActionUncertain;
   const executedStepIds = executedSteps.filter((s) => s.stepId).map((s) => s.stepId);
   const execution = {
     state: executionState,
-    priorActionsExecuted,
-    currentActionAttempted: currentMayHaveExecuted,
+    priorActionsExecuted: Boolean(priorActionsExecuted),
+    currentActionExecuted: currentActionConfirmed,
+    currentActionAttempted,
     executedStepCount: executedSteps.length,
     ...(executedStepIds.length > 0 ? { executedStepIds } : {}),
   };
@@ -706,8 +718,9 @@ export async function collectStepFailureDiagnostics({
     messageSuffix: formatDiagnosticLines(diagnostics),
     hint: buildDiagnosticHint(code, diagnostics, diagnosticsDir, baseHint, {
       executionState,
-      priorActionsExecuted,
-      currentMayHaveExecuted,
+      priorActionsExecuted: Boolean(priorActionsExecuted),
+      currentActionExecuted: currentActionConfirmed,
+      currentMayHaveExecuted: currentActionUncertain,
     }),
   };
 }

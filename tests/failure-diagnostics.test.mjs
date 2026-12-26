@@ -283,6 +283,13 @@ test("collectStepFailureDiagnostics avoids retry advice when actions executed or
     currentMayHaveExecuted: true,
   });
   assert.equal(mayDiag.diagnostics.coveredBy?.selector, "#mask");
+  assert.deepEqual(mayDiag.diagnostics.execution, {
+    state: "may_have_executed",
+    priorActionsExecuted: false,
+    currentActionExecuted: false,
+    currentActionAttempted: true,
+    executedStepCount: 0,
+  });
   assert.match(mayDiag.hint, /may already have taken effect/i);
   assert.match(mayDiag.hint, /#mask/);
   assert.match(mayDiag.hint, /before sharing publicly/i);
@@ -299,9 +306,40 @@ test("collectStepFailureDiagnostics avoids retry advice when actions executed or
     executionState: "executed",
     priorActionsExecuted: true,
   });
-  assert.match(execDiag.hint, /Earlier browser actions already ran/i);
+  assert.deepEqual(execDiag.diagnostics.execution, {
+    state: "executed",
+    priorActionsExecuted: true,
+    currentActionExecuted: false,
+    currentActionAttempted: false,
+    executedStepCount: 0,
+  });
+  assert.match(execDiag.hint, /^Earlier browser actions already ran\./);
   assert.match(execDiag.hint, /before sharing publicly/i);
   assert.doesNotMatch(execDiag.hint, /before retrying|retry record|Retry:|tabretake run/i);
+
+  const bothExecDiag = await collectStepFailureDiagnostics({
+    page,
+    step: { id: "up_btn", action: "upload", selector: "#pay", file: "dummy.txt" },
+    index: 1,
+    viewport: { width: 480, height: 320 },
+    outDir: path.join(dir, "both-exec"),
+    code: "UPLOAD_NO_CHOOSER",
+    baseHint: "should not appear as retry",
+    executionState: "executed",
+    priorActionsExecuted: true,
+    currentActionExecuted: true,
+    executedSteps: [{ index: 0, action: "goto", stepId: "nav_1" }, { index: 1, action: "upload", stepId: "up_btn" }],
+  });
+  assert.deepEqual(bothExecDiag.diagnostics.execution, {
+    state: "executed",
+    priorActionsExecuted: true,
+    currentActionExecuted: true,
+    currentActionAttempted: true,
+    executedStepCount: 2,
+    executedStepIds: ["nav_1", "up_btn"],
+  });
+  assert.match(bothExecDiag.hint, /^Earlier browser actions and this step's action already ran\./);
+  assert.doesNotMatch(bothExecDiag.hint, /may also have taken effect|before retrying|retry record|Retry:|tabretake run/i);
 
   const safeDiag = await collectStepFailureDiagnostics({
     page,
@@ -312,6 +350,13 @@ test("collectStepFailureDiagnostics avoids retry advice when actions executed or
     code: "STEP_TIMEOUT",
     baseHint: "fallback",
     executionState: "none",
+  });
+  assert.deepEqual(safeDiag.diagnostics.execution, {
+    state: "none",
+    priorActionsExecuted: false,
+    currentActionExecuted: false,
+    currentActionAttempted: false,
+    executedStepCount: 0,
   });
   assert.match(safeDiag.hint, /Target is covered by #mask; wait for or dismiss the covering element before retrying\./);
 });
