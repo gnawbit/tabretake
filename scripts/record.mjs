@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { prepareUploads } from "./lib/uploads.mjs";
 import path from "node:path";
-import { parseCommand, parseScale, parseViewport } from "./lib/options.mjs";
+import { parseCommand, parseCursor, parseScale, parseViewport } from "./lib/options.mjs";
 import { isInsideDir, preflightOutputConflicts, resolveScreenshotPath } from "./lib/output-paths.mjs";
 import {
   assertNoOutputConflicts,
@@ -109,7 +109,8 @@ export async function executeRecord(values, { command = "record", reporter = cre
     height: 810,
   });
   const scale = parseScale(values.scale, config.scale ?? 1);
-  assertConfig({ ...config, url, viewport, scale }, { kind: "story" });
+  const cursor = parseCursor(values.cursor, config.cursor ?? "arrow");
+  assertConfig({ ...config, url, viewport, scale, ...(cursor !== "arrow" ? { cursor } : {}) }, { kind: "story" });
   const { steps, errors: variableErrors } = expandStorySteps(config, parseStoryOverrides(values.var));
   if (variableErrors.length > 0) {
     const summary = variableErrors.map((issue) => `${issue.path} ${issue.message}`).join("; ");
@@ -198,7 +199,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     });
     const videoStartedAt = Date.now();
 
-    await installCursor(page, { accent: theme.accent });
+    await installCursor(page, { accent: theme.accent, mode: cursor });
 
     events = [];
 
@@ -592,6 +593,7 @@ export async function executeRecord(values, { command = "record", reporter = cre
     url,
     viewport,
     scale,
+    ...(cursor !== "arrow" ? { cursor } : {}),
     video: path.basename(recordingPath),
     videoOffset,
     duration: timelineDuration,

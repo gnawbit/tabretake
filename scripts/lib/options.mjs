@@ -35,6 +35,7 @@ const recordOptions = {
   ...browserOptions,
   headed: { type: "boolean", default: false },
   scale: { type: "string" },
+  cursor: { type: "string" },
   var: { type: "string", multiple: true },
   "allow-upload": { type: "string", multiple: true },
 };
@@ -73,6 +74,7 @@ export const commandOptions = {
     ...authOptions,
     ...browserOptions,
     scale: { type: "string" },
+    cursor: { type: "string" },
     force: { type: "boolean", default: false },
     run: { type: "boolean", default: false },
     "media-out": { type: "string" },
@@ -125,6 +127,9 @@ export function parseCommand(command, argv) {
     if (!values.readme) throw commandError("INVALID_CONFIG", "--max-size requires --readme.");
     parseSize(values["max-size"]);
   }
+  if (values.cursor !== undefined) {
+    parseCursor(values.cursor);
+  }
   return parsed;
 }
 
@@ -174,4 +179,16 @@ export function parseScale(cliValue, fallback = 1) {
     });
   }
   return scale;
+}
+
+export const VALID_CURSORS = new Set(["arrow", "touch", "none"]);
+
+export function parseCursor(cliValue, fallback = "arrow") {
+  const raw = cliValue === undefined ? (fallback ?? "arrow") : String(cliValue).trim().toLowerCase();
+  if (!VALID_CURSORS.has(raw)) {
+    throw commandError("INVALID_CONFIG", 'cursor / --cursor must be "arrow", "touch", or "none"', {
+      hint: 'Choose "arrow" (default desktop cursor), "touch" (visual touch dot), or "none" (hidden pointer).',
+    });
+  }
+  return raw;
 }

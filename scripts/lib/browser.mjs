@@ -206,15 +206,21 @@ function accentRgba(hex, alpha) {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+const cursorModes = new WeakMap();
+
 /**
- * Draws a fake cursor + click ripple on top of the page, so the recording
- * looks like a human is using it.
+ * Draws a fake cursor (or visual touch dot) + click ripple on top of the page,
+ * or suppresses pointer overlays and intermediate hover sweeps in "none" mode.
  */
-export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
-  const rippleBg = accentRgba(accent, 0.35);
+export async function installCursor(page, { accent = "#6c5ce7", mode = "arrow" } = {}) {
+  cursorModes.set(page, mode);
+  if (mode === "none") return;
+
+  const isTouch = mode === "touch";
+  const rippleBg = accentRgba(accent, isTouch ? 0.30 : 0.35);
   const rippleBorder = accentRgba(accent, 0.85);
-  await page.addInitScript(function installFrameCursor(colors) {
-    const { rippleBg, rippleBorder } = colors;
+  await page.addInitScript(function installFrameCursor(options) {
+    const { rippleBg, rippleBorder, isTouch } = options;
     const probe = "__tabretake_cursor_listener_probe";
     const listenersInstalled = () => !document.dispatchEvent(new Event(probe, { cancelable: true }));
     if (listenersInstalled()) return;
@@ -222,7 +228,7 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
     const observeReset = new MutationObserver(() => {
       if (listenersInstalled()) return;
       observeReset.disconnect();
-      installFrameCursor(colors);
+      installFrameCursor(options);
     });
     observeReset.observe(document, { childList: true });
 
@@ -232,7 +238,24 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
     // (via postMessage, which also works cross-origin) and shows its own.
     const isTopFrame = window === window.top;
 
-    const CSS = `
+    const CSS = isTouch
+      ? `
+      #__tabretake_cursor {
+        position: fixed; left: 0; top: 0; width: 28px; height: 28px;
+        border-radius: 50%; box-sizing: border-box;
+        background: rgba(255, 255, 255, 0.72);
+        border: 2.5px solid ${rippleBorder};
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), inset 0 0 0 1px rgba(17, 24, 39, 0.14);
+        z-index: 2147483647; pointer-events: none; will-change: transform, opacity;
+      }
+      #__tabretake_ripple {
+        position: fixed; width: 18px; height: 18px; border-radius: 50%;
+        background: ${rippleBg}; border: 2px solid ${rippleBorder};
+        z-index: 2147483646; pointer-events: none;
+        transform: translate(-50%,-50%) scale(.35); opacity: 0;
+      }
+    `
+      : `
       #__tabretake_cursor {
         position: fixed; left: 0; top: 0; width: 22px; height: 22px;
         z-index: 2147483647; pointer-events: none; will-change: transform;
@@ -251,14 +274,25 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
 
     const cursor = document.createElement("div");
     cursor.id = "__tabretake_cursor";
-    cursor.innerHTML = `
+    if (isTouch) {
+      cursor.dataset.mode = "touch";
+    } else {
+      cursor.innerHTML = `
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
         <path d="M4 2L20.5 12.2L12.6 13.7L9.1 21.2L4 2Z"
               fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/>
       </svg>`;
+    }
 
+    let pressed = false;
+    let lastX = 0;
+    let lastY = 0;
     const move = (x, y) => {
-      cursor.style.transform = `translate(${x - 2}px, ${y - 2}px)`;
+      lastX = x;
+      lastY = y;
+      cursor.style.transform = isTouch
+        ? `translate(${x - 14}px, ${y - 14}px) scale(${pressed ? 0.88 : 1})`
+        : `translate(${x - 2}px, ${y - 2}px)`;
     };
 
     // Leaving a frame must hide the old pointer immediately, even mid-fade.
@@ -283,7 +317,7 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       if (!document.documentElement || document.getElementById("__tabretake_cursor")) return;
       document.documentElement.appendChild(style);
       document.documentElement.appendChild(cursor);
-      if (isTopFrame) show(0);
+      if (isTopFrame && !isTouch) show(0);
       else hide();
       move(
         isTopFrame ? window.innerWidth / 2 : 0,
@@ -318,7 +352,7 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
       root.appendChild(r);
       r.animate(
         [
-          { transform: "translate(-50%,-50%) scale(.2)", opacity: 1 },
+          { transform: `translate(-50%,-50%) scale(${isTouch ? ".35" : ".2"})`, opacity: 1 },
           { transform: "translate(-50%,-50%) scale(2.8)", opacity: 0 },
         ],
         { duration: 520, easing: "cubic-bezier(.2,.8,.2,1)" },
@@ -327,22 +361,31 @@ export async function installCursor(page, { accent = "#6c5ce7" } = {}) {
     };
 
     const activity = (e) => {
+      pressed = Boolean(e.buttons);
       if (cursor.style.opacity !== "1") hideAncestors();
       show(e.buttons);
       move(e.clientX, e.clientY);
     };
     window.addEventListener("mousemove", activity, true);
-    window.addEventListener("mouseup", activity, true);
+    window.addEventListener("mouseup", (e) => {
+      pressed = false;
+      activity(e);
+    }, true);
     window.addEventListener("mousedown", (e) => {
+      pressed = true;
       activity(e);
       ripple(e.clientX, e.clientY);
     }, true);
     // relatedTarget is null when the pointer leaves this document entirely,
     // i.e. it moved into an ancestor or sibling frame.
     window.addEventListener("mouseout", (e) => {
-      if (!e.relatedTarget) hide();
+      if (!e.relatedTarget) {
+        pressed = false;
+        move(lastX, lastY);
+        hide();
+      }
     }, true);
-  }, { rippleBg, rippleBorder });
+  }, { rippleBg, rippleBorder, isTouch });
 }
 
 export function resolveScope(page, frame) {
@@ -587,6 +630,12 @@ async function pointerPoint(locator, box, position, timeout) {
 const pointerPositions = new WeakMap();
 
 async function approach(page, x, y, remaining, { onMove, reserveMs = 0 } = {}) {
+  if (cursorModes.get(page) === "none") {
+    onMove?.();
+    await page.mouse.move(x, y);
+    pointerPositions.set(page, { x, y });
+    return;
+  }
   const from = pointerPositions.get(page);
   const distance = from ? Math.hypot(x - from.x, y - from.y) : 0;
   const budget = Math.max(0, remaining() - reserveMs);

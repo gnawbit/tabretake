@@ -1,6 +1,6 @@
 import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { parseCommand, parseHttpUrl, parseScale, parseViewport } from "./lib/options.mjs";
+import { parseCommand, parseCursor, parseHttpUrl, parseScale, parseViewport } from "./lib/options.mjs";
 import { launchBrowser, loginAndSave, newContext } from "./lib/browser.mjs";
 import { assertConfig, readConfig } from "./lib/config.mjs";
 import { navigate } from "./lib/navigation.mjs";
@@ -361,6 +361,7 @@ function storyFromMergedEvents({
   viewport = { width: 1440, height: 810 },
   preset,
   scale = 1,
+  cursor = "arrow",
 }, merged) {
   const steps = [];
   const keptEvents = [];
@@ -400,6 +401,7 @@ function storyFromMergedEvents({
     displayUrl: displayUrl || parsedUrl.host,
     viewport,
     ...(scale !== 1 ? { scale } : {}),
+    ...(cursor !== "arrow" ? { cursor } : {}),
     initialWait: 700,
     tail: 1200,
     brand: { preset: theme.preset, background: theme.background, accent: theme.accent },
@@ -1227,6 +1229,7 @@ export async function runCaptureSession({
   viewport = { width: 1440, height: 810 },
   preset,
   scale = 1,
+  cursor = "arrow",
   proxy,
   storageState,
   browser: browserMode = "auto",
@@ -1720,7 +1723,7 @@ export async function runCaptureSession({
   }
 
   if (discarded) return { discarded: true, story: null, passwordSkipped, variableBindings: [], variableHints: [] };
-  const { story, variableBindings, variableHints } = storyFromMergedEvents({ url, viewport, preset, scale }, merged);
+  const { story, variableBindings, variableHints } = storyFromMergedEvents({ url, viewport, preset, scale, cursor }, merged);
   for (const binding of variableBindings) {
     reporter?.log?.(
       `Bound story variable "${binding.variable}" across step ${binding.inputStepIndex + 1} and ${binding.rowStepIndices.length} list step(s); override on retake with --var "${binding.variable}=...".`,
@@ -1898,6 +1901,7 @@ async function captureToFile(values, parsedUrl, reporter, deps = {}) {
 
   const viewport = parseViewport(values.viewport);
   const scaleInput = parseScale(values.scale, 1);
+  const cursorInput = parseCursor(values.cursor, "arrow");
   if (values.preset) resolveTheme({}, values.preset);
 
   const login = deps.loginAndSave ?? loginAndSave;
@@ -1919,6 +1923,7 @@ async function captureToFile(values, parsedUrl, reporter, deps = {}) {
     viewport,
     preset: values.preset,
     scale: scaleInput,
+    cursor: cursorInput,
     proxy: values.proxy,
     storageState,
     browser: values.browser,

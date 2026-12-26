@@ -160,6 +160,11 @@
       "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
       "additionalProperties": { "type": "string" }
     },
+    "cursor": {
+      "type": "string",
+      "enum": ["arrow", "touch", "none"],
+      "description": "Recorded pointer overlay style: arrow (default desktop pointer and ripple), touch (visual-only touch dot and tap ripple without emulating TouchEvents), or none (hidden pointer without overlays or intermediate hover trails)."
+    },
     "stepId": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
@@ -678,6 +683,9 @@
             3
           ]
         },
+        "cursor": {
+          "$ref": "#/definitions/cursor"
+        },
         "initialWait": {
           "type": "number",
           "minimum": 0
@@ -740,6 +748,9 @@
             2,
             3
           ]
+        },
+        "cursor": {
+          "$ref": "#/definitions/cursor"
         },
         "initialWait": {
           "type": "number",
@@ -844,6 +855,9 @@
         "video": {
           "type": "string",
           "minLength": 1
+        },
+        "cursor": {
+          "$ref": "#/definitions/cursor"
         },
         "videoOffset": {
           "type": "number",

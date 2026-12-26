@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { buildCapturedStory, runCaptureSession } from "../scripts/capture.mjs";
 import { inspectConfig } from "../scripts/lib/config.mjs";
+import { probeVideoMeta } from "../scripts/lib/ffmpeg.mjs";
 import { assignStableStepIds } from "../scripts/lib/story-preflight.mjs";
 import { executeRecord } from "../scripts/record.mjs";
 import { ranges } from "../examples/video-pipeline/cut.mjs";
@@ -964,4 +965,189 @@ test("new captures generate data-free stable step IDs and preserve existing IDs 
   });
   assert.equal(nonStrict.steps[0].id, "legacy_btn");
   assert.equal(nonStrict.steps[0].strictTarget, false);
+});
+
+test("cursor option supports arrow, touch dot, and hidden pointer across config, CLI, post-capture retakes, gestures, and 16:9 + 9:16 exports", { timeout: 150000 }, async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-cursor-modes-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let state = {
+    touchEvents: 0,
+    midHoverCount: 0,
+    explicitHoverCount: 0,
+    clicks: [],
+    dragDeltaX: 0,
+    maxScrollY: 0,
+    cursorElModes: [],
+    bodyCursorCss: "",
+  };
+  const resetState = () => {
+    state = {
+      touchEvents: 0,
+      midHoverCount: 0,
+      explicitHoverCount: 0,
+      clicks: [],
+      dragDeltaX: 0,
+      maxScrollY: 0,
+      cursorElModes: [],
+      bodyCursorCss: "",
+    };
+  };
+
+  const server = createServer((req, res) => {
+    if (req.method === "POST" && req.url === "/telemetry") {
+      let body = "";
+      req.on("data", c => { body += c; });
+      req.on("end", () => {
+        const payload = JSON.parse(body);
+        state.touchEvents += payload.touchEvents || 0;
+        state.midHoverCount += payload.midHoverCount || 0;
+        state.explicitHoverCount += payload.explicitHoverCount || 0;
+        if (payload.click) state.clicks.push(payload.click);
+        if (payload.dragDeltaX !== undefined) state.dragDeltaX = payload.dragDeltaX;
+        if (payload.scrollY !== undefined) state.maxScrollY = Math.max(state.maxScrollY, payload.scrollY);
+        if (payload.cursorMode !== undefined) state.cursorElModes.push(payload.cursorMode);
+        if (payload.bodyCursorCss !== undefined) state.bodyCursorCss = payload.bodyCursorCss;
+        res.writeHead(204).end();
+      });
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html>
+      <style>
+        body { margin: 0; height: 1500px; background: #111827; color: #f9fafb; font-family: system-ui; cursor: crosshair; }
+        #btn-start { position: absolute; left: 20px; top: 20px; width: 90px; height: 40px; }
+        #mid-distractor { position: absolute; left: 210px; top: 130px; width: 180px; height: 90px; background: #374151; }
+        #mid-distractor:hover { background: #ef4444; }
+        #btn-end { position: absolute; left: 490px; top: 260px; width: 110px; height: 44px; }
+        #hover-pill { position: absolute; left: 40px; top: 260px; width: 120px; height: 36px; background: #1f2937; }
+        #drag-pad { position: absolute; left: 180px; top: 30px; width: 220px; height: 48px; background: #2563eb; }
+      </style>
+      <button id="btn-start" type="button">Start</button>
+      <div id="mid-distractor">Distractor</div>
+      <div id="hover-pill">Hover zone</div>
+      <div id="drag-pad">Drag pad</div>
+      <button id="btn-end" type="button">Finish</button>
+      <script>
+        const send = (data) => fetch("/telemetry", { method: "POST", body: JSON.stringify(data) });
+        const inspectOverlay = () => {
+          const el = document.getElementById("__tabretake_cursor");
+          const ripple = document.getElementById("__tabretake_ripple");
+          return {
+            hasCursor: Boolean(el),
+            dataMode: el?.dataset?.mode || (el ? "arrow" : "none"),
+            hasRipple: Boolean(ripple),
+          };
+        };
+        for (const t of ["touchstart", "touchmove", "touchend"]) {
+          window.addEventListener(t, () => send({ touchEvents: 1 }), true);
+        }
+        document.getElementById("mid-distractor").addEventListener("mouseenter", () => send({ midHoverCount: 1 }));
+        document.getElementById("hover-pill").addEventListener("mouseenter", () => send({ explicitHoverCount: 1 }));
+        document.getElementById("btn-start").onclick = () => send({
+          click: "start",
+          cursorMode: inspectOverlay(),
+          bodyCursorCss: getComputedStyle(document.body).cursor,
+        });
+        document.getElementById("btn-end").onclick = () => send({
+          click: "end",
+          cursorMode: inspectOverlay(),
+        });
+        let dragOriginX = null;
+        const pad = document.getElementById("drag-pad");
+        pad.addEventListener("mousedown", (e) => { dragOriginX = e.clientX; });
+        window.addEventListener("mouseup", (e) => {
+          if (dragOriginX !== null) {
+            const dx = Math.round(e.clientX - dragOriginX);
+            dragOriginX = null;
+            if (Math.abs(dx) >= 20) send({ dragDeltaX: dx });
+          }
+        });
+        window.addEventListener("scroll", () => send({ scrollY: Math.round(window.scrollY) }));
+      </script>`);
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+
+  // 1. Capture with cursor: "touch" persists cursor in story.json for post-capture retakes
+  const capRes = await runCaptureSession({
+    url,
+    cursor: "touch",
+    viewport: { width: 640, height: 360 },
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.getByRole("button", { name: "Start", exact: true }).click();
+      await page.getByRole("button", { name: "Finish", exact: true }).click();
+      finish();
+    },
+  });
+  assert.equal(capRes.story.cursor, "touch");
+  assert.equal(inspectConfig(capRes.story).ok, true);
+  assert.equal(inspectConfig({ ...capRes.story, cursor: "invalid" }).ok, false);
+
+  // Full gesture story exercising click, drag, hover (move), scroll, and zoom across 16:9 + 9:16 exports
+  const fullStory = {
+    ...capRes.story,
+    initialWait: 0,
+    tail: 250,
+    steps: [
+      { id: "c1", action: "click", role: "button", name: "Start", strictTarget: true, pause: 60 },
+      { id: "c2", action: "click", role: "button", name: "Finish", strictTarget: true, pause: 60 },
+      { id: "h1", action: "hover", selector: "#hover-pill", pause: 60 },
+      { id: "d1", action: "drag", selector: "#drag-pad", dx: 80, dy: 0, steps: 8, pause: 60 },
+      { id: "s1", action: "scroll", y: 280, pause: 250 },
+    ],
+  };
+  const storyPath = path.join(dir, "gesture-story.json");
+  await writeFile(storyPath, JSON.stringify(fullStory));
+
+  // 2. Post-capture retake inherits story.cursor === "touch" without needing --cursor flag
+  resetState();
+  const touchOut = path.join(dir, "out-touch");
+  await exec(process.execPath, [
+    cli, "run", "--config", storyPath, "--out", touchOut, "--vertical", "--zoom", "1.35", "--no-captions", "--json",
+  ], { windowsHide: true, timeout: 90000 });
+
+  assert.equal(state.touchEvents, 0, "touch cursor mode is visual-only and must never emit fake TouchEvents");
+  assert.deepEqual(state.clicks, ["start", "end"]);
+  assert.ok(state.explicitHoverCount >= 1);
+  assert.ok(state.dragDeltaX >= 65, `expected dragDeltaX >= 65, got ${state.dragDeltaX}`);
+  assert.ok(state.maxScrollY >= 200, `expected scrollY >= 200, got ${state.maxScrollY}`);
+  assert.equal(state.bodyCursorCss, "crosshair", "must not mutate target app CSS cursor");
+  assert.ok(state.cursorElModes.every(m => m.hasCursor && m.dataMode === "touch" && m.hasRipple));
+
+  const touchRec = JSON.parse(await readFile(path.join(touchOut, "record.json"), "utf8"));
+  assert.equal(touchRec.cursor, "touch");
+  assert.equal((await probeVideoMeta(path.join(touchOut, "demo-16x9.mp4"))).width, 1920);
+  assert.equal((await probeVideoMeta(path.join(touchOut, "demo-9x16.mp4"))).height, 1920);
+
+  // 3. CLI --cursor none overrides story.cursor === "touch", injects zero overlays, and leaves zero intermediate hover trail!
+  resetState();
+  const noneOut = path.join(dir, "out-none");
+  await exec(process.execPath, [
+    cli, "run", "--config", storyPath, "--cursor", "none", "--out", noneOut, "--vertical", "--zoom", "1.35", "--no-captions", "--json",
+  ], { windowsHide: true, timeout: 90000 });
+
+  assert.equal(state.touchEvents, 0);
+  assert.deepEqual(state.clicks, ["start", "end"]);
+  assert.equal(state.midHoverCount, 0, "hidden cursor mode must not glide an invisible pointer across intermediate distractors");
+  assert.ok(state.explicitHoverCount >= 1, "explicit hover steps still trigger mouseenter on the target");
+  assert.ok(state.dragDeltaX >= 65);
+  assert.ok(state.maxScrollY >= 200);
+  assert.equal(state.bodyCursorCss, "crosshair");
+  assert.ok(state.cursorElModes.every(m => !m.hasCursor && m.dataMode === "none" && !m.hasRipple));
+
+  const noneRec = JSON.parse(await readFile(path.join(noneOut, "record.json"), "utf8"));
+  assert.equal(noneRec.cursor, "none");
+  assert.equal((await probeVideoMeta(path.join(noneOut, "demo-16x9.mp4"))).width, 1920);
+  assert.equal((await probeVideoMeta(path.join(noneOut, "demo-9x16.mp4"))).height, 1920);
+
+  // 4. Reject --cursor when run targets an already-recorded record.json instead of a browser story
+  await assert.rejects(
+    exec(process.execPath, [cli, "run", "--config", path.join(noneOut, "record.json"), "--cursor", "touch", "--json"], {
+      windowsHide: true, timeout: 15000,
+    }),
+    err => JSON.parse(err.stdout).error?.code === "INVALID_CONFIG",
+  );
 });

@@ -38,6 +38,7 @@ export function captureReplayCommand(values = {}, { storyPath, recordPath, stora
   }
   if (!recordPath && storageState) args.push("--storage-state", displayPath(storageState));
   if (!recordPath && values.browser && values.browser !== "auto") args.push("--browser", values.browser);
+  if (!recordPath && values.cursor !== undefined) args.push("--cursor", values.cursor);
 
   const formatted = formatReplayCommand(command, args, { label: next ? "Next" : "Retry" });
   const hint = !recordPath && values.proxy

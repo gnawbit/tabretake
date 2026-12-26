@@ -69,6 +69,11 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
   if (values.var?.length && inspected.kind !== "story") {
     throw commandError("INVALID_STORY_VARIABLE", "Use --var with a browser story config.");
   }
+  if (values.cursor !== undefined && inspected.kind !== "story") {
+    throw commandError("INVALID_CONFIG", "Use --cursor with a browser story config.", {
+      hint: "Pointer style is captured during browser recording; re-run record or run against the story file to change --cursor.",
+    });
+  }
 
   if (inspected.kind !== "story") {
     const rendered = await executeRender(values, { reporter });
