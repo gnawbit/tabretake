@@ -1271,7 +1271,7 @@ test("new captures generate data-free stable step IDs and preserve existing IDs 
   // Insert a new step before click_1 and rename "Save" -> "Confirm": existing IDs stay identical!
   buttonLabel = "Confirm";
   const editedSteps = assignStableStepIds([
-    { action: "click", role: "button", name: "Save draft", strictTarget: true, pause: 50 },
+    { action: "click", role: "button", name: "Save draft", strictTarget: true, pause: 450 },
     storyV1.steps[0],
     { ...storyV1.steps[1], name: "Confirm" },
     storyV1.steps[2],
@@ -1293,7 +1293,10 @@ test("new captures generate data-free stable step IDs and preserve existing IDs 
   const clips2 = ranges(recV2, segments, (recV2.videoOffset ?? 0) + recV2.duration);
   assert.equal(clips1.length, 2);
   assert.equal(clips2.length, 2);
-  assert.ok(clips2[0].start > clips1[0].start, "inserted step shifts timestamp while stepId click_1 still resolves to the renamed Save/Confirm action");
+  assert.ok(
+    clips2[0].start - (recV2.videoOffset ?? 0) > clips1[0].start - (recV1.videoOffset ?? 0),
+    "inserted step shifts timeline timestamp while stepId click_1 still resolves to the renamed Save/Confirm action",
+  );
 
   // Explicit strictTarget: false on an event with an ID is preserved
   const nonStrict = buildCapturedStory({
