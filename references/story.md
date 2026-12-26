@@ -2,23 +2,38 @@
 
 ## Retake timing
 
-Development builds accept an optional unique, case-sensitive `id` on each step.
-Start with an ASCII letter, digit or underscore. Subsequent characters may also
-include dots and hyphens. Keep IDs independent of labels, positions and input values.
+Development builds accept an optional unique, case-sensitive `id` on each step,
+and new interactive captures generate stable data-free IDs (`type_1`, `click_1`, …)
+automatically. Start with an ASCII letter, digit or underscore. Subsequent
+characters may also include dots and hyphens. Keep IDs independent of labels,
+positions and input values, and preserve existing IDs when editing locators,
+renaming controls or inserting steps. Do not batch-add IDs to legacy stories that
+rely on non-strict matching.
 For example, pair `{"id":"save","action":"click","role":"button","name":"Save","pause":0}`
-with `{"id":"saved","action":"waitFor","text":"Profile saved"}`.
+with `{"id":"saved","action":"waitFor","text":"Profile saved","changed":true}`.
 
-Targeting actions with IDs default to `strictTarget: true`. For a named `waitFor`,
-choose one condition (`url`, exact `text` or `selector` with optional `matchText`).
-Text and selector conditions require one visible match.
+Targeting actions with IDs default to `strictTarget: true` (set `strictTarget: false`
+outside `within` to restore legacy matching). For a named `waitFor` or one with
+`changed: true`, choose one condition (`url`, exact `text` or `selector` with
+optional `matchText`). Text and selector conditions require one visible match.
+Adding `"changed": true` (and optional `"after": "<stepId>"`) requires an
+observable page or URL state transition since before the preceding browser action
+(or the named `after` step), rejecting unchanged pre-existing content while
+recording `sinceT` and observed `t` in `checkpoints`. Ordinary `waitFor` keeps
+visibility semantics, and `changed: true` records UI observation timing rather
+than verifying backend transactions.
 
 In `record.json`, match by `stepId`. For a click, use `events[].tEnd` in milliseconds
 from timeline start. For an identified `waitFor`, `goto`, `wait` or `screenshot`,
 use `checkpoints[].t` on the same clock, sampled after completion and before
-any pause. A wait records when its condition was observed, which may be later than
-the first visible frame. Checkpoints do not drive the camera. Source video seconds
-are `videoOffset + milliseconds / 1000`. IDs and checkpoints can be absent in
-older or unannotated takes. Reject missing IDs instead of guessing by position.
+any pause. Under `--readme`, `report.json` maps explicit `waitFor` checkpoints
+(`results` and `reviews[].resultFrames`) directly to landscape and portrait review
+tiles and warns with `RESULT_HOLD_TOO_SHORT` if the observed state is cut short by
+the next action, clip end, or `vertical.outro`. A wait records when its condition
+was observed, which may be later than the first visible frame. Checkpoints do not
+drive the camera. Source video seconds are `videoOffset + milliseconds / 1000`.
+IDs and checkpoints can be absent in older or unannotated takes. Reject missing
+IDs instead of guessing by position.
 
 ## Choosing controls
 
@@ -31,11 +46,17 @@ tree. Use the supplied `selector` when the intended locator is uncertain.
 New captures avoid regenerated UUIDs in control locators. If an older story
 still uses one, re-capture or choose a stable label, name or item selector.
 
-In a development checkout, use a declared variable in `within.matchText` to select a
-row by exact visible descendant text, for example
-`{"action":"click","within":{"selector":"li","matchText":"{{task}}"},"role":"checkbox"}`.
-Keep selectors static and avoid positional selectors. Duplicate visible rows or
-controls stop replay. String selectors never expand variables.
+In a development checkout, interactive `capture` automatically binds verified new
+input values across `variables.item`, subsequent row `within` objects
+(`{"action":"click","within":{"selector":"li","matchText":"{{item}}"},"role":"checkbox"}`),
+and row `focus` captions, while conservatively skipping pre-existing rows,
+ambiguity, sensitive inputs and template braces. Keep CSS selectors static and
+avoid positional selectors. Duplicate visible rows or controls stop replay. String
+selectors never expand variables; `validate`, `preview`, `record` and `run` share
+static preflight checks that reject `{{...}}` placeholders inside string `within`
+or `selector` fields and invalid or undeclared variables with structured `fix`
+guidance, while allowing valid literals and emitting non-blocking warnings when a
+constant string `within` matches a variable default.
 
 For repeated list controls, scope the action to a single item, for example
 `{ "action": "click", "within": "[data-id='alpha']", "role": "button", "name": "Open" }`.
@@ -92,7 +113,7 @@ that step.
 | `drag` | locator, `dx`, `dy`, `from`, `waypoints`, `steps`, `pause`, `caption`, `zoom` |
 | `scroll` | `y`, `pause`, `caption`, `zoom` |
 | `press` | `key`, `pause`, `caption`, `zoom` |
-| `waitFor` | `selector`, `text` or `url`; optional `timeout`, `pause` |
+| `waitFor` | `selector` (optional `matchText`), `text` or `url`; optional `changed`, `after`, `timeout`, `pause` |
 | `screenshot` | `file`, relative to the output directory |
 | `upload` | locator of the control that opens the file chooser, `file` (relative to the story file), `pause`, `caption`, `zoom` |
 
@@ -140,12 +161,15 @@ original timestamps.
 Set `zoom: false` to reset the camera. Fullscreen portrait still crops other aspect ratios. Avoid
 recording a blank initial load or ending on an unfinished dialog.
 
-To improve blurry output when zooming, record with `"scale": 2` (or `--scale 2`) for HiDPI 2x capture or use `--scale 3` for a 360×640 phone viewport. To capture an editable story by clicking through the app interactively, run `tabretake capture --url <url> --out story.json`.
+To improve blurry output when zooming, record with `"scale": 2` (or `--scale 2`) for HiDPI 2x capture or use `--scale 3` for a 360×640 phone viewport. Set `"cursor": "arrow" | "touch" | "none"` (or `--cursor`) on `capture`, `record`, `run` or `preview` to switch between the default arrow pointer, a visual-only touch dot, or a hidden pointer without overlays or intermediate hover sweeps. To capture an editable story by clicking through the app interactively, run `tabretake capture --url <url> --out story.json`.
 If text does not fit, shorten the caption or split it across meaningful steps.
-If a step fails, inspect `error.diagnostics.snapshotPath` and `screenshotPath`
+If a step fails, inspect `error.step.stepId`, `error.diagnostics.targetField`,
+`originalLocator`, `matchingRows`, `rowCandidates`, `candidates`, `execution`,
+`nextAction`, and `error.diagnostics.snapshotPath` / `screenshotPath`
 (under `<out>/diagnostics/` for `preview`/`record`, or a separate take directory
 for `run`) and refresh the page plan rather than guessing at selectors or
-increasing every timeout. If `error.recovery` reports `actionsExecuted: true` or
-`actionsMayHaveExecuted: true`, do not copy or repeat a `run` command without
+increasing every timeout. Preserve existing `step.id` values when updating
+`targetField`. If `error.recovery` reports `actionsExecuted: true` or
+`actionsMayHaveExecuted: true` (or `nextAction.resetAppStateRequired` is true), do not copy or repeat a `run` command without
 checking or resetting app state; only a render-only `command: "render"` (when
 both `record.json` and the video are complete) can safely reuse the recording.

@@ -183,7 +183,7 @@ tabretake render --config demo/record.json --out smaller --readme --max-size 2MB
 
 `--readme` 会稳定相邻操作的镜头，在自动缩放时尽量完整展示显式聚焦的目标，保留原有时间顺序。横屏 GIF 最多尝试六种编码。默认以 2 MB 为目标，超出时保留最小成片并警告。指定 `--max-size` 后，超限会返回 `GIF_SIZE_EXCEEDED`，最小实测字节数在 `error.budget.smallestBytes` 中，上次成功的成片保持不变。KB、MB 按十进制计算，KiB、MiB 按二进制计算。此模式与 `--no-gif` 冲突，捕获时需要同时指定 `--run`。
 
-`report.json` 记录编码参数、抽帧时间和体积、聚焦、停顿、字体等提示。使用 `--vertical` 时另有 `review-9x16.png`。审阅文件建议仅留本地，体积限制只作用于 `demo.gif`。
+`report.json` 记录编码参数、抽帧时间和体积、聚焦、停顿、字体等提示。开发版中，显式 `waitFor` 结果标记（带 `id` 或 `changed: true`）还会在 `results` 和 `reviews[].resultFrames` 中映射到 `review.png` 与 `review-9x16.png` 的具体审阅帧（`kind: "observed_wait_condition"`，仅记录界面可见状态观察时间，不承诺后台事务成功），并在结果停留不足或被 `vertical.outro` 提前遮挡时给出 `RESULT_HOLD_TOO_SHORT` 提示。使用 `--vertical` 时另有 `review-9x16.png`。审阅文件建议仅留本地，体积限制只作用于 `demo.gif`。
 
 Windows 实测中，SVG Path Editor 的 28.46 秒演示从 5.67 MB 降至 1.88 MB，优化后宽 860 像素、每秒 8 帧。按[复现步骤](../evals/2026-12-04-long-workflows/README.md)录制展示版故事，再对其 `record.json` 执行上面的命令。不同录制的大小会有差异。
 
@@ -209,8 +209,8 @@ CLI 可在 Windows、macOS 和 Linux 上直接运行，也可交给 Claude Code�
 
 | 改了什么 | 怎么更新成片 |
 |---|---|
-| 网页界面 | 用 `tabretake run` 重放 `demo.json`，录下新界面并导出。控件改名后，先更新引用它的步骤。 |
-| 只有主题或构图 | 把 `demo/record.json` 和 `demo/recording.webm` 保留在同一目录，用新设置渲染时间线即可复用录像。 |
+| 网页界面、步骤停顿或 `--cursor` 指针样式 | 先运行 `tabretake validate --config demo.json --json` 预检；若前序操作已运行先重置演示数据，仅按 `targetField` 更新定位并保留原 `step.id`，再用 `tabretake run` 重拍（同一问题最多两轮修正）。 |
+| 只有主题、构图、字幕或 `vertical.outro` 片尾卡 | 把 `demo/record.json` 和 `demo/recording.webm` 保留在同一目录，用 `tabretake render` 重新渲染即可复用录像，无需再次操作网页。 |
 | 手动录制的 MP4 或 WebM | 用 `tabretake mark` 打开新录屏，点出想放大的时刻再导出。桌面和手机应用的录屏也可以这样处理。 |
 
 例如，换一个主题重新导出横竖屏成片，保留原文件。
@@ -281,8 +281,8 @@ demo/
 `"value": "{{task}}"`。用 `{ "action": "waitFor", "selector": ".task-card", "matchText": "{{task}}" }`
 等待本轮结果。`matchText` 在选择器范围内精确匹配可见文本，也适用于 `drag` 和 `focus`。
 
-开发版的列表行可复用输入变量，例如 `{"action":"click","within":{"selector":".todo-list li","matchText":"{{task}}"},"role":"checkbox"}`。
-行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。选择器本身不替换变量。0.7.4 重放只支持字符串形式的行选择器。
+开发版的交互式 `capture` 在新输入值与后续列表行唯一匹配时，会自动生成 `"variables": { "item": "..." }`，并将输入步骤、后续行定位对象（如 `{"action":"click","within":{"selector":".todo-list li","matchText":"{{item}}"},"role":"checkbox"}`）及整行 `focus` 字幕关联到同一变量；对已有同名行、多处输入歧义、敏感字段和模板花括号则保守跳过并给出提示。
+行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。变量可在 `value`、`text`、`matchText`、`within.matchText` 和 `caption` 中展开，CSS 与 `frame` 选择器本身不替换变量。`tabretake validate` 与实际运行入口共用静态检查，对字符串 `within` 或选择器误用 `{{...}}`、无效或未声明变量返回具体路径、原因和结构化 `fix` 修正建议，同时兼容合法字面量与旧故事常量关联。0.7.4 重放只支持字符串形式的行选择器。
 
 捕获列表控件时，`within` 保存所属条目的选择器。列表重排后，重放仍在该条目内查找控件。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
 `waitFor` 与 `focus` 的 `text` 字段同样支持变量。
@@ -298,11 +298,11 @@ demo/
 两版共用一份[剪辑配置](../examples/video-pipeline/segments.json)，按步骤 ID 指定前后各保留几秒。
 在新建的 `demo-pipeline-*` 目录对比 `original/clip.mp4` 和 `revised/clip.mp4`。示例依赖仓库内的 FFmpeg 工具代码，需在源码目录运行。
 
-开发版中，浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）和 `error.diagnostics.locator`。找不到控件或存在歧义时，诊断可提供匹配行数 `matchingRows` 和最多五个可见控件标签 `candidates`。对照页面确认后再修改定位，保留原 ID。重放前核对或重置应用状态。诊断内容可能含有私有数据。
+开发版中，浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）以及 `error.diagnostics` 中的 `targetField`、`locator`、`originalLocator`、`execution` 和 `nextAction`。找不到控件或存在歧义时，`matchingRows` 与 `rowCandidates` 可辅助核查当前可见行，`candidates` 最多列出五个可见控件标签（不会回显可编辑输入框的值）。对照页面确认后仅修改 `targetField` 并保留原 ID。当 `nextAction.resetAppStateRequired`（`actionsExecuted` 或 `actionsMayHaveExecuted`）为真时，重放前须先核对或重置应用状态，自动修正最多两轮。诊断内容可能含有私有数据。
 
-开发版可给关键步骤添加唯一的 `id`，例如 `save`。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
+开发版新捕获会自动为每步生成唯一且不含输入数据的稳定 `id`（如 `type_1`、`click_1`），编辑、插步或改名时保留既有 ID；请勿批量给依赖宽松匹配的老故事补加 ID。按钮改名时保留 ID，按 `record.json` 的 `events[].stepId` 找到点击，用 `videoOffset + tEnd / 1000` 得到原录像中的秒数。
 
-有 `id` 的控件操作默认启用 `strictTarget`，在 `within` 以外可显式设置为 `false` 沿用旧匹配规则。带 ID 的 `waitFor` 只选一种条件（`url`、精确 `text` 或可附加 `matchText` 的 `selector`），文本和选择器必须匹配唯一可见结果。
+有 `id` 的控件操作默认启用 `strictTarget`，在 `within` 以外可显式设置为 `false` 沿用旧匹配规则。带 ID 或 `changed: true` 的 `waitFor` 只选一种条件（`url`、精确 `text` 或可附加 `matchText` 的 `selector`），文本和选择器必须匹配唯一可见结果。显式开启 `"changed": true`（可配合 `"after": "<stepId>"`）时，要求操作前后出现可核实的页面状态变化，已存在的成功文字不会提前写出锚点；`record.json` 记录 `sinceT` 与观察时刻 `t`，不承诺验证后台事务。
 
 异步结果可单独配置 `{"id":"saved","action":"waitFor","text":"保存成功"}`。按 `checkpoints[].stepId` 查找，用 `videoOffset + t / 1000` 得到检测到结果的时间。该标记不会新增镜头。
 [ID 格式与时间单位](../references/story.md#retake-timing)适用于源码版 CLI。正式版 0.7.4 不接受这些新字段。
@@ -389,7 +389,7 @@ demo/
 
 ### 镜头移动
 
-新录制的网页演示中，光标静止 860 毫秒后会在 220 毫秒内淡出。拖动期间光标保持可见，移动或点击时重新出现。重新渲染已有录像会保留原来的光标。
+新录制的网页演示默认使用 `"arrow"` 箭头光标，静止 860 毫秒后会在 220 毫秒内淡出，拖动期间保持可见，移动或点击时重新出现。开发版可在故事顶层设置 `"cursor": "touch"`（或在 `capture`、`record`、`run`、`preview` 传入 `--cursor touch`）显示纯视觉触摸圆点与点击波纹（不冒充移动设备 `TouchEvent`），或设为 `"cursor": "none"`（`--cursor none`）隐藏指针并跳过跨控件的中间悬停轨迹，无需修改目标应用 CSS。重新渲染已有录像会保留录制时的指针效果。
 
 使用 `--readme` 时，如果点击后紧接着在附近点击或选择选项，且第二步设了 `"zoom": false`，镜头会在目标仍在画面内、回退时间充足时等到第二步完成再拉回。两步都设为 `"zoom": false` 可保持全景。
 
@@ -553,6 +553,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 --proxy http://127.0.0.1:8080
 --viewport 1440x810
 --scale 2               # 1（默认）、2（2x Retina 高清录制，放大不发虚）或 3（手机视口直接输出全尺寸竖屏）
+--cursor touch          # 录制指针样式：arrow（默认）、touch（视觉触摸圆点）、none（隐藏光标）
 --headed                # 看着它录
 --vertical              # 同时输出 9:16 和竖屏 GIF
 --video recording.mp4   # 渲染已有录屏 + marks
@@ -682,7 +683,7 @@ Linux 用 Noto Sans CJK。`doctor` 会检查。
 
 ## 路线图
 
-目前优先验证镜头稳定性、手机画面中的字幕位置和编码速度。重拍方面，计划探索在捕获时自动关联输入值与后续定位，以及在多个故事间复用步骤。这些方向尚未确定发布日期。
+目前优先验证镜头稳定性、手机画面中的字幕位置和编码速度。多故事项目方面，计划评估轻量配置共享与默认独立输出目录。这些方向尚未确定发布日期。
 
 ## 参与贡献
 

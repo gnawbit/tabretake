@@ -9,10 +9,14 @@ TabRetake preserves story JSON compatibility across releases. This guide records
 
 ## Development checkout
 
-Step IDs, structured `within` filters and timeline checkpoints require the
-development CLI. Version 0.7.4 rejects the extra fields. This checkout still
-reads [older stories](guide.md#reuse-a-story-with-fresh-data) and timelines.
-Use explicit IDs for [cuts across retakes](guide.md#retake-timing).
+Step IDs (including automatic data-free IDs on new captures), capture-assisted
+variable bindings, structured `within` filters, static variable/selector
+placeholder preflight, `waitFor` `changed`/`after` state-transition checks,
+`cursor` / `--cursor` (`arrow`, `touch`, `none`), timeline checkpoints, and
+result-driven `--readme` review mappings require the development CLI. Version
+0.7.4 rejects the extra fields. This checkout still reads
+[older stories](guide.md#reuse-a-story-with-fresh-data) and timelines without
+requiring edits. Use explicit IDs for [cuts across retakes](guide.md#retake-timing).
 
 ## Behavioral Changes by Release
 

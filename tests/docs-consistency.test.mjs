@@ -346,4 +346,25 @@ test("public docs stay aligned with recovery boundaries, error codes, placeholde
   ]);
   assert.equal(planSrc.includes("assertParentDirsUsable"), false, "plan.mjs must rely on preflightOutputConflicts without duplicating parent checks");
   assert.equal(setupSrc.includes("JSON.stringify"), false, "setup.mjs must use createReporter instead of duplicating JSON serialization");
+
+  // 0.8 retake workflow docs stay synchronized across SKILL, guides, and references without claiming unverified native auto-triggering.
+  for (const [name, content] of [
+    ["SKILL.md", skill],
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["references/story.md", storyRef],
+  ]) {
+    assert.ok(content.includes("changed"), `${name} must document waitFor changed state-transition checks`);
+    assert.ok(content.includes("targetField"), `${name} must document diagnostics.targetField`);
+    assert.ok(content.includes("--cursor"), `${name} must document --cursor modes`);
+  }
+  for (const [name, content] of [
+    ["SKILL.md", skill],
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["references/rendering.md", renderRef],
+  ]) {
+    assert.ok(content.includes("RESULT_HOLD_TOO_SHORT"), `${name} must document RESULT_HOLD_TOO_SHORT`);
+    assert.ok(content.includes("resultFrames"), `${name} must document resultFrames review mapping`);
+  }
 });

@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
 import { commandError, errorReport } from "../scripts/lib/report.mjs";
+import { runCaptureSession } from "../scripts/capture.mjs";
+import { assignStableStepIds } from "../scripts/lib/story-preflight.mjs";
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL("../bin/tabretake.mjs", import.meta.url));
@@ -223,4 +225,204 @@ test("JSON error reports pass through stage, published, and timeoutMs across uni
       return true;
     },
   );
+});
+
+test("AI assistant retake repair workflow distinguishes render-only edits from safe state-reset retakes while preserving IDs and results", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-assistant-retake-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let uiVersion = 1;
+  let httpHits = 0;
+  let items = [{ title: "Seed item", done: false }];
+  const resetItems = (seed = [{ title: "Seed item", done: false }]) => {
+    items = seed.map((x) => ({ ...x }));
+  };
+
+  const server = createServer((req, res) => {
+    httpHits += 1;
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "POST" && u.pathname === "/add") {
+      let body = "";
+      req.on("data", (c) => { body += c; });
+      req.on("end", () => {
+        const { title } = JSON.parse(body);
+        if (uiVersion === 2) items.unshift({ title, done: false });
+        else items.push({ title, done: false });
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(items));
+      });
+      return;
+    }
+    if (req.method === "POST" && u.pathname === "/done") {
+      let body = "";
+      req.on("data", (c) => { body += c; });
+      req.on("end", () => {
+        const { idx } = JSON.parse(body);
+        items[idx].done = true;
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(items));
+      });
+      return;
+    }
+    const actionLabel = uiVersion === 1 ? "Mark done" : "Ship task";
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!doctype html>
+      <form id="f"><input aria-label="Task title"><button type="submit">Add</button></form>
+      <ul id="list"></ul>
+      <output id="status">Idle</output>
+      <script>
+        const list = document.getElementById("list");
+        const statusEl = document.getElementById("status");
+        const input = document.querySelector("input");
+        function render(rows) {
+          list.innerHTML = "";
+          rows.forEach((r, idx) => {
+            const li = document.createElement("li");
+            const s = document.createElement("span");
+            s.textContent = r.title;
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = ${JSON.stringify(actionLabel)};
+            b.onclick = async () => {
+              const next = await (await fetch("/done", { method: "POST", body: JSON.stringify({ idx }) })).json();
+              render(next);
+              statusEl.textContent = "Completed: " + r.title;
+            };
+            li.append(s, b);
+            list.appendChild(li);
+          });
+        }
+        document.getElementById("f").onsubmit = async (e) => {
+          e.preventDefault();
+          const title = input.value;
+          input.value = "";
+          render(await (await fetch("/add", { method: "POST", body: JSON.stringify({ title }) })).json());
+        };
+        render(${JSON.stringify(items)});
+      </script>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const runJson = async (args) => {
+    const { stdout } = await exec(process.execPath, [cli, ...args, "--json"], {
+      cwd: dir, windowsHide: true, timeout: 90000,
+    });
+    return JSON.parse(stdout);
+  };
+
+  // Step 1: Capture clean flow -> automatically produces stable IDs and bound `item` variable
+  const cap = await runCaptureSession({
+    url,
+    viewport: { width: 640, height: 400 },
+    headless: true,
+    onReady: async ({ page, finish }) => {
+      await page.getByRole("textbox", { name: "Task title" }).click();
+      await page.keyboard.type("Prepare v0.8");
+      await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith("/add")),
+        page.getByRole("button", { name: "Add", exact: true }).click(),
+      ]);
+      await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith("/done")),
+        page.locator("#list > li").filter({ hasText: "Prepare v0.8" }).getByRole("button", { name: "Mark done" }).click(),
+      ]);
+      finish();
+    },
+  });
+
+  const story = {
+    ...cap.story,
+    initialWait: 0,
+    tail: 900,
+    vertical: { outro: { lines: ["Try TabRetake"], seconds: 0.8 } },
+    steps: assignStableStepIds([
+      ...cap.story.steps.map((s) => ({ ...s, pause: 50, timeout: 1200 })),
+      { id: "task_completed", action: "waitFor", text: "Completed: {{item}}", changed: true, pause: 100, timeout: 2000 },
+    ]),
+  };
+  const originalStepIds = story.steps.map((s) => s.id);
+  assert.deepEqual(originalStepIds, ["type_1", "click_1", "click_2", "task_completed"]);
+
+  const storyPath = path.join(dir, "story.json");
+  const outDir = path.join(dir, "demo-out");
+  await writeFile(storyPath, JSON.stringify(story, null, 2));
+
+  // Step 2: Export v1 with --readme --vertical -> portrait outro triggers RESULT_HOLD_TOO_SHORT (covered_by_outro)
+  resetItems();
+  const v1Run = await runJson(["run", "--config", storyPath, "--out", outDir, "--readme", "--vertical"]);
+  assert.equal(v1Run.results[0].stepId, "task_completed");
+  const outroHoldWarn = v1Run.warnings.find((w) => w.code === "RESULT_HOLD_TOO_SHORT" && w.reason === "covered_by_outro");
+  assert.ok(outroHoldWarn, "expected covered_by_outro warning");
+
+  // Assistant chooses RENDER-ONLY fix on record.json (zero browser replay / zero HTTP traffic!)
+  const recJsonPath = path.join(outDir, "record.json");
+  const savedRec = JSON.parse(await readFile(recJsonPath, "utf8"));
+  delete savedRec.config.vertical;
+  await writeFile(recJsonPath, JSON.stringify(savedRec, null, 2));
+  const hitsBeforeRenderOnly = httpHits;
+  const rerendered = await runJson(["render", "--config", recJsonPath, "--out", outDir, "--preset", "daylight", "--readme", "--vertical"]);
+  assert.equal(httpHits, hitsBeforeRenderOnly, "render-only fix must not touch the web app");
+  assert.ok(!rerendered.warnings.some((w) => w.code === "RESULT_HOLD_TOO_SHORT"));
+
+  // Step 3: App redesigns UI (v2 renames "Mark done" -> "Ship task" and prepends rows)
+  // First verify static preflight catches an invalid string-within placeholder edit before browser launch
+  const brokenDraft = structuredClone(story);
+  delete brokenDraft.vertical;
+  brokenDraft.tail = 1200;
+  brokenDraft.steps[2].within = '#list > li:has(> span:text-is("{{item}}"))';
+  await writeFile(storyPath, JSON.stringify(brokenDraft, null, 2));
+  const hitsBeforeValidate = httpHits;
+  await assert.rejects(
+    exec(process.execPath, [cli, "validate", "--config", storyPath, "--json"], { windowsHide: true }),
+    (err) => {
+      const v = JSON.parse(err.stdout);
+      brokenDraft.steps[2].within = v.errors[0].fix.value;
+      return v.errors[0].path === "/steps/2/within";
+    },
+  );
+  assert.equal(httpHits, hitsBeforeValidate);
+  await writeFile(storyPath, JSON.stringify(brokenDraft, null, 2));
+
+  // Run against v2 UI -> fails on renamed button; assistant follows diagnostics.nextAction (reset state, update targetField, preserve step.id, 1 repair round <= 2 cap)
+  uiVersion = 2;
+  resetItems([{ title: "Prepare v0.8", done: true }]);
+  const preservedPoster = await readFile(path.join(outDir, "poster.png"));
+  let failedReport;
+  await assert.rejects(
+    exec(process.execPath, [cli, "run", "--config", storyPath, "--var", "item=Ship 0.8 RC", "--out", outDir, "--readme", "--vertical", "--json"], {
+      cwd: dir, windowsHide: true, timeout: 90000,
+    }),
+    (err) => {
+      failedReport = JSON.parse(err.stdout);
+      return failedReport.error.code === "TARGET_AMBIGUOUS";
+    },
+  );
+  assert.deepEqual(await readFile(path.join(outDir, "poster.png")), preservedPoster, "failed retake keeps previous export intact");
+  const diag = failedReport.error.diagnostics;
+  assert.equal(diag.stepId, "click_2");
+  assert.equal(diag.matchingRows, 1);
+  assert.equal(diag.targetField, "/steps/2/name");
+  assert.equal(diag.nextAction.action, "verify_candidates_and_update_locator");
+  assert.equal(diag.nextAction.resetAppStateRequired, true);
+  assert.equal(diag.nextAction.blindRetryAllowed, false);
+  assert.equal(diag.nextAction.preserveStepId, "click_2");
+  assert.deepEqual(diag.candidates, [{ role: "button", name: "Ship task" }]);
+
+  // Assistant resets app state, updates /steps/2/name to verified candidate "Ship task", and preserves all step IDs
+  resetItems([{ title: "Prepare v0.8", done: true }]);
+  brokenDraft.steps[2].name = diag.candidates[0].name;
+  assert.deepEqual(brokenDraft.steps.map((s) => s.id), originalStepIds);
+  await writeFile(storyPath, JSON.stringify(brokenDraft, null, 2));
+
+  const repairedRun = await runJson([
+    "run", "--config", storyPath, "--var", "item=Ship 0.8 RC", "--cursor", "touch", "--out", outDir, "--readme", "--vertical",
+  ]);
+  assert.equal(repairedRun.ok, true);
+  assert.equal(repairedRun.results[0].stepId, "task_completed");
+  assert.ok(repairedRun.results[0].frames.landscape.reviewTimeMs >= repairedRun.results[0].observedAtMs);
+  assert.ok(repairedRun.results[0].frames.vertical.reviewTimeMs >= repairedRun.results[0].observedAtMs);
+  const finalRec = JSON.parse(await readFile(recJsonPath, "utf8"));
+  assert.equal(finalRec.cursor, "touch");
+  assert.deepEqual(finalRec.events.filter((e) => e.stepId).map((e) => e.stepId), ["type_1", "click_1", "click_2"]);
+  assert.equal(finalRec.checkpoints[0].stepId, "task_completed");
+  assert.deepEqual(items.map((x) => [x.title, x.done]), [["Ship 0.8 RC", true], ["Prepare v0.8", true]]);
 });

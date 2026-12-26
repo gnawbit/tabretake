@@ -52,7 +52,7 @@ try {
         ...(version.draft ? [{ action: "click", role: "button", name: "Save draft", strictTarget: true }] : []),
         { action: "wait", ms: 900 },
         { id: "save", action: "click", role: "button", name: version.label, strictTarget: true, pause: 0 },
-        { id: "saved", action: "waitFor", text: "Profile saved", pause: 0 },
+        { id: "saved", action: "waitFor", text: "Profile saved", changed: true, pause: 0 },
       ],
     };
     const config = path.join(dir, "story.json");

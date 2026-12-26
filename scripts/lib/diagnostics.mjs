@@ -391,7 +391,9 @@ function buildNextAction({ code, step, targetField, diagnostics, executionState 
   } else if (code === "UPLOAD_NO_CHOOSER") {
     action = "target_file_chooser_trigger";
   } else if (code === "TARGET_AMBIGUOUS") {
-    action = "narrow_locator_or_deduplicate_data";
+    action = diagnostics.matchingRows === 1 && diagnostics.candidates?.length
+      ? "verify_candidates_and_update_locator"
+      : "narrow_locator_or_deduplicate_data";
   } else if (code === "TARGET_NOT_FOUND") {
     action = "verify_candidates_and_update_locator";
   }

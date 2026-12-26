@@ -34,7 +34,11 @@ caption onset after the mark (default 0.6 seconds); `0` shows it immediately.
 Set `captionDuration` on a step, mark or saved event to control the display time
 in seconds (positive, default 2.8). The next caption or video end cuts it short.
 Re-rendering keeps the recorded pointer and click ripples. In new browser takes,
-the pointer fades after 860 ms of inactivity and stays visible during a drag.
+`"cursor"` / `--cursor` selects `"arrow"` (default pointer that fades after 860 ms
+of inactivity and stays visible during a drag), `"touch"` (visual-only circular
+touch dot and tap ripple without emulating `TouchEvent`s), or `"none"` (hidden
+pointer with no overlays or intermediate hover trails). Re-record against the
+story file to change `--cursor`.
 
 Rendering a recorded browser flow takes its `record.json` timeline instead.
 For style edits, update that file's nested `config`; changing only the original
@@ -97,7 +101,10 @@ Both layouts accept `vertical.outro.lines` (1–4 lines) and `vertical.outro.sec
 (0.5–10, default 2.5). The end card covers at most half the existing clip.
 The renderer shortens the card (`OUTRO_SHORTENED`) to leave 0.5 seconds after
 the final focus settles when possible. Extend the recording or remove the card
-if `OUTRO_COVERS_FOCUS` appears.
+if `OUTRO_COVERS_FOCUS` appears. Under `--readme`, `report.json` also maps explicit
+`waitFor` result checkpoints (`results` and `reviews[].resultFrames`) to exact
+review sheet tiles and emits `RESULT_HOLD_TOO_SHORT` when an observed state is
+cut short by the clip end, the next action, or `vertical.outro`.
 
 Portrait cards fit the source video's aspect ratio between the title and captions.
 Landscape recordings also fit their source aspect ratio, with captions below the
