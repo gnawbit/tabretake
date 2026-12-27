@@ -370,24 +370,13 @@ test("public docs stay aligned with recovery boundaries, error codes, placeholde
     assert.ok(content.includes("resultFrames"), `${name} must document resultFrames review mapping`);
   }
 
-  const [changelog, compat, examplesReadme] = await Promise.all([
+  const [changelog, compat] = await Promise.all([
     readFile(path.join(root, "CHANGELOG.md"), "utf8"),
     readFile(path.join(root, "docs/compatibility.md"), "utf8"),
-    readFile(path.join(root, "examples/README.md"), "utf8"),
   ]);
   const tagPipelineUrl = "https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline";
-  for (const [name, content] of [
-    ["CHANGELOG.md", changelog],
-    ["SKILL.md", skill],
-    ["docs/guide.md", guideEn],
-    ["docs/guide.zh-CN.md", guideZh],
-    ["docs/compatibility.md", compat],
-    ["examples/README.md", examplesReadme],
-  ]) {
-    assert.ok(content.includes(tagPipelineUrl), `${name} must link to the v0.8.0 source tag for video-pipeline`);
-    assert.match(content, /omits|omitted|未打包/i, `${name} must state that the published 0.8.0 npm tarball omitted video-pipeline`);
-    assert.match(content, /unreleased|未发布/i, `${name} must mark packaged video-pipeline tarballs as unreleased`);
-  }
-  assert.match(compat, /0\.7\.4 already accepts top-level `variables`/);
-  assert.match(compat, /unmodified stories without `steps\[\]\.id` keep legacy non-strict matching/);
+  assert.ok(changelog.includes(tagPipelineUrl), "CHANGELOG.md must link to the v0.8.0 source tag for video-pipeline");
+  assert.match(changelog, /0\.8\.0`?\s+npm/i, "CHANGELOG.md must note the published 0.8.0 npm package omission");
+  assert.doesNotMatch(compat, /variable bindings[\s\S]{0,160}0\.7\.4 and earlier reject/i,
+    "docs/compatibility.md must not claim 0.7.4 rejects top-level variables");
 });

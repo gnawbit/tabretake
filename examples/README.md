@@ -85,27 +85,18 @@ and mobile apps.
 ## Cut retakes by step ID
 
 Separate from `tabretake demo`, [`video-pipeline/demo.mjs`](video-pipeline/demo.mjs)
-records two versions of a local fictional profile page (adding a draft button,
-renaming **Save** to **Confirm**, and delaying completion) and cuts both takes
-with [`video-pipeline/cut.mjs`](video-pipeline/cut.mjs) and the same
-[`video-pipeline/segments.json`](video-pipeline/segments.json) step-ID anchors.
-It creates a `demo-pipeline-*` folder in your current working directory with
-`original/clip.mp4` and `revised/clip.mp4`.
+records two versions of a local profile page and cuts both takes with
+[`video-pipeline/cut.mjs`](video-pipeline/cut.mjs) and
+[`video-pipeline/segments.json`](video-pipeline/segments.json) into
+`demo-pipeline-*/original/clip.mp4` and `revised/clip.mp4`. Requires a working
+browser (Chrome, Edge, or `tabretake setup`).
 
-The published `@gnawbit/tabretake@0.8.0` npm tarball omitted
-`examples/video-pipeline/`; for `0.8.0`, run it from a source checkout such as
-the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)
-after `npm ci`:
-
-```bash
-node examples/video-pipeline/demo.mjs
-```
-
-**Unreleased:** local tarballs created from this branch with `npm pack` include
-`demo.mjs`, `cut.mjs`, and `segments.json`. After installing a local tarball in
-an isolated directory (`npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`),
-run:
+The published `@gnawbit/tabretake@0.8.0` npm package omits
+`examples/video-pipeline/`; run `node examples/video-pipeline/demo.mjs` from a
+source checkout (such as the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline))
+after `npm ci`. From an unreleased local tarball (`npm pack`), install and run:
 
 ```bash
+npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz
 node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs
 ```
