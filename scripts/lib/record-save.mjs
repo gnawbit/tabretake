@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import {
+  EXPORT_FILE_RE,
   isInsideDir,
+  MANIFEST_FILE,
   normalizeKeyCase,
   pathsReferToSameFile as comparePathsReferToSameFile,
   preflightOutputConflicts,
   resolveCanonicalKey,
   resolvePathIdentity,
+  REVIEW_FILES,
   samePathIdentity,
 } from "./output-paths.mjs";
-import { acquirePublishLock } from "./publish-lock.mjs";
+import { acquirePublishLock, LOCK_FILE_NAME, RECLAIM_LOCK_NAME } from "./publish-lock.mjs";
 import {
   backupFile,
   createFsOps,
@@ -138,6 +142,38 @@ function formatRenderOnlyHint(renderRecoveryHint) {
     .replace(/^Retry with\b/, "Render only with");
 }
 
+const RESERVED_RENDER_LOWER = new Set([
+  MANIFEST_FILE.toLowerCase(),
+  LOCK_FILE_NAME.toLowerCase(),
+  RECLAIM_LOCK_NAME.toLowerCase(),
+  ...[...REVIEW_FILES].map((file) => file.toLowerCase()),
+]);
+
+function pickFreshRecoveryDir(baseDir) {
+  for (let i = 0; i < 16; i += 1) {
+    const candidate = path.join(baseDir, `recovery-${randomUUID().slice(0, 8)}`);
+    if (!existsSync(candidate)) return candidate;
+  }
+  return path.join(baseDir, `recovery-${randomUUID()}`);
+}
+
+function screenshotCollidesWithRenderOutputs(baseRenderDir, screenshotPaths) {
+  for (const rawShot of screenshotPaths) {
+    const resolvedShot = path.resolve(rawShot);
+    if (!isInsideDir(baseRenderDir, resolvedShot)) continue;
+    const relLower = path.relative(baseRenderDir, resolvedShot).split(path.sep).join("/").toLowerCase();
+    if (
+      EXPORT_FILE_RE.test(relLower) ||
+      RESERVED_RENDER_LOWER.has(relLower) ||
+      relLower === "assets" ||
+      relLower.startsWith("assets/")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function buildSaveFailureError(
   cause,
   {
@@ -155,8 +191,19 @@ export function buildSaveFailureError(
 ) {
   const screenshotPaths = screenshots.filter(Boolean);
   const recoverableTimeline = Boolean(recordPath && videoPath);
-  const renderRecovery = recoverableTimeline ? captureReplayCommand({}, { recordPath }) : null;
-  const renderOutputDir = renderRecovery ? path.dirname(path.resolve(recordPath)) : null;
+  const baseRenderDir = recoverableTimeline ? path.dirname(path.resolve(recordPath)) : null;
+  const needsIsolatedRecoveryDir = Boolean(
+    baseRenderDir && screenshotCollidesWithRenderOutputs(baseRenderDir, screenshotPaths),
+  );
+  const renderOutputDir = baseRenderDir
+    ? (needsIsolatedRecoveryDir ? pickFreshRecoveryDir(baseRenderDir) : baseRenderDir)
+    : null;
+  const renderRecovery = recoverableTimeline
+    ? captureReplayCommand({}, {
+      recordPath,
+      ...(needsIsolatedRecoveryDir ? { outDir: renderOutputDir } : {}),
+    })
+    : null;
   const resolvedTargetOutDir = outDir ? path.resolve(outDir) : null;
   const hasDistinctTargetDir = Boolean(resolvedTargetOutDir && renderOutputDir && resolvedTargetOutDir !== renderOutputDir);
   const hasRollbackIssues = incompleteFiles.length > 0 || rollbackErrors.length > 0;

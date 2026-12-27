@@ -1772,3 +1772,63 @@ test("preflight rejects screenshot regular-file ancestors with zero GET/POST and
     });
   }
 });
+
+test("save-stage render recovery isolates output subdirectory when staged screenshots collide with render artifact names", { timeout: 90000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-recsave-shot-collide-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  let lateLock = null;
+  const outDir = path.join(dir, "out");
+  await mkdir(outDir, { recursive: true });
+  const server = createServer(async (_req, res) => {
+    if (!lateLock) lateLock = await acquirePublishLock(outDir);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><button id="go" onclick="document.getElementById('st').textContent='Done'">Go</button><div id="st">Idle</div>`);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `http://127.0.0.1:${server.address().port}/`,
+    viewport: { width: 420, height: 260 },
+    initialWait: 0,
+    tail: 60,
+    steps: [
+      { action: "click", selector: "#go", pause: 20 },
+      { action: "screenshot", file: "poster.png" },
+    ],
+  }));
+
+  try {
+    let err;
+    await assert.rejects(
+      executeRecord({ config: storyPath, out: outDir }, { reporter: silentReporter }),
+      (error) => {
+        err = error;
+        return true;
+      },
+    );
+    assert.equal(err.code, "OUTPUT_BUSY");
+    assert.equal(err.stage, "save");
+    assert.equal(err.recovery?.command, "render");
+    assert.notEqual(err.recovery?.outputDir, err.recovery?.stageDir, "colliding staged poster.png requires isolated recovery subdir");
+    assert.ok(err.recovery?.args?.includes("--out"), "recovery args must pass --out to isolated subdirectory");
+
+    const stagedShot = err.recovery?.screenshots?.[0];
+    assert.ok(stagedShot && existsSync(stagedShot));
+    const shotBytesBefore = await readFile(stagedShot);
+
+    const { stdout } = await exec(process.execPath, [
+      cli, err.recovery.command, ...err.recovery.args, "--no-gif", "--no-captions", "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 60000 });
+    assert.equal(JSON.parse(stdout).ok, true);
+
+    const shotBytesAfter = await readFile(stagedShot);
+    assert.equal(shotBytesBefore.equals(shotBytesAfter), true, "staged screenshot poster.png must not be overwritten by rendered poster.png");
+    assert.ok((await stat(path.join(err.recovery.outputDir, "poster.png"))).size > 100);
+    assert.ok((await stat(path.join(err.recovery.outputDir, "demo-16x9.mp4"))).size > 100);
+  } finally {
+    await lateLock?.release();
+  }
+});
