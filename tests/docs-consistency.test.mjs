@@ -370,13 +370,42 @@ test("public docs stay aligned with recovery boundaries, error codes, placeholde
     assert.ok(content.includes("resultFrames"), `${name} must document resultFrames review mapping`);
   }
 
-  const [changelog, compat] = await Promise.all([
+  const [changelog, compat, examplesReadme] = await Promise.all([
     readFile(path.join(root, "CHANGELOG.md"), "utf8"),
     readFile(path.join(root, "docs/compatibility.md"), "utf8"),
+    readFile(path.join(root, "examples/README.md"), "utf8"),
   ]);
   const tagPipelineUrl = "https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline";
-  assert.ok(changelog.includes(tagPipelineUrl), "CHANGELOG.md must link to the v0.8.0 source tag for video-pipeline");
-  assert.match(changelog, /0\.8\.0`?\s+npm/i, "CHANGELOG.md must note the published 0.8.0 npm package omission");
+  for (const [name, content] of [
+    ["CHANGELOG.md", changelog],
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["docs/compatibility.md", compat],
+    ["examples/README.md", examplesReadme],
+    ["SKILL.md", skill],
+  ]) {
+    assert.ok(content.includes(tagPipelineUrl), `${name} must link to the v0.8.0 source tag for video-pipeline`);
+    assert.match(content, /0\.8\.0`?\s+npm|@gnawbit\/tabretake@0\.8\.0`?\s+npm/i,
+      `${name} must note the published 0.8.0 npm package omission`);
+  }
+  for (const [name, content] of [
+    ["docs/guide.md", guideEn],
+    ["docs/guide.zh-CN.md", guideZh],
+    ["examples/README.md", examplesReadme],
+    ["SKILL.md", skill],
+  ]) {
+    assert.ok(
+      content.includes("node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs"),
+      `${name} must show the project-local video-pipeline path`,
+    );
+    assert.ok(
+      content.includes("node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor"),
+      `${name} must show browser readiness check via the project-local CLI`,
+    );
+    assert.match(content, /--global/, `${name} must contrast --global with project-local installation`);
+  }
   assert.doesNotMatch(compat, /variable bindings[\s\S]{0,160}0\.7\.4 and earlier reject/i,
     "docs/compatibility.md must not claim 0.7.4 rejects top-level variables");
+  assert.match(compat, /0\.7\.4 already accepts `variables`/);
+  assert.match(compat, /steps without `id` keep non-strict matching/);
 });

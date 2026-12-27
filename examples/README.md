@@ -85,18 +85,33 @@ and mobile apps.
 ## Cut retakes by step ID
 
 Separate from `tabretake demo`, [`video-pipeline/demo.mjs`](video-pipeline/demo.mjs)
-records two versions of a local profile page and cuts both takes with
-[`video-pipeline/cut.mjs`](video-pipeline/cut.mjs) and
+records two versions of a local profile page (adding **Save draft**, renaming
+**Save** to **Confirm**, and delaying completion) and cuts both takes with
+[`video-pipeline/cut.mjs`](video-pipeline/cut.mjs) and the same
 [`video-pipeline/segments.json`](video-pipeline/segments.json) into
-`demo-pipeline-*/original/clip.mp4` and `revised/clip.mp4`. Requires a working
-browser (Chrome, Edge, or `tabretake setup`).
+`demo-pipeline-*/original/clip.mp4` and `revised/clip.mp4` (each 2.5 s, 30 fps,
+75 frames, ending on **Profile saved**).
 
-The published `@gnawbit/tabretake@0.8.0` npm package omits
-`examples/video-pipeline/`; run `node examples/video-pipeline/demo.mjs` from a
-source checkout (such as the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline))
-after `npm ci`. From an unreleased local tarball (`npm pack`), install and run:
+Global `npm install --global` does not write `examples/` into your current
+directory, and the published `@gnawbit/tabretake@0.8.0` npm package omits
+`examples/video-pipeline/`.
+
+From a source checkout (such as the
+[`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)):
+
+```bash
+npm ci
+node bin/tabretake.mjs doctor
+node examples/video-pipeline/demo.mjs
+```
+
+From an isolated folder using an unreleased local candidate tarball (`npm pack`):
 
 ```bash
 npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz
+node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor
 node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs
 ```
+
+If `doctor` reports no local Chrome, Edge, or Playwright Chromium, run
+`setup` (or `setup --with-deps` on Linux) with the same CLI entrypoint first.

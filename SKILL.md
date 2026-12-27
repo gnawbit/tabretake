@@ -55,12 +55,14 @@ state transition; `record.json` records `sinceT` and observed `t` in `checkpoint
 without claiming backend transaction verification. Ordinary `waitFor` keeps
 visibility semantics. Use `events[].stepId` for clicks and `checkpoints[].stepId`
 for a successful `waitFor` in `record.json`. See [story timing](references/story.md#retake-timing).
-To compare two local takes cut by step ID (separate from `tabretake demo`; requires
-a working browser), run `node examples/video-pipeline/demo.mjs` from a source checkout
-such as the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)
-(omitted from the published `@gnawbit/tabretake@0.8.0` npm package), or install a
-local `npm pack` tarball (`npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`)
-and run `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`.
+To compare two local takes cut by step ID (separate from `tabretake demo`; `--global`
+installs do not populate `./node_modules`), run `node examples/video-pipeline/demo.mjs`
+from a source checkout such as the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)
+(omitted from the published `@gnawbit/tabretake@0.8.0` npm package), or in an empty
+folder install a local `npm pack` candidate tarball (`npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`),
+check browser readiness with `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`
+(`setup` / `setup --with-deps` if needed), and run
+`node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`.
 Set `"cursor": "arrow" | "touch" | "none"`
 or `--cursor arrow|touch|none` on `capture`, `record`, `run` or `preview` (`touch`
 draws a visual-only touch dot without emulating `TouchEvent`s; `none` hides the

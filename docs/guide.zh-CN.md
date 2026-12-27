@@ -81,7 +81,7 @@ try {
 npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
 ```
 
-Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。本地安装可在项目目录运行 `npm install --include=optional` 补齐，再用 `tabretake doctor` 检查。缺少渲染组件时，仍可用浏览器捕获和预览故事。
+Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。`--global` 全局安装只会把 `tabretake` 加入命令行环境，**不会**在当前目录生成 `node_modules` 或示例脚本。若要在指定目录内独立使用 CLI 与随包文件，可在该目录执行项目内安装（`npm install --include=optional @gnawbit/tabretake@0.8.0`，或安装本地 `npm pack` 候选包 `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`），再用包内 CLI 执行 `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor` 检查环境（无可用浏览器时执行 `setup`，Linux 用 `setup --with-deps`）。缺少渲染组件时，仍可用浏览器捕获和预览故事。
 
 缺少内置 FFmpeg 或 ffprobe 时，TabRetake 会查找 PATH 中对应的可执行文件。原生 Windows ARM64 需要外部媒体二进制文件，也可通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定路径。
 
@@ -293,9 +293,12 @@ demo/
 
 ### 重拍后沿用剪辑点
 
-不同于 `tabretake demo`，[FFmpeg 重拍剪辑示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页（第二版增加存草稿步骤、改名保存按钮并推迟结果），共用 [`cut.mjs`](../examples/video-pipeline/cut.mjs) 和[剪辑配置](../examples/video-pipeline/segments.json)按步骤 ID 在当前目录生成 `demo-pipeline-*/original/clip.mp4` 与 `revised/clip.mp4`。
+不同于 `tabretake demo`，[FFmpeg 重拍剪辑示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页（第二版增加 **Save draft** 按钮、把 **Save** 改为 **Confirm** 并推迟结果），共用 [`cut.mjs`](../examples/video-pipeline/cut.mjs) 和同一份[剪辑配置](../examples/video-pipeline/segments.json)，在当前目录生成各 2.5 秒（30 fps、75 帧）的 `demo-pipeline-*/original/clip.mp4`（点击 **Save**，片尾 **Profile saved**）与 `revised/clip.mp4`（剪辑点跟随 **Confirm**，片尾 **Profile saved**）。
 
-运行需可用浏览器（`tabretake doctor`）。已发布的 `@gnawbit/tabretake@0.8.0` npm 包未含 `examples/video-pipeline/`；可在检出源码（如 [`v0.8.0` 标签](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)）并执行 `npm ci` 后运行 `node examples/video-pipeline/demo.mjs`。对当前未发布源码执行 `npm pack` 并在隔离目录 `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz` 后，可运行 `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`。
+`npm install --global` 不会在当前目录生成 `examples/`，且已发布的 `@gnawbit/tabretake@0.8.0` npm 包漏打了 `examples/video-pipeline/`。可按运行环境选择源码目录或项目内候选包安装：
+
+- **源码目录运行（含 [`v0.8.0` 标签源码](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)）：** 执行 `npm ci`，运行 `node bin/tabretake.mjs doctor` 检查浏览器（需要时执行 `node bin/tabretake.mjs setup`，Linux 用 `setup --with-deps`），再运行 `node examples/video-pipeline/demo.mjs`。
+- **项目内候选包安装（未发布 `npm pack` 归档，无需在目标目录克隆仓库）：** 在空目录执行 `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`，用包内 CLI 检查或准备浏览器（`node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`，按需执行 `setup` 或 `setup --with-deps`），再运行 `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`。
 
 浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）以及 `error.diagnostics` 中的 `targetField`、`locator`、`originalLocator`、`execution` 和 `nextAction`。找不到控件或存在歧义时，`matchingRows` 与 `rowCandidates` 可辅助核查当前可见行，`candidates` 最多列出五个可见控件标签（不会回显可编辑输入框的值）。对照页面确认后仅修改 `targetField` 并保留原 ID。当 `nextAction.resetAppStateRequired`（`actionsExecuted` 或 `actionsMayHaveExecuted`）为真时，重放前须先核对或重置应用状态，自动修正最多两轮。诊断内容可能含有私有数据。
 

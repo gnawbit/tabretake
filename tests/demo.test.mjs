@@ -12,6 +12,70 @@ import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL("../", import.meta.url));
 
+const REQUIRED_PACKAGED_FILES = [
+  "bin/tabretake.mjs", "scripts/setup.mjs", "scripts/capture.mjs", "scripts/run.mjs", "scripts/mark.mjs",
+  "scripts/lib/gif.mjs", "scripts/lib/review.mjs",
+  "schemas/story.schema.json", "references/story.md", "references/rendering.md", "agents/openai.yaml",
+  "examples/story.json", "examples/stories/readme.json", "examples/stories/release.json", "examples/site/index.html",
+  "examples/video-pipeline/cut.mjs", "examples/video-pipeline/demo.mjs", "examples/video-pipeline/segments.json",
+  "SKILL.md",
+];
+
+const VIDEO_PIPELINE_FILES = [
+  "examples/video-pipeline/cut.mjs",
+  "examples/video-pipeline/demo.mjs",
+  "examples/video-pipeline/segments.json",
+];
+
+function assertPackagedManifest(pkg) {
+  assert.equal(pkg.name, "@gnawbit/tabretake");
+  for (const required of REQUIRED_PACKAGED_FILES) {
+    assert.ok(pkg.files.some((file) => file.path === required), `${required} must be packaged`);
+  }
+  assert.deepEqual(
+    pkg.files.filter((file) => file.path.startsWith("examples/video-pipeline/")).map((file) => file.path).sort(),
+    VIDEO_PIPELINE_FILES,
+  );
+  assert.equal(pkg.files.some((file) => /^(?:\.serena|\.github|tests|demo|docs)\//.test(file.path)), false);
+  assert.equal(pkg.files.some((file) => /(?:^|\/)(?:AGENTS(?:\.local)?\.md|auth\.json|\.env(?:\..*)?)$/.test(file.path)), false);
+  assert.equal(pkg.files.some((file) => file.path === "bin/demo-reel.mjs"), false);
+}
+
+test("packaging check fails whenever any video-pipeline example file is omitted", { timeout: 60000 }, async (t) => {
+  assert.ok(process.env.npm_execpath, "Run this integration test with npm test");
+  const temp = await mkdtemp(path.join(os.tmpdir(), "tabretake-pack-neg-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const npm = (args, cwd) => exec(process.execPath, [process.env.npm_execpath, ...args], {
+    cwd, windowsHide: true, timeout: 60000,
+  });
+
+  const rootPkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  for (const omitted of VIDEO_PIPELINE_FILES) {
+    const fixture = path.join(temp, path.basename(omitted, path.extname(omitted)));
+    await mkdir(fixture, { recursive: true });
+    for (const rel of REQUIRED_PACKAGED_FILES) {
+      if (rel === omitted) continue;
+      const dest = path.join(fixture, rel);
+      await mkdir(path.dirname(dest), { recursive: true });
+      await writeFile(dest, await readFile(path.join(root, rel)));
+    }
+    const mutatedManifest = {
+      ...rootPkg,
+      files: rootPkg.files.filter((entry) => entry !== omitted),
+    };
+    await writeFile(path.join(fixture, "package.json"), JSON.stringify(mutatedManifest, null, 2) + "\n");
+
+    const packed = await npm(["pack", "--dry-run", "--json"], fixture);
+    const packages = JSON.parse(packed.stdout);
+    const pkg = Array.isArray(packages) ? packages[0] : packages["@gnawbit/tabretake"];
+    assert.equal(pkg.files.some((file) => file.path === omitted), false);
+    assert.throws(
+      () => assertPackagedManifest(pkg),
+      new RegExp(`${omitted.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} must be packaged`),
+    );
+  }
+});
+
 test("installed package sets up and renders a demo outside its checkout", { timeout: 300000 }, async (t) => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "tabretake-package-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
@@ -26,28 +90,7 @@ test("installed package sets up and renders a demo outside its checkout", { time
   // npm 12 keys pack results by package name. Earlier versions return an array.
   const packages = JSON.parse(packed.stdout);
   const pkg = Array.isArray(packages) ? packages[0] : packages["@gnawbit/tabretake"];
-  assert.equal(pkg.name, "@gnawbit/tabretake");
-  for (const required of [
-    "bin/tabretake.mjs", "scripts/setup.mjs", "scripts/capture.mjs", "scripts/run.mjs", "scripts/mark.mjs",
-    "scripts/lib/gif.mjs", "scripts/lib/review.mjs",
-    "schemas/story.schema.json", "references/story.md", "references/rendering.md", "agents/openai.yaml",
-    "examples/story.json", "examples/stories/readme.json", "examples/stories/release.json", "examples/site/index.html",
-    "examples/video-pipeline/cut.mjs", "examples/video-pipeline/demo.mjs", "examples/video-pipeline/segments.json",
-    "SKILL.md",
-  ]) {
-    assert.ok(pkg.files.some((file) => file.path === required), `${required} must be packaged`);
-  }
-  assert.deepEqual(
-    pkg.files.filter((file) => file.path.startsWith("examples/video-pipeline/")).map((file) => file.path).sort(),
-    [
-      "examples/video-pipeline/cut.mjs",
-      "examples/video-pipeline/demo.mjs",
-      "examples/video-pipeline/segments.json",
-    ],
-  );
-  assert.equal(pkg.files.some((file) => /^(?:\.serena|\.github|tests|demo|docs)\//.test(file.path)), false);
-  assert.equal(pkg.files.some((file) => /(?:^|\/)(?:AGENTS(?:\.local)?\.md|auth\.json|\.env(?:\..*)?)$/.test(file.path)), false);
-  assert.equal(pkg.files.some((file) => file.path === "bin/demo-reel.mjs"), false);
+  assertPackagedManifest(pkg);
   await npm(["install", "--include=optional", "--no-audit", "--no-fund", "--package-lock=false", path.join(temp, pkg.filename)], consumer);
   const installedCli = path.join(consumer, "node_modules", "@gnawbit", "tabretake", "bin", "tabretake.mjs");
   const installedVersion = await npm(["exec", "--offline", "--", "tabretake", "--version"], consumer);
