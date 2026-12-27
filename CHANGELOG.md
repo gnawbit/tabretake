@@ -1,8 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Package `examples/video-pipeline/demo.mjs`, `cut.mjs`, and `segments.json` in npm tarballs so the FFmpeg retake-cutting example runs outside a source checkout (`node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`).
+- Clarify `0.7.4` vs `0.8.0` story field compatibility, `strictTarget` defaults on steps without `id`, `within` uniqueness and positional selector preflight rules, and how to run `examples/video-pipeline/demo.mjs` from the `v0.8.0` source tag or a local tarball.
+
 ## 0.8.0
 
-- Assign stable, data-free step IDs (`type_1`, `click_1`, …) on new captures and record `stepId` on timeline events and `checkpoints` in `record.json`. Targeting steps with an `id` default to `strictTarget: true` (set `strictTarget: false` outside `within` to keep legacy matching). Honor zero-millisecond waits and navigation pauses in retake timing, reject cuts or anchors outside the declared timeline, and include a runnable FFmpeg cutting example in `examples/video-pipeline/demo.mjs`.
+- Assign stable, data-free step IDs (`type_1`, `click_1`, …) on new captures and record `stepId` on timeline events and `checkpoints` in `record.json`. Targeting steps with an `id` default to `strictTarget: true` (set `strictTarget: false` outside `within` to keep legacy matching). Honor zero-millisecond waits and navigation pauses in retake timing, reject cuts or anchors outside the declared timeline, and add a runnable FFmpeg cutting example in [`examples/video-pipeline/demo.mjs`](https://github.com/gnawbit/tabretake/blob/v0.8.0/examples/video-pipeline/demo.mjs) in the [`v0.8.0` source tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline) (omitted from the published `0.8.0` npm tarball; packaged in unreleased local tarballs and subsequent releases).
 - Bind verified new input values during `capture` to `variables.item`, structured `within: { selector, matchText }` row locators, and row `focus` captions while skipping pre-existing text, ambiguous inputs, sensitive fields, and template braces.
 - Check story variable placeholders before opening a browser across `validate`, `preview`, `record`, and `run`. Flag `{{...}}` placeholders misused inside CSS or string `within` selectors and undeclared or invalid variables with structured `fix` guidance, while preserving literal template strings when variables are inactive.
 - Verify observable before/after page or URL transitions on `waitFor` steps with `"changed": true` (and optional `"after": "<stepId>"`), requiring visibly rendered (`opacity > 0`) text matches and recording `sinceT` and observed `t` without claiming backend transaction persistence.

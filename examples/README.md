@@ -81,3 +81,31 @@ node bin/tabretake.mjs render \
 
 This is the fallback for sites that block automation, and the path for desktop
 and mobile apps.
+
+## Cut retakes by step ID
+
+Separate from `tabretake demo`, [`video-pipeline/demo.mjs`](video-pipeline/demo.mjs)
+records two versions of a local fictional profile page (adding a draft button,
+renaming **Save** to **Confirm**, and delaying completion) and cuts both takes
+with [`video-pipeline/cut.mjs`](video-pipeline/cut.mjs) and the same
+[`video-pipeline/segments.json`](video-pipeline/segments.json) step-ID anchors.
+It creates a `demo-pipeline-*` folder in your current working directory with
+`original/clip.mp4` and `revised/clip.mp4`.
+
+The published `@gnawbit/tabretake@0.8.0` npm tarball omitted
+`examples/video-pipeline/`; for `0.8.0`, run it from a source checkout such as
+the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)
+after `npm ci`:
+
+```bash
+node examples/video-pipeline/demo.mjs
+```
+
+**Unreleased:** local tarballs created from this branch with `npm pack` include
+`demo.mjs`, `cut.mjs`, and `segments.json`. After installing a local tarball in
+an isolated directory (`npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`),
+run:
+
+```bash
+node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs
+```

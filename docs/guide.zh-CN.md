@@ -243,7 +243,7 @@ tabretake init --url http://localhost:3000 --auto --preset daylight --out demo-a
 tabretake run --config demo-auto.json --vertical --scale 2
 ```
 
-交互式捕获支持点击、输入、选择选项，也可以给收尾画面打点。密码框的值会自动略过。遇到不支持的原生选择器（`color`、`date`、`time`、`datetime-local`、`month`、`week`）、文件上传、无法可靠解析的 iframe 交互（iframe 选择器解析失败、超时或已卸载），或缺少稳定 `within` 的重复控件时，草稿会保留手工占位步骤（`Manual step required:` 或 `within: null`），避免重放误落到顶层文档控件。不带 `--run` 时，捕获保留草稿并在 JSON 标记 `incomplete: true`，不输出 `Next:` 命令。`capture --run`、`preview`、`record` 和 `run` 都会在执行前以 `CAPTURE_INCOMPLETE` 拒绝未完成故事（含带位置 `nth` 选择器的 `strictTarget` 步骤，以及旧版未设 `within` 的列表/表格位置选择器 `li`/`tr :nth-of-type`）且不提供重跑命令，需先手工编辑故事（对未解析 iframe 占位步骤，可稳定定位时补齐 `frame` 并还原动作，无法定位的跨域或动态 iframe 改用已有录屏配合 `tabretake mark`）。
+交互式捕获支持点击、输入、选择选项，也可以给收尾画面打点。密码框的值会自动略过。遇到不支持的原生选择器（`color`、`date`、`time`、`datetime-local`、`month`、`week`）、文件上传、无法可靠解析的 iframe 交互（iframe 选择器解析失败、超时或已卸载），或缺少稳定 `within` 的重复控件时，草稿会保留手工占位步骤（`Manual step required:` 或 `within: null`），避免重放误落到顶层文档控件。不带 `--run` 时，捕获保留草稿并在 JSON 标记 `incomplete: true`，不输出 `Next:` 命令。`capture --run`、`preview`、`record` 和 `run` 都会在执行前以 `CAPTURE_INCOMPLETE` 拒绝未完成故事（含严格定位步骤——显式 `strictTarget: true` 或未设 `strictTarget: false` 的带 `id` 定位步——及结构化 `within` 对象上的位置 `nth` 选择器，以及旧版未设 `within` 的列表/表格位置选择器 `li`/`tr :nth-of-type`）且不提供重跑命令，需先手工编辑故事（对未解析 iframe 占位步骤，可稳定定位时补齐 `frame` 并还原动作，无法定位的跨域或动态 iframe 改用已有录屏配合 `tabretake mark`）。
 
 若 `capture --run` 在产生副作用之前失败，`error.recovery` 可能提供可安全重试的 `command` 和 `args`。一旦浏览器动作已执行或可能已执行（`actionsExecuted: true` 或 `actionsMayHaveExecuted: true`），禁止照抄或盲目重跑整段 `run` 命令，须先检查或重置应用状态再考虑手动重放；仅当保存的 `record.json` 和录像文件均完整（且未被回滚或清理恢复信息取代）时，`error.recovery` 仍可能包含只用已有录屏的 `command: "render"` 和 `args`。
 
@@ -282,7 +282,7 @@ demo/
 等待本轮结果。`matchText` 在选择器范围内精确匹配可见文本，也适用于 `drag` 和 `focus`。
 
 交互式 `capture` 在新输入值与后续列表行唯一匹配时，会自动生成 `"variables": { "item": "..." }`，并将输入步骤、后续行定位对象（如 `{"action":"click","within":{"selector":".todo-list li","matchText":"{{item}}"},"role":"checkbox"}`）及整行 `focus` 字幕关联到同一变量；对已有同名行、多处输入歧义、敏感字段和模板花括号则保守跳过并给出提示。
-行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。变量可在 `value`、`text`、`matchText`、`within.matchText` 和 `caption` 中展开，CSS 与 `frame` 选择器本身不替换变量。`tabretake validate` 与实际运行入口共用静态检查，对字符串 `within` 或选择器误用 `{{...}}`、无效或未声明变量返回具体路径、原因和结构化 `fix` 修正建议，同时兼容合法字面量与旧故事常量关联。0.7.4 及更早版本重放只支持字符串形式的行选择器。
+行内必须有文字精确匹配的可见后代元素。只允许一行和行内一个可见控件匹配，重名时停止操作。变量可在 `value`、`text`（仅限 `type`、`select`、`waitFor`、`focus`）、`matchText`、`within.matchText` 和 `caption` 中展开，CSS 与 `frame` 选择器本身不替换变量。`tabretake validate` 与实际运行入口共用静态检查，对字符串 `within` 或选择器误用 `{{...}}`、无效或未声明变量返回具体路径、原因和结构化 `fix` 修正建议，同时兼容合法字面量与旧故事常量关联。0.7.4 及更早版本重放只支持字符串形式的行选择器。
 
 捕获列表控件时，`within` 保存所属条目的选择器。列表重排后，重放仍在该条目内查找控件。旧故事若仅按行号定位，可重新捕获该步，或补上稳定的条目选择器。
 `waitFor` 与 `focus` 的 `text` 字段同样支持变量。
@@ -293,10 +293,9 @@ demo/
 
 ### 重拍后沿用剪辑点
 
-在已安装依赖和浏览器的源码目录运行 `node examples/video-pipeline/demo.mjs`。
-[示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页，第二版增加存草稿步骤、改名保存按钮并推迟结果出现时间。
-两版共用一份[剪辑配置](../examples/video-pipeline/segments.json)，按步骤 ID 指定前后各保留几秒。
-在新建的 `demo-pipeline-*` 目录对比 `original/clip.mp4` 和 `revised/clip.mp4`。示例依赖仓库内的 FFmpeg 工具代码，需在源码目录运行。
+不同于内置的 `tabretake demo`（Northstar 示例站点录制），[FFmpeg 重拍剪辑示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页（第二版增加存草稿步骤、改名保存按钮并推迟结果出现时间），共用同一份[剪辑配置](../examples/video-pipeline/segments.json)与 [`cut.mjs`](../examples/video-pipeline/cut.mjs) 按步骤 ID 指定前后保留秒数，在当前工作目录新建的 `demo-pipeline-*` 目录输出 `original/clip.mp4` 和 `revised/clip.mp4` 供对比。
+
+已发布的 `@gnawbit/tabretake@0.8.0` npm 安装包未打包 `examples/video-pipeline/`；对应 `0.8.0` 可在检出 [`v0.8.0` 标签源码](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)并执行 `npm ci`（需可用浏览器）后运行 `node examples/video-pipeline/demo.mjs`。**未发布（Unreleased）：** 从当前开发分支执行 `npm pack` 生成的本地 tarball 已包含 `demo.mjs`、`cut.mjs` 与 `segments.json`，在隔离目录执行 `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz` 后，可直接运行 `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`。
 
 浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）以及 `error.diagnostics` 中的 `targetField`、`locator`、`originalLocator`、`execution` 和 `nextAction`。找不到控件或存在歧义时，`matchingRows` 与 `rowCandidates` 可辅助核查当前可见行，`candidates` 最多列出五个可见控件标签（不会回显可编辑输入框的值）。对照页面确认后仅修改 `targetField` 并保留原 ID。当 `nextAction.resetAppStateRequired`（`actionsExecuted` 或 `actionsMayHaveExecuted`）为真时，重放前须先核对或重置应用状态，自动修正最多两轮。诊断内容可能含有私有数据。
 
@@ -370,7 +369,7 @@ demo/
 定位字段为 `selector`、`role` + `name`（或 `text`）、`name` 或 `text`，并支持可选 `frame`（iframe 选择器或嵌套选择器数组）。
 以 `click` 为例，优先尝试显式 `selector`。按名称查找时，先精确匹配按钮和链接，再做部分匹配，最后匹配普通文字。指定 `role` 后，按名称查找只匹配该角色，先精确后部分。
 
-默认取首个可见匹配项，标签重复时请缩小查找范围。带 `within` 的步骤要求列表项和其中的控件各有且仅有一个可见匹配项；带 `strictTarget: true` 的步骤要求精确匹配唯一可见目标，不回退部分匹配，也不使用位置 `nth` 选择器。两类步骤遇到歧义都会立即返回 `TARGET_AMBIGUOUS`。`type` 在每个字符输入前校验焦点仍在目标控件上，焦点移走时立即返回 `STEP_FAILED`。
+未设 `id` 与 `within`（或在 `within` 以外显式设 `strictTarget: false`）时默认取首个可见匹配项，标签重复时请缩小查找范围。带 `within` 的步骤始终要求列表项和其中的控件各有且仅有一个可见匹配项（即使显式设 `strictTarget: false`，且结构化 `within` 对象始终拒绝位置 `nth` 选择器）；带 `id`（未显式设 `strictTarget: false`）或 `strictTarget: true` 的定位步骤要求精确匹配唯一可见目标，不回退部分匹配，也不使用位置 `nth` 选择器。两类步骤遇到歧义都会立即返回 `TARGET_AMBIGUOUS`。`type` 在每个字符输入前校验焦点仍在目标控件上，焦点移走时立即返回 `STEP_FAILED`。
 
 新捕获的故事会避开控件定位中的随机 UUID。已保存的故事若依赖这类标识，请重新捕获或修改定位。含 `strictTarget` 的故事和时间线需要 TabRetake 0.7.3 或更高版本。移动控件消失或移开、无法确认点击时，重放会以 `STEP_FAILED` 停止。请先检查应用状态，避免重复提交。
 
@@ -536,7 +535,7 @@ Agent 可用 `capabilities --json` 和 `doctor --json` 获取标准输出上的�
 
 关键预检、保存与发布错误码：
 
-- `CAPTURE_INCOMPLETE`：故事包含 `within: null`、`Manual step required:` 占位步骤（文件上传、不支持的原生选择器或未解析 iframe）、`strictTarget` 上的位置 `nth` 选择器，或旧版无 `within` 的列表/表格位置选择器（`li`/`tr :nth-of-type`）；编辑补齐后再重放（不提供重跑命令）。遇到未解析 iframe 占位步骤时，切勿仅移除 `within: null` 退回顶层文档重放，应补齐稳定 `frame` 还原步骤或改用已有录屏配合 `mark`。
+- `CAPTURE_INCOMPLETE`：故事包含 `within: null`、`Manual step required:` 占位步骤（文件上传、不支持的原生选择器或未解析 iframe）、严格定位步骤（显式 `strictTarget: true` 或未设 `strictTarget: false` 的带 `id` 定位步）及结构化 `within` 对象上的位置 `nth` 选择器，或旧版无 `within` 的列表/表格位置选择器（`li`/`tr :nth-of-type`）；编辑补齐后再重放（不提供重跑命令）。遇到未解析 iframe 占位步骤时，切勿仅移除 `within: null` 退回顶层文档重放，应补齐稳定 `frame` 还原步骤或改用已有录屏配合 `mark`。
 - `OUTPUT_CONFLICT`：预检在打开浏览器或登录前拦截了输出路径与输入文件、目录、非目录父路径、链接别名或彼此的冲突（例如 `plan --login --out auth.json`）。
 - `OUTPUT_BUSY`：另一个发布进程持有 `.tabretake-publish.lock`（或回收锁）；等待对方结束，或仅在确认无 TabRetake 进程运行后手动清理锁文件。若在 `record` 保存阶段触发（`stage: "save"`、`actionsExecuted: true`），勿重放浏览器步骤；附带只用录屏的 `command: "render"` 时可直接写到隔离恢复目录 `error.recovery.outputDir`，要写入原目标目录（`targetOutputDir`）须等锁释放后再显式传 `--out`。
 - `RECORD_SAVE_FAILED`：浏览器动作已执行（`stage: "save"`、`actionsExecuted: true`），但保存或发布录制产物失败；禁止重跑 `run`。`stageDir`、`screenshots`、`backupDir`/`files` 仅按实际存在返回，原请求目标见 `targetOutputDir`；仅当 `record.json` 与视频均完整可恢复时才提供只用录屏的 `command: "render"` 与隔离恢复目录 `outputDir`（不要假定失败必有 `outputDir` 或截图）。

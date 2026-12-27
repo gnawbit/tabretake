@@ -13,7 +13,8 @@ For example, pair `{"id":"save","action":"click","role":"button","name":"Save","
 with `{"id":"saved","action":"waitFor","text":"Profile saved","changed":true}`.
 
 Targeting actions with IDs default to `strictTarget: true` (set `strictTarget: false`
-outside `within` to restore legacy matching). For a named `waitFor` or one with
+outside `within` to restore legacy matching; `within` always requires one visible
+item and one visible control even if `strictTarget: false` is set). For a named `waitFor` or one with
 `changed: true`, choose one condition (`url`, exact `text` or `selector` with
 optional `matchText`). Text and selector conditions require one visible match.
 Adding `"changed": true` (and optional `"after": "<stepId>"`) requires an
@@ -73,7 +74,9 @@ stable `frame` selector (or nested selector array) and restore the intended
 step, or use a screen recording with `tabretake mark` when the iframe is
 cross-origin or unresolvable. `preview`, `record`, `run` and `capture --run`
 reject any `within: null`, `Manual step required:` placeholder,
-`strictTarget: true` step with positional `nth` selectors, or legacy unscoped
+strict-target step (explicit `strictTarget: true` or targeting steps with `id`
+unless `strictTarget: false`) or structured `within` step with positional `nth`
+selectors, or legacy unscoped
 list/table positional selector (`li`/`tr :nth-of-type`) before execution with
 `CAPTURE_INCOMPLETE` and no rerun command. Edit those steps manually before
 replaying; `init --auto` also skips unsupported native picker inputs instead of
@@ -126,9 +129,10 @@ Locator fields are `selector`, `role` + `name` (or `text`), `name`, or `text`, p
 An explicit selector is tried first. A supplied `role` restricts name matching
 to that role, exact before partial. Without a role, try exact button/link
 candidates, partial button/link candidates, then plain text (exact before
-partial). This keeps noninteractive headings behind controls. Each candidate
-selects its first visible match; hidden exact matches do not block a visible
-partial match. Set `strictTarget: true` on targeting steps to require one
+partial). This keeps noninteractive headings behind controls. Without `id` or `within` (or with `strictTarget: false` outside
+`within`), each candidate selects its first visible match; hidden exact matches
+do not block a visible partial match. Targeting steps with an `id` (unless
+`strictTarget: false`) or `strictTarget: true` require one
 visible exact match without partial fallback or positional `nth` selectors
 (stopping with `TARGET_AMBIGUOUS` on ambiguity). Use a scoped selector when
 labels repeat or overlap. `type` clears the field before typing and stops with

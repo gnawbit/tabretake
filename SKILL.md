@@ -31,7 +31,7 @@ into the take directory would conflict, such as under `--readme`) and leaves the
 original output directory and its `last-success.json` unchanged unless `--out`
 is passed. If capture or a story contains manual placeholders (`within: null` or
 `Manual step required:`—for file uploads, unsupported native pickers, or
-unresolved iframes), positional `nth` selectors on `strictTarget`, or
+unresolved iframes), positional `nth` selectors on strict-target steps (explicit `strictTarget: true` or targeting steps with `id` unless `strictTarget: false`) or structured `within` steps, or
 legacy unscoped list/table positional selectors (`li`/`tr :nth-of-type`), draft
 capture keeps the file with `incomplete: true` and no `Next:` command, and
 `capture --run`/`preview`/`record`/`run` stop before execution with
@@ -55,8 +55,13 @@ state transition; `record.json` records `sinceT` and observed `t` in `checkpoint
 without claiming backend transaction verification. Ordinary `waitFor` keeps
 visibility semantics. Use `events[].stepId` for clicks and `checkpoints[].stepId`
 for a successful `waitFor` in `record.json`. See [story timing](references/story.md#retake-timing).
-In a source checkout with the example present, run `node examples/video-pipeline/demo.mjs`
-to compare two local takes cut with the same IDs. Set `"cursor": "arrow" | "touch" | "none"`
+To compare two local takes cut with the same IDs (separate from `tabretake demo`),
+run `node examples/video-pipeline/demo.mjs` from a source checkout such as the
+[`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)
+(the published `@gnawbit/tabretake@0.8.0` npm tarball omits `examples/video-pipeline/`;
+unreleased local tarballs from `npm pack` include `demo.mjs`, `cut.mjs`, and
+`segments.json` at `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`).
+Set `"cursor": "arrow" | "touch" | "none"`
 or `--cursor arrow|touch|none` on `capture`, `record`, `run` or `preview` (`touch`
 draws a visual-only touch dot without emulating `TouchEvent`s; `none` hides the
 pointer and skips intermediate hover sweeps). Stories and timelines using these
@@ -284,7 +289,9 @@ safely reuse the recording without browser replay.
   or JSON syntax failures. It does not verify selectors, login or media access.
 - `CAPTURE_INCOMPLETE`: story contains `within: null`, `Manual step required:`
   placeholders (file upload, unsupported native picker, or unresolved iframe),
-  positional `nth` selectors on `strictTarget: true`, or legacy unscoped
+  positional `nth` selectors on strict-target steps (explicit `strictTarget: true`
+  or targeting steps with `id` unless `strictTarget: false`) or structured
+  `within` steps, or legacy unscoped
   list/table positional selectors (`li`/`tr :nth-of-type`). Edit the story
   before replaying; no rerun command is provided. For an unresolved iframe
   placeholder (`Manual step required: iframe ...`), never drop `within: null` to
