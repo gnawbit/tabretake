@@ -2104,3 +2104,121 @@ test("stale locks, live lock replacement, remote/corrupt locks, path aliases, di
 
   await holder.close();
 });
+
+test("dangling or live symlink locks and standalone reclaim locks stop at preflight and never write through symlink targets", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-lock-symlinks-reclaim-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const server = await startCountingUploadServer(t);
+  await writeFile(path.join(dir, "sample.csv"), "id,name\n1,fictional\n");
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: server.url,
+    viewport: { width: 420, height: 260 },
+    initialWait: 0,
+    tail: 60,
+    steps: [
+      { action: "upload", selector: "#upload-btn", file: "sample.csv", pause: 30 },
+      { action: "waitFor", selector: "#status", matchText: "Uploaded:sample.csv", pause: 30 },
+      { action: "click", selector: "#submit-btn", pause: 30 },
+      { action: "waitFor", selector: "#status", matchText: "Submitted", pause: 30 },
+    ],
+  }, null, 2));
+
+  // 1) Dangling symlink at .tabretake-publish.lock or .tabretake-publish.reclaim.lock,
+  //    and symlink pointing to a stale-looking external file:
+  //    rejected at preflight (0 browser visits/uploads/submits) AND rejected by acquirePublishLock
+  //    without creating or modifying the symlink target.
+  const externalStaleTarget = path.join(dir, "external-stale.json");
+  const externalStaleRaw = JSON.stringify({ pid: 999999, host: os.hostname(), token: "ext-stale", createdAt: 1 });
+  await writeFile(externalStaleTarget, externalStaleRaw);
+
+  for (const [label, lockName, targetPath, mustStayMissing] of [
+    ["dangling-main", LOCK_FILE_NAME, path.join(dir, "missing-main-target"), true],
+    ["dangling-reclaim", RECLAIM_LOCK_NAME, path.join(dir, "missing-reclaim-target"), true],
+    ["live-symlink-stale-target", LOCK_FILE_NAME, externalStaleTarget, false],
+  ]) {
+    const outDir = path.join(dir, label);
+    await mkdir(outDir, { recursive: true });
+    const lockLink = path.join(outDir, lockName);
+    await symlink(targetPath, lockLink);
+
+    await assert.rejects(
+      acquirePublishLock(outDir),
+      { code: "OUTPUT_BUSY" },
+      `${label}: acquirePublishLock must reject symlink lock`,
+    );
+    if (mustStayMissing) {
+      assert.equal(existsSync(targetPath), false, `${label}: acquirePublishLock must never create dangling symlink target`);
+    } else {
+      assert.equal(await readFile(targetPath, "utf8"), externalStaleRaw, `${label}: external target must stay untouched`);
+    }
+    assert.equal((await lstat(lockLink)).isSymbolicLink(), true, `${label}: symlink lock entry must not be removed`);
+
+    for (const cmd of ["record", "run"]) {
+      server.reset();
+      const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+      await assert.rejects(
+        exec(process.execPath, [
+          cli, cmd, "--config", storyPath, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+        ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+        (error) => {
+          const detail = JSON.parse(error.stdout).error;
+          assert.equal(detail.code, "OUTPUT_BUSY");
+          assert.equal(detail.stage, "preflight");
+          assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: outDir });
+          return true;
+        },
+      );
+      assert.deepEqual(server.counts, { visits: 0, uploads: 0, submits: 0 }, `${label}/${cmd}: must stop before browser launch`);
+      if (mustStayMissing) {
+        assert.equal(existsSync(targetPath), false);
+      } else {
+        assert.equal(await readFile(targetPath, "utf8"), externalStaleRaw);
+      }
+      assert.equal((await lstat(lockLink)).isSymbolicLink(), true);
+    }
+  }
+
+  // 2) Reclaim lock present when main lock is absent (reclaim unlink window / leftover reclaim lock):
+  //    rejected at preflight (0 visits) and rejected by acquirePublishLock without overwriting reclaim lock.
+  const outReclaimWindow = path.join(dir, "reclaim-window");
+  await mkdir(outReclaimWindow, { recursive: true });
+  const reclaimPath = path.join(outReclaimWindow, RECLAIM_LOCK_NAME);
+  const reclaimRaw = JSON.stringify({ pid: process.pid, host: os.hostname(), token: "reclaim-active", createdAt: Date.now() });
+  await writeFile(reclaimPath, reclaimRaw);
+
+  await assert.rejects(
+    acquirePublishLock(outReclaimWindow),
+    (error) => {
+      assert.equal(error.code, "OUTPUT_BUSY");
+      assert.ok(error.hint.includes(reclaimPath));
+      return true;
+    },
+  );
+  assert.equal(await readFile(reclaimPath, "utf8"), reclaimRaw);
+
+  for (const cmd of ["record", "run"]) {
+    server.reset();
+    const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, cmd, "--config", storyPath, "--out", outReclaimWindow, "--allow-upload", "sample.csv", ...extra, "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        const detail = JSON.parse(error.stdout).error;
+        assert.equal(detail.code, "OUTPUT_BUSY");
+        assert.equal(detail.stage, "preflight");
+        assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: outDirFrom(outReclaimWindow) });
+        assert.ok(detail.hint.includes(reclaimPath));
+        return true;
+      },
+    );
+    assert.deepEqual(server.counts, { visits: 0, uploads: 0, submits: 0 });
+    assert.equal(await readFile(reclaimPath, "utf8"), reclaimRaw);
+  }
+});
+
+function outDirFrom(p) {
+  return path.resolve(p);
+}

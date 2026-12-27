@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { open, readFile, rm } from "node:fs/promises";
+import { lstat, open, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { commandError } from "./report.mjs";
@@ -53,13 +53,26 @@ function isStaleMetadata(meta) {
   return !isProcessAlive(meta.pid);
 }
 
-async function readLockFile(lockFile, retries = MAX_READ_RETRIES, readFileFn = readFile) {
+async function readLockFile(lockFile, retries = MAX_READ_RETRIES, { readFileFn = readFile, lstatFn = lstat } = {}) {
   for (let attempt = 0; attempt < retries; attempt += 1) {
+    const linkInfo = await lstatFn(lockFile).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      return { error };
+    });
+    if (linkInfo?.error) return { missing: false, meta: null, error: linkInfo.error };
+    if (linkInfo && !linkInfo.isFile()) {
+      // Never follow symlinks or treat directories at a lock path as absent or stale.
+      return { missing: false, meta: null, nonRegular: true };
+    }
     let raw;
     try {
       raw = await readFileFn(lockFile, "utf8");
     } catch (error) {
-      if (error.code === "ENOENT") return { missing: true, meta: null };
+      if (error.code === "ENOENT") {
+        const afterInfo = await lstatFn(lockFile).catch(() => null);
+        if (afterInfo) return { missing: false, meta: null, nonRegular: true };
+        return { missing: true, meta: null };
+      }
       return { missing: false, meta: null, error };
     }
     const meta = parseLockMetadata(raw);
@@ -105,26 +118,29 @@ function preflightReclaimBusyError(resolvedOutDir, reclaimFile, lockFile, outFla
 }
 
 export async function preflightPublishLock(outDir, { fs, outFlag = "--out" } = {}) {
-  const readFileFn = fs?.readFile || readFile;
+  const fileOps = {
+    readFileFn: fs?.readFile || readFile,
+    lstatFn: fs?.lstat || lstat,
+  };
   const resolvedOutDir = path.resolve(outDir);
   const lockFile = path.join(resolvedOutDir, LOCK_FILE_NAME);
-  const inspected = await readLockFile(lockFile, MAX_READ_RETRIES, readFileFn);
-  if (inspected.missing) return;
-  if (!isStaleMetadata(inspected.meta)) {
+  const inspected = await readLockFile(lockFile, MAX_READ_RETRIES, fileOps);
+  if (!inspected.missing && !isStaleMetadata(inspected.meta)) {
     throw preflightOutputBusyError(resolvedOutDir, lockFile, inspected.meta, outFlag);
   }
   // Never delete a stale lock during read-only preflight; leave atomic reclamation
-  // to acquirePublishLock, but respect an active reclaim lock.
+  // to acquirePublishLock, and always respect an active or leftover reclaim lock
+  // (including the brief window right after a reclaimer unlinks the stale main lock).
   const reclaimFile = path.join(resolvedOutDir, RECLAIM_LOCK_NAME);
-  const reclaim = await readLockFile(reclaimFile, 1, readFileFn);
+  const reclaim = await readLockFile(reclaimFile, 1, fileOps);
   if (reclaim.missing) return;
   await delay(READ_RETRY_DELAY_MS);
-  const recheckedReclaim = await readLockFile(reclaimFile, 1, readFileFn);
+  const recheckedReclaim = await readLockFile(reclaimFile, 1, fileOps);
   if (!recheckedReclaim.missing) {
     throw preflightReclaimBusyError(resolvedOutDir, reclaimFile, lockFile, outFlag);
   }
   // If the reclaimer just completed and acquired a fresh live lock, catch it now.
-  const recheckedMain = await readLockFile(lockFile, MAX_READ_RETRIES, readFileFn);
+  const recheckedMain = await readLockFile(lockFile, MAX_READ_RETRIES, fileOps);
   if (!recheckedMain.missing && !isStaleMetadata(recheckedMain.meta)) {
     throw preflightOutputBusyError(resolvedOutDir, lockFile, recheckedMain.meta, outFlag);
   }
@@ -142,14 +158,45 @@ function outputBusyError(lockFile, meta) {
   return commandError("OUTPUT_BUSY", "Another take is publishing to this output directory.", { hint });
 }
 
+function reclaimBusyError(reclaimFile, lockFile) {
+  return commandError(
+    "OUTPUT_BUSY",
+    "Another take is publishing or recovering the publish lock for this output directory.",
+    {
+      hint: `Wait for it to finish, or if no TabRetake process is running, remove ${reclaimFile} and ${lockFile} manually.`,
+    },
+  );
+}
+
 async function openExclusiveWithPayload(filePath, payload) {
+  const existing = await lstat(filePath).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (existing) {
+    throw Object.assign(new Error(`Lock file already exists: ${filePath}`), { code: "EEXIST" });
+  }
   const handle = await open(filePath, "wx");
+  let handleInfo = null;
   try {
+    handleInfo = await handle.stat({ bigint: true });
+    if (!handleInfo.isFile()) {
+      throw Object.assign(new Error(`Lock file is not a regular file: ${filePath}`), { code: "EEXIST" });
+    }
     await handle.writeFile(JSON.stringify(payload) + "\n", "utf8");
     return handle;
   } catch (error) {
     await handle.close().catch(() => {});
-    await rm(filePath, { force: true }).catch(() => {});
+    if (handleInfo) {
+      const currentInfo = await lstat(filePath, { bigint: true }).catch(() => null);
+      if (
+        currentInfo &&
+        currentInfo.isFile() &&
+        (!handleInfo.ino || (currentInfo.dev === handleInfo.dev && currentInfo.ino === handleInfo.ino))
+      ) {
+        await rm(filePath, { force: true }).catch(() => {});
+      }
+    }
     throw error;
   }
 }
@@ -186,13 +233,7 @@ async function tryReclaimStaleLock(outDir, lockFile, staleMeta) {
     await delay(READ_RETRY_DELAY_MS);
     const existing = await readLockFile(reclaimFile, 1);
     if (existing.missing) return false;
-    throw commandError(
-      "OUTPUT_BUSY",
-      "Another take is publishing or recovering the publish lock for this output directory.",
-      {
-        hint: `Wait for it to finish, or if no TabRetake process is running, remove ${reclaimFile} and ${lockFile} manually.`,
-      },
-    );
+    throw reclaimBusyError(reclaimFile, lockFile);
   }
 
   try {
@@ -225,6 +266,7 @@ async function tryReclaimStaleLock(outDir, lockFile, staleMeta) {
 
 export async function acquirePublishLock(outDir) {
   const lockFile = path.join(outDir, LOCK_FILE_NAME);
+  const reclaimFile = path.join(outDir, RECLAIM_LOCK_NAME);
   const payload = {
     pid: process.pid,
     host: os.hostname(),
@@ -234,6 +276,14 @@ export async function acquirePublishLock(outDir) {
 
   let lastMeta = null;
   for (let attempt = 0; attempt < MAX_ACQUIRE_ATTEMPTS; attempt += 1) {
+    const activeReclaim = await readLockFile(reclaimFile, 1);
+    if (!activeReclaim.missing) {
+      await delay(READ_RETRY_DELAY_MS);
+      const recheckedReclaim = await readLockFile(reclaimFile, 1);
+      if (!recheckedReclaim.missing) {
+        throw reclaimBusyError(reclaimFile, lockFile);
+      }
+    }
     let handle;
     try {
       handle = await openExclusiveWithPayload(lockFile, payload);
