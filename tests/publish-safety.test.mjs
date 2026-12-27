@@ -2133,50 +2133,94 @@ test("dangling or live symlink locks and standalone reclaim locks stop at prefli
   const externalStaleRaw = JSON.stringify({ pid: 999999, host: os.hostname(), token: "ext-stale", createdAt: 1 });
   await writeFile(externalStaleTarget, externalStaleRaw);
 
-  for (const [label, lockName, targetPath, mustStayMissing] of [
-    ["dangling-main", LOCK_FILE_NAME, path.join(dir, "missing-main-target"), true],
-    ["dangling-reclaim", RECLAIM_LOCK_NAME, path.join(dir, "missing-reclaim-target"), true],
-    ["live-symlink-stale-target", LOCK_FILE_NAME, externalStaleTarget, false],
-  ]) {
-    const outDir = path.join(dir, label);
-    await mkdir(outDir, { recursive: true });
-    const lockLink = path.join(outDir, lockName);
-    await symlink(targetPath, lockLink);
+  let canLinkFiles = true;
+  const probeLink = path.join(dir, "probe-file-symlink");
+  try {
+    await symlink("probe-missing-target", probeLink, "file");
+  } catch (error) {
+    if (error.code === "EPERM" || error.code === "EACCES") canLinkFiles = false;
+    else throw error;
+  } finally {
+    await rm(probeLink, { force: true }).catch(() => {});
+  }
 
-    await assert.rejects(
-      acquirePublishLock(outDir),
-      { code: "OUTPUT_BUSY" },
-      `${label}: acquirePublishLock must reject symlink lock`,
-    );
-    if (mustStayMissing) {
-      assert.equal(existsSync(targetPath), false, `${label}: acquirePublishLock must never create dangling symlink target`);
-    } else {
-      assert.equal(await readFile(targetPath, "utf8"), externalStaleRaw, `${label}: external target must stay untouched`);
+  // Unit check via fs injection always runs even on unprivileged Windows without file symlink privilege.
+  await assert.rejects(
+    preflightPublishLock(path.join(dir, "mock-symlink-out"), {
+      fs: {
+        lstat: async () => ({ isFile: () => false, isSymbolicLink: () => true }),
+        readFile: async () => assert.fail("preflightPublishLock must not follow symlink lock targets"),
+      },
+    }),
+    (error) => error.code === "OUTPUT_BUSY" && error.stage === "preflight" && error.recovery?.actionsExecuted === false,
+  );
+
+  if (canLinkFiles) {
+    for (const [label, lockName, targetPath, mustStayMissing] of [
+      ["dangling-main", LOCK_FILE_NAME, path.join(dir, "missing-main-target"), true],
+      ["dangling-reclaim", RECLAIM_LOCK_NAME, path.join(dir, "missing-reclaim-target"), true],
+      ["live-symlink-stale-target", LOCK_FILE_NAME, externalStaleTarget, false],
+    ]) {
+      const outDir = path.join(dir, label);
+      await mkdir(outDir, { recursive: true });
+      const lockLink = path.join(outDir, lockName);
+      await symlink(targetPath, lockLink, "file");
+
+      await assert.rejects(
+        acquirePublishLock(outDir),
+        { code: "OUTPUT_BUSY" },
+        `${label}: acquirePublishLock must reject symlink lock`,
+      );
+      if (mustStayMissing) {
+        assert.equal(existsSync(targetPath), false, `${label}: acquirePublishLock must never create dangling symlink target`);
+      } else {
+        assert.equal(await readFile(targetPath, "utf8"), externalStaleRaw, `${label}: external target must stay untouched`);
+      }
+      assert.equal((await lstat(lockLink)).isSymbolicLink(), true, `${label}: symlink lock entry must not be removed`);
+
+      for (const cmd of ["record", "run"]) {
+        server.reset();
+        const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+        await assert.rejects(
+          exec(process.execPath, [
+            cli, cmd, "--config", storyPath, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+          ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+          (error) => {
+            const detail = JSON.parse(error.stdout).error;
+            assert.equal(detail.code, "OUTPUT_BUSY");
+            assert.equal(detail.stage, "preflight");
+            assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: outDir });
+            return true;
+          },
+        );
+        assert.deepEqual(server.counts, { visits: 0, uploads: 0, submits: 0 }, `${label}/${cmd}: must stop before browser launch`);
+        if (mustStayMissing) {
+          assert.equal(existsSync(targetPath), false);
+        } else {
+          assert.equal(await readFile(targetPath, "utf8"), externalStaleRaw);
+        }
+        assert.equal((await lstat(lockLink)).isSymbolicLink(), true);
+      }
     }
-    assert.equal((await lstat(lockLink)).isSymbolicLink(), true, `${label}: symlink lock entry must not be removed`);
-
+  } else {
+    // Fallback on unprivileged Windows: directory junction at lock path requires no elevation.
+    const juncTarget = path.join(dir, "junction-lock-target");
+    await mkdir(juncTarget, { recursive: true });
+    const outJunc = path.join(dir, "junction-lock-out");
+    await mkdir(outJunc, { recursive: true });
+    const lockJunc = path.join(outJunc, LOCK_FILE_NAME);
+    await symlink(juncTarget, lockJunc, "junction");
+    await assert.rejects(acquirePublishLock(outJunc), { code: "OUTPUT_BUSY" });
     for (const cmd of ["record", "run"]) {
       server.reset();
       const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
       await assert.rejects(
         exec(process.execPath, [
-          cli, cmd, "--config", storyPath, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+          cli, cmd, "--config", storyPath, "--out", outJunc, "--allow-upload", "sample.csv", ...extra, "--json",
         ], { cwd: dir, windowsHide: true, timeout: 30000 }),
-        (error) => {
-          const detail = JSON.parse(error.stdout).error;
-          assert.equal(detail.code, "OUTPUT_BUSY");
-          assert.equal(detail.stage, "preflight");
-          assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: outDir });
-          return true;
-        },
+        (error) => JSON.parse(error.stdout).error.code === "OUTPUT_BUSY",
       );
-      assert.deepEqual(server.counts, { visits: 0, uploads: 0, submits: 0 }, `${label}/${cmd}: must stop before browser launch`);
-      if (mustStayMissing) {
-        assert.equal(existsSync(targetPath), false);
-      } else {
-        assert.equal(await readFile(targetPath, "utf8"), externalStaleRaw);
-      }
-      assert.equal((await lstat(lockLink)).isSymbolicLink(), true);
+      assert.deepEqual(server.counts, { visits: 0, uploads: 0, submits: 0 });
     }
   }
 

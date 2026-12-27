@@ -1828,6 +1828,17 @@ test("save-stage render recovery isolates output subdirectory when staged screen
     assert.equal(shotBytesBefore.equals(shotBytesAfter), true, "staged screenshot poster.png must not be overwritten by rendered poster.png");
     assert.ok((await stat(path.join(err.recovery.outputDir, "poster.png"))).size > 100);
     assert.ok((await stat(path.join(err.recovery.outputDir, "demo-16x9.mp4"))).size > 100);
+
+    // Nested path under a reserved render filename (e.g. poster.png/sub.png) also triggers an isolated recovery subdir.
+    const { buildSaveFailureError } = await import("../scripts/lib/record-save.mjs");
+    const nestedErr = buildSaveFailureError(Object.assign(new Error("busy"), { code: "OUTPUT_BUSY" }), {
+      outDir,
+      stageDir: err.recovery.stageDir,
+      recordPath: err.recovery.recordPath,
+      videoPath: err.recovery.videoPath,
+      screenshots: [path.join(err.recovery.stageDir, "poster.png", "sub.png")],
+    });
+    assert.notEqual(nestedErr.recovery?.outputDir, err.recovery.stageDir);
   } finally {
     await lateLock?.release();
   }

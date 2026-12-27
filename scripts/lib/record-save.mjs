@@ -162,11 +162,11 @@ function screenshotCollidesWithRenderOutputs(baseRenderDir, screenshotPaths) {
     const resolvedShot = path.resolve(rawShot);
     if (!isInsideDir(baseRenderDir, resolvedShot)) continue;
     const relLower = path.relative(baseRenderDir, resolvedShot).split(path.sep).join("/").toLowerCase();
+    const firstSeg = relLower.split("/")[0];
     if (
-      EXPORT_FILE_RE.test(relLower) ||
-      RESERVED_RENDER_LOWER.has(relLower) ||
-      relLower === "assets" ||
-      relLower.startsWith("assets/")
+      EXPORT_FILE_RE.test(firstSeg) ||
+      RESERVED_RENDER_LOWER.has(firstSeg) ||
+      firstSeg === "assets"
     ) {
       return true;
     }
