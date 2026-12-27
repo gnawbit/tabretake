@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -31,10 +31,20 @@ test("installed package sets up and renders a demo outside its checkout", { time
     "bin/tabretake.mjs", "scripts/setup.mjs", "scripts/capture.mjs", "scripts/run.mjs", "scripts/mark.mjs",
     "scripts/lib/gif.mjs", "scripts/lib/review.mjs",
     "schemas/story.schema.json", "references/story.md", "references/rendering.md", "agents/openai.yaml",
-    "examples/story.json", "examples/stories/readme.json", "examples/stories/release.json", "examples/site/index.html", "SKILL.md",
+    "examples/story.json", "examples/stories/readme.json", "examples/stories/release.json", "examples/site/index.html",
+    "examples/video-pipeline/cut.mjs", "examples/video-pipeline/demo.mjs", "examples/video-pipeline/segments.json",
+    "SKILL.md",
   ]) {
     assert.ok(pkg.files.some((file) => file.path === required), `${required} must be packaged`);
   }
+  assert.deepEqual(
+    pkg.files.filter((file) => file.path.startsWith("examples/video-pipeline/")).map((file) => file.path).sort(),
+    [
+      "examples/video-pipeline/cut.mjs",
+      "examples/video-pipeline/demo.mjs",
+      "examples/video-pipeline/segments.json",
+    ],
+  );
   assert.equal(pkg.files.some((file) => /^(?:\.serena|\.github|tests|demo|docs)\//.test(file.path)), false);
   assert.equal(pkg.files.some((file) => /(?:^|\/)(?:AGENTS(?:\.local)?\.md|auth\.json|\.env(?:\..*)?)$/.test(file.path)), false);
   assert.equal(pkg.files.some((file) => file.path === "bin/demo-reel.mjs"), false);
@@ -95,6 +105,51 @@ test("installed package sets up and renders a demo outside its checkout", { time
   await assert.rejects(exec(process.execPath, [
     installedCli, "demo", "--story", "../unknown", "--port", "not-a-port",
   ], { cwd: consumer, windowsHide: true }), /Unknown demo story/);
+
+  await t.test("installed video-pipeline example records and cuts both takes outside the checkout", async () => {
+    const pipelineWork = path.join(temp, "pipeline work");
+    await mkdir(pipelineWork);
+    const installedPipelineDemo = path.join(
+      consumer, "node_modules", "@gnawbit", "tabretake", "examples", "video-pipeline", "demo.mjs",
+    );
+    await exec(process.execPath, [installedPipelineDemo], {
+      cwd: pipelineWork, windowsHide: true, timeout: 180000,
+    });
+    const createdDirs = (await readdir(pipelineWork)).filter((entry) => entry.startsWith("demo-pipeline-"));
+    assert.equal(createdDirs.length, 1, "video-pipeline demo must write one demo-pipeline-* output folder in cwd");
+    const pipelineRoot = path.join(pipelineWork, createdDirs[0]);
+    const timelines = {};
+    for (const variant of ["original", "revised"]) {
+      const variantDir = path.join(pipelineRoot, variant);
+      const timeline = JSON.parse(await readFile(path.join(variantDir, "record.json"), "utf8"));
+      timelines[variant] = timeline;
+      const saveEvent = timeline.events.find((event) => event.stepId === "save");
+      assert.ok(saveEvent, `${variant} timeline must record stepId "save"`);
+      const savedCheckpoint = (timeline.checkpoints ?? []).find((point) => point.stepId === "saved");
+      assert.ok(savedCheckpoint, `${variant} timeline must record checkpoint "saved"`);
+      assert.equal(savedCheckpoint.changed, true);
+      assert.ok(savedCheckpoint.t > savedCheckpoint.sinceT, `${variant} changed waitFor must observe transition after baseline`);
+
+      const clipPath = path.join(variantDir, "clip.mp4");
+      const clipInfo = await probe(clipPath);
+      const stream = clipInfo.streams.find((item) => item.codec_type === "video");
+      assert.equal(stream.codec_name, "h264");
+      assert.equal(stream.r_frame_rate, "30/1");
+      assert.equal(Number(stream.nb_frames), 75, `${variant} clip must cut 2.5s (75 frames at 30fps)`);
+      await exec(getFfmpegPath(), ["-v", "error", "-xerror", "-i", clipPath, "-f", "null", "-"], {
+        windowsHide: true, timeout: 30000,
+      });
+    }
+    const originalClicks = timelines.original.events.filter((event) => event.action === "click");
+    const revisedClicks = timelines.revised.events.filter((event) => event.action === "click");
+    assert.deepEqual(originalClicks.map((event) => [event.stepId ?? null, event.label]), [
+      ["save", "Save"],
+    ]);
+    assert.deepEqual(revisedClicks.map((event) => [event.stepId ?? null, event.label]), [
+      [null, "Save draft"],
+      ["save", "Confirm"],
+    ]);
+  });
 
   await t.test("an install without optional binaries can capture and explains how to restore rendering", async () => {
     const lean = path.join(temp, "lean");

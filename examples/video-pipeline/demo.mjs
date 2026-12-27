@@ -1,4 +1,5 @@
-// From a source checkout: node examples/video-pipeline/demo.mjs
+// Source checkout: node examples/video-pipeline/demo.mjs
+// Local install:   node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";

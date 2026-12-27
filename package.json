@@ -16,6 +16,9 @@
     "examples/stories/",
     "examples/story.json",
     "examples/story-video.json",
+    "examples/video-pipeline/cut.mjs",
+    "examples/video-pipeline/demo.mjs",
+    "examples/video-pipeline/segments.json",
     "SKILL.md",
     "CHANGELOG.md"
   ],
