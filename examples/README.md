@@ -105,10 +105,14 @@ node bin/tabretake.mjs doctor
 node examples/video-pipeline/demo.mjs
 ```
 
-From an isolated folder using an unreleased local candidate tarball (`npm pack`):
+From an isolated folder using a project-local package install (`0.8.1+`, or a
+local `npm pack` candidate archive `./gnawbit-tabretake-0.8.1.tgz` before
+`0.8.1` is published to npm):
 
 ```bash
-npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz
+npm install --include=optional @gnawbit/tabretake@0.8.1
+# Or from a local candidate tarball before registry publication:
+# npm install --include=optional ./gnawbit-tabretake-0.8.1.tgz
 node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor
 node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs
 ```

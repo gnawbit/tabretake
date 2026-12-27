@@ -8,10 +8,10 @@
 
 ## 安装
 
-推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.8.0。
+推荐使用 **Node.js 22 或 24**，最低支持 Node.js 20.10.0。以下命令安装 0.8.1。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.8.0
+npm install --global --include=optional @gnawbit/tabretake@0.8.1
 ```
 
 <a name="guide-registry"></a>
@@ -23,13 +23,13 @@ npm install --global --include=optional @gnawbit/tabretake@0.8.0
 下载慢或连接超时，可以试用**国内镜像**。
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.8.0
+npm install --global --include=optional --registry=https://registry.npmmirror.com @gnawbit/tabretake@0.8.1
 ```
 
-镜像报 `ETARGET`、`No matching version` 或本版 404 时，改用 **npm 官方源**。保留版本号，避免装到镜像里较旧的 `latest`。
+镜像报 `ETARGET`、`No matching version` 或本版 404 时，改用 **npm 官方源**。保留版本号，避免装到镜像里较旧的 `latest`。若在本地验证尚未发布到 npm 的候选版本，请在源码目录执行 `npm pack` 后安装本地 `./gnawbit-tabretake-0.8.1.tgz`（或直接在源码目录运行），勿向公开源请求未上线版本。
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.8.0
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.8.1
 ```
 
 <a name="guide-install-checks"></a>
@@ -78,10 +78,10 @@ try {
 在工作目录运行 `tabretake demo`，示例会将产物写入 `./demo`。已有可用浏览器时，也可免全局安装直接试跑。
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.1 -- tabretake demo --preset daylight
 ```
 
-Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。`--global` 全局安装只会把 `tabretake` 加入命令行环境，**不会**在当前目录生成 `node_modules` 或示例脚本。若要在指定目录内独立使用 CLI 与随包文件，可在该目录执行项目内安装（`npm install --include=optional @gnawbit/tabretake@0.8.0`，或安装本地 `npm pack` 候选包 `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`），再用包内 CLI 执行 `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor` 检查环境（无可用浏览器时执行 `setup`，Linux 用 `setup --with-deps`）。缺少渲染组件时，仍可用浏览器捕获和预览故事。
+Sharp、FFmpeg 和 ffprobe 依赖各平台的 npm 包。若 npm 配置默认省略可选依赖，请在安装时加上 `--include=optional`。`--global` 全局安装只会把 `tabretake` 加入命令行环境，**不会**在当前目录生成 `node_modules` 或示例脚本。若要在指定目录内独立使用 CLI 与随包文件，可在该目录执行项目内安装（`npm install --include=optional @gnawbit/tabretake@0.8.1`，或安装本地 `npm pack` 候选包 `npm install --include=optional ./gnawbit-tabretake-0.8.1.tgz`），再用包内 CLI 执行 `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor` 检查环境（无可用浏览器时执行 `setup`，Linux 用 `setup --with-deps`）。缺少渲染组件时，仍可用浏览器捕获和预览故事。
 
 缺少内置 FFmpeg 或 ffprobe 时，TabRetake 会查找 PATH 中对应的可执行文件。原生 Windows ARM64 需要外部媒体二进制文件，也可通过 `TABRETAKE_FFMPEG_PATH` 和 `TABRETAKE_FFPROBE_PATH` 指定路径。
 
@@ -104,7 +104,7 @@ node bin/tabretake.mjs doctor
 CLI 环境就绪后，可安装 agent 工作流：
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.1" --skill tabretake
 ```
 
 在目标项目中运行，可加 `--agent codex`、`--agent claude-code` 或 `--agent cursor`
@@ -114,7 +114,7 @@ npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill t
 Claude Code 也可以通过插件安装（命令行版本需 2.1.292+）：
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.0"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.1"
 ```
 
 两种工作流安装方式任选其一；插件仍需先安装上述 TabRetake 运行环境。
@@ -135,7 +135,7 @@ claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.0"
 推荐使用 Node.js 22 或 24，在一个空目录打开终端。已有 Chrome 或 Edge 时，运行下面两条命令即可。如需安装浏览器，先执行第一条命令，再按[浏览器安装说明](#浏览器设置)配置好环境，然后执行第二条。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.8.0
+npm install --global --include=optional @gnawbit/tabretake@0.8.1
 tabretake demo --preset daylight
 ```
 
@@ -295,10 +295,10 @@ demo/
 
 不同于 `tabretake demo`，[FFmpeg 重拍剪辑示例](../examples/video-pipeline/demo.mjs)在本地录制两版虚构资料页（第二版增加 **Save draft** 按钮、把 **Save** 改为 **Confirm** 并推迟结果），共用 [`cut.mjs`](../examples/video-pipeline/cut.mjs) 和同一份[剪辑配置](../examples/video-pipeline/segments.json)，在当前目录生成各 2.5 秒（30 fps、75 帧）的 `demo-pipeline-*/original/clip.mp4`（点击 **Save**，片尾 **Profile saved**）与 `revised/clip.mp4`（剪辑点跟随 **Confirm**，片尾 **Profile saved**）。
 
-`npm install --global` 不会在当前目录生成 `examples/`，且已发布的 `@gnawbit/tabretake@0.8.0` npm 包漏打了 `examples/video-pipeline/`。可按运行环境选择源码目录或项目内候选包安装：
+`npm install --global` 不会在当前目录生成 `examples/`，且已发布的 `@gnawbit/tabretake@0.8.0` npm 包漏打了 `examples/video-pipeline/`。可按运行环境选择源码目录或项目内安装包（含本地候选包）：
 
 - **源码目录运行（含 [`v0.8.0` 标签源码](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)）：** 执行 `npm ci`，运行 `node bin/tabretake.mjs doctor` 检查浏览器（需要时执行 `node bin/tabretake.mjs setup`，Linux 用 `setup --with-deps`），再运行 `node examples/video-pipeline/demo.mjs`。
-- **项目内候选包安装（未发布 `npm pack` 归档，无需在目标目录克隆仓库）：** 在空目录执行 `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`，用包内 CLI 检查或准备浏览器（`node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`，按需执行 `setup` 或 `setup --with-deps`），再运行 `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`。
+- **项目内安装包运行（无需在目标目录克隆仓库；0.8.1+ 或本地 `npm pack` 候选包）：** 在空目录执行 `npm install --include=optional @gnawbit/tabretake@0.8.1`（0.8.1 正式上线前或离线验证候选包时，执行 `npm install --include=optional ./gnawbit-tabretake-0.8.1.tgz`），用包内 CLI 检查或准备浏览器（`node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`，按需执行 `setup` 或 `setup --with-deps`），再运行 `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`。
 
 浏览器步骤失败时可查看 JSON 的 `error.step.stepId`（若设置）以及 `error.diagnostics` 中的 `targetField`、`locator`、`originalLocator`、`execution` 和 `nextAction`。找不到控件或存在歧义时，`matchingRows` 与 `rowCandidates` 可辅助核查当前可见行，`candidates` 最多列出五个可见控件标签（不会回显可编辑输入框的值）。对照页面确认后仅修改 `targetField` 并保留原 ID。当 `nextAction.resetAppStateRequired`（`actionsExecuted` 或 `actionsMayHaveExecuted`）为真时，重放前须先核对或重置应用状态，自动修正最多两轮。诊断内容可能含有私有数据。
 

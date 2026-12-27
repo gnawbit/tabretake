@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.8.1
 
-- Package `examples/video-pipeline/demo.mjs`, `cut.mjs`, and `segments.json` in `npm pack` tarballs so the FFmpeg retake-cutting example runs from an installed local package (`node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`).
-- Clarify `0.7.4` vs `0.8.0` story compatibility and how to run `examples/video-pipeline/demo.mjs` from source or a local tarball.
+- Package `examples/video-pipeline/demo.mjs`, `cut.mjs`, and `segments.json` in npm tarballs (and fail packaging checks if any of the three files is omitted) so the FFmpeg retake-cutting example runs from a project-local install outside a source checkout (`node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`).
+- Check the final output directory's publish lock read-only before login or browser launch in `record`, browser-story `run`, and `capture --run` (`OUTPUT_BUSY`, `stage: "preflight"`, `actionsExecuted: false`), without deleting stale locks early or altering `preview` and pure `render` workflows. Report post-capture pre-replay locks (`stage: "replay"`, `actionsExecuted: true`, `replayActionsExecuted: false`, no automatic rerun) and post-recording conflicts (`actionsExecuted: true`, isolated `render` recovery only when both the timeline and video are complete).
+- Clarify `0.7.4` vs `0.8.0` story compatibility, `--global` vs project-local package installation, browser readiness checks via the packaged CLI, and how to run `examples/video-pipeline/demo.mjs` from a source checkout (including the `v0.8.0` tag) or a local `npm pack` candidate archive.
 
 ## 0.8.0
 

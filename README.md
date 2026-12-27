@@ -15,7 +15,7 @@
 With Node.js 22 or 24 and Chrome or Edge, try the bundled demo in an empty directory. [Setup options](docs/guide.md#guide-install) · <a name="browser-setup"></a>[Browser setup](docs/guide.md#guide-browser-setup)
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.8.0
+npm install --global --include=optional @gnawbit/tabretake@0.8.1
 tabretake demo --preset daylight
 ```
 
@@ -30,7 +30,7 @@ If npm cannot find this version, [check the registry](docs/guide.md#guide-regist
 After installing the CLI, run this in your project for **Claude Code, Codex or Cursor**. The installer needs Node.js 22.20 or later in the 22.x series, or Node.js 24.
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.1" --skill tabretake
 ```
 
 [Claude Code plugin and client selection](docs/guide.md#agent-setup) · [SKILL.md](SKILL.md)

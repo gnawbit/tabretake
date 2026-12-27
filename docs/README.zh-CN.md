@@ -17,7 +17,7 @@
 想先看效果？在空目录运行这一条命令，**无需全局安装**。
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.1 -- tabretake demo --preset daylight
 ```
 
 打开 `demo/demo.gif` 看动图，打开 `demo/demo-9x16.mp4` 看竖屏视频。
@@ -25,7 +25,7 @@ npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretak
 **录自己的应用前**，全局安装并检查浏览器、渲染组件和字体。
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.8.0
+npm install --global --include=optional @gnawbit/tabretake@0.8.1
 tabretake doctor
 ```
 
@@ -38,7 +38,7 @@ tabretake doctor
 装好 CLI 后，在项目目录为 **Claude Code、Codex 或 Cursor** 安装 Skill。使用 Node.js 22.x 时需要 22.20 或更高版本，也可以直接用 Node.js 24。
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.1" --skill tabretake
 ```
 
 [Claude Code 插件与客户端选择](guide.zh-CN.md#配置编程助手) · [SKILL.md](../SKILL.md)

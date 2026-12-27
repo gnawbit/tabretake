@@ -4,7 +4,7 @@ description: Create repeatable product demo videos, screen recording walkthrough
 license: MIT
 metadata:
   author: gnawbit
-  version: "0.8.0"
+  version: "0.8.1"
   repository: https://github.com/gnawbit/tabretake
   compatibility: Node.js 20.10.0 minimum, with 22 or 24 recommended. Browser recording requires Chrome, Edge, or Playwright Chromium and access to the target app. Rendering is local.
 ---
@@ -59,7 +59,9 @@ To compare two local takes cut by step ID (separate from `tabretake demo`; `--gl
 installs do not populate `./node_modules`), run `node examples/video-pipeline/demo.mjs`
 from a source checkout such as the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)
 (omitted from the published `@gnawbit/tabretake@0.8.0` npm package), or in an empty
-folder install a local `npm pack` candidate tarball (`npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`),
+folder run a project-local install (`npm install --include=optional @gnawbit/tabretake@0.8.1`,
+or `npm install --include=optional ./gnawbit-tabretake-0.8.1.tgz` when verifying a
+local `npm pack` candidate archive before registry publication),
 check browser readiness with `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`
 (`setup` / `setup --with-deps` if needed), and run
 `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`.
@@ -117,7 +119,7 @@ For older releases, including `demo-reel` through v0.3.3, see
 
 Use an installed `tabretake` CLI when available. For a source checkout, replace
 `tabretake` with `node /absolute/path/to/tabretake/bin/tabretake.mjs` (quote paths with spaces).
-If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.8.0`.
+If missing, install with `npm install --global --include=optional @gnawbit/tabretake@0.8.1`.
 If a mirror cannot find this release (`ETARGET` or 404), retry the same command
 with `--registry=https://registry.npmjs.org`. For slow npm downloads in China,
 offer `--registry=https://registry.npmmirror.com` for this install only.

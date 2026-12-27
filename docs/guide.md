@@ -8,10 +8,10 @@
 
 ## Install
 
-Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.8.0.
+Use **Node.js 22 or 24**. The minimum is Node.js 20.10.0. This command installs 0.8.1.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.8.0
+npm install --global --include=optional @gnawbit/tabretake@0.8.1
 ```
 
 <a name="guide-registry"></a>
@@ -21,10 +21,10 @@ npm install --global --include=optional @gnawbit/tabretake@0.8.0
 If a mirror reports `ETARGET`, `No matching version` or a 404 for this release, retry the same version from npm. This registry override applies to one command.
 
 ```bash
-npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.8.0
+npm install --global --include=optional --registry=https://registry.npmjs.org @gnawbit/tabretake@0.8.1
 ```
 
-For slow downloads in China, see the [npmmirror instructions](guide.zh-CN.md#国内镜像与官方源切换). Check `tabretake --version` and run `tabretake doctor` before retrying the demo. Browser downloads use a separate host.
+For slow downloads in China, see the [npmmirror instructions](guide.zh-CN.md#国内镜像与官方源切换). When testing an unreleased checkout or local release candidate before that version is published to npm, build a local archive with `npm pack` and install `./gnawbit-tabretake-0.8.1.tgz` (or run from the source checkout) instead of querying the public registry. Check `tabretake --version` and run `tabretake doctor` before retrying the demo. Browser downloads use a separate host.
 
 <a name="guide-browser-setup"></a>
 
@@ -62,10 +62,10 @@ Run `tabretake demo` from your working directory to generate output in
 `./demo`. With a working browser, you can try the demo without a global install:
 
 ```bash
-npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.0 -- tabretake demo --preset daylight
+npm exec --yes --include=optional --package=@gnawbit/tabretake@0.8.1 -- tabretake demo --preset daylight
 ```
 
-Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. A `--global` install puts `tabretake` on your `PATH` and does not create `node_modules` or example scripts in your current directory. To keep the CLI and packaged files inside a specific folder without a global install, run a project-local install (`npm install --include=optional @gnawbit/tabretake@0.8.0`, or `npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz` for a local `npm pack` candidate archive) and invoke the packaged CLI with `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor` (and `setup` or `setup --with-deps` on Linux if no browser is installed). Capture and preview can run with the browser alone when the rendering binaries are missing.
+Sharp, FFmpeg and ffprobe use platform-specific npm packages. If your npm configuration omits optional dependencies, include them in the installation. A `--global` install puts `tabretake` on your `PATH` and does not create `node_modules` or example scripts in your current directory. To keep the CLI and packaged files inside a specific folder without a global install, run a project-local install (`npm install --include=optional @gnawbit/tabretake@0.8.1`, or `npm install --include=optional ./gnawbit-tabretake-0.8.1.tgz` for a local `npm pack` candidate archive) and invoke the packaged CLI with `node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor` (and `setup` or `setup --with-deps` on Linux if no browser is installed). Capture and preview can run with the browser alone when the rendering binaries are missing.
 
 TabRetake uses FFmpeg and ffprobe from PATH when their bundled binaries are unavailable. Native Windows ARM64 requires external media binaries. To select specific executables, set `TABRETAKE_FFMPEG_PATH` and `TABRETAKE_FFPROBE_PATH`.
 
@@ -88,7 +88,7 @@ Examples below use the installed `tabretake` command. From a source checkout, us
 To add the agent workflow after setting up the CLI:
 
 ```bash
-npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.0" --skill tabretake
+npx skills@1.9.0 add "https://github.com/gnawbit/tabretake.git#v0.8.1" --skill tabretake
 ```
 
 Run this in the target project; add `--agent codex`, `--agent claude-code` or
@@ -99,7 +99,7 @@ or a source checkout. Install the CLI and Skill from the same revision.
 Claude Code users can install the plugin instead (CLI 2.1.292+):
 
 ```bash
-claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.0"
+claude plugin install tabretake --marketplace "gnawbit/tabretake#v0.8.1"
 ```
 
 Install the workflow through one of these routes; the plugin still needs the
@@ -122,7 +122,7 @@ the video and the moments to highlight instead.
 Use Node.js 22 or 24 and open a terminal in an empty directory. If Chrome or Edge is installed, run these two commands. If you need a browser, follow the [browser setup instructions](#browser-setup) between commands.
 
 ```bash
-npm install --global --include=optional @gnawbit/tabretake@0.8.0
+npm install --global --include=optional @gnawbit/tabretake@0.8.1
 tabretake demo --preset daylight
 ```
 
@@ -284,10 +284,10 @@ repeatable flag. Use fictional values because demo data can appear in recordings
 
 Separate from `tabretake demo`, the [FFmpeg cutting example](../examples/video-pipeline/demo.mjs) records a local fictional profile twice—adding a draft button, renaming **Save** to **Confirm**, and delaying completion—and cuts both takes with [`cut.mjs`](../examples/video-pipeline/cut.mjs) and the same [`segments.json`](../examples/video-pipeline/segments.json) into `demo-pipeline-*/original/clip.mp4` (**Save** → **Profile saved**) and `revised/clip.mp4` (**Confirm** → **Profile saved**, 2.5 s / 75 frames at 30 fps each).
 
-Global `npm install --global` does not place `examples/` in your current directory, and the published `@gnawbit/tabretake@0.8.0` npm package omitted `examples/video-pipeline/`. Choose either a source checkout or a project-local candidate install:
+Global `npm install --global` does not place `examples/` in your current directory, and the published `@gnawbit/tabretake@0.8.0` npm package omitted `examples/video-pipeline/`. Choose either a source checkout or a project-local package install:
 
 - **Source checkout (including the [`v0.8.0` tag](https://github.com/gnawbit/tabretake/tree/v0.8.0/examples/video-pipeline)):** run `npm ci`, check or install a browser (`node bin/tabretake.mjs doctor`, or `node bin/tabretake.mjs setup` / `setup --with-deps` on Linux), then run `node examples/video-pipeline/demo.mjs`.
-- **Project-local candidate install (unreleased `npm pack` archive, without cloning to the consumer folder):** in an empty directory, install the local candidate tarball (`npm install --include=optional ./gnawbit-tabretake-0.8.0.tgz`), check or install a browser via the packaged CLI (`node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`, running `setup` or `setup --with-deps` if needed), then run `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`.
+- **Project-local package install (without cloning to the consumer folder; 0.8.1+ or local `npm pack` candidate archive):** in an empty directory, run `npm install --include=optional @gnawbit/tabretake@0.8.1` (or before 0.8.1 is published to npm, install a local candidate tarball built with `npm pack` via `npm install --include=optional ./gnawbit-tabretake-0.8.1.tgz`), check or install a browser via the packaged CLI (`node node_modules/@gnawbit/tabretake/bin/tabretake.mjs doctor`, running `setup` or `setup --with-deps` if needed), then run `node node_modules/@gnawbit/tabretake/examples/video-pipeline/demo.mjs`.
 
 For a failed browser step, check `error.step.stepId` (when assigned) and `error.diagnostics` (`targetField`, `locator`, `originalLocator`, `execution`, `nextAction`) in JSON. For missing or ambiguous targets, `matchingRows` and `rowCandidates` help inspect visible rows when `within` misses, and `candidates` shows up to five visible control labels (without exposing editable input values). Verify these hints against the page and keep the ID when editing `targetField`. When `nextAction.resetAppStateRequired` (`actionsExecuted` or `actionsMayHaveExecuted`) is true, check or reset app state before replaying any actions, and cap automated repair attempts at two rounds. Treat diagnostic output as private.
 
