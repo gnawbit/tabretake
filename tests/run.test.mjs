@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import sharp from "sharp";
-import { captureReplayCommand, runCapturedStory } from "../scripts/capture.mjs";
+import { capture, captureReplayCommand, runCapturedStory } from "../scripts/capture.mjs";
 import { getFfmpegPath, probe } from "../scripts/lib/ffmpeg.mjs";
 import { parseCommand } from "../scripts/lib/options.mjs";
 import { renderRecordCommand } from "../scripts/lib/replay-command.mjs";
@@ -759,4 +759,542 @@ test("run suggests render-only recovery only when timeline and video are complet
   assert.ok(existsSync(path.join(readmeDetail.recovery.outputDir, "embed.md")));
   assert.equal(await readFile(path.join(readmeOut, "demo.gif"), "utf8"), "PREVIOUS_GIF");
   assert.equal(await readFile(path.join(readmeOut, "review.png"), "utf8"), "PREVIOUS_REVIEW");
+});
+
+const publishLockUrl = new URL("../scripts/lib/publish-lock.mjs", import.meta.url).href;
+
+async function startRunLockHolder(t, dir) {
+  const scriptPath = path.join(dir, "run-lock-holder.mjs");
+  await writeFile(scriptPath, `
+    import { createInterface } from "node:readline";
+    import { acquirePublishLock } from ${JSON.stringify(publishLockUrl)};
+    const held = new Map();
+    const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    rl.on("line", async (line) => {
+      if (!line.trim()) return;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.cmd === "acquire") {
+          const lock = await acquirePublishLock(msg.outDir);
+          held.set(msg.outDir, lock);
+          process.stdout.write(JSON.stringify({ ok: true, pid: process.pid, token: lock.token, lockFile: lock.lockFile }) + "\\n");
+        } else if (msg.cmd === "release") {
+          const lock = held.get(msg.outDir);
+          held.delete(msg.outDir);
+          if (lock) await lock.release();
+          process.stdout.write(JSON.stringify({ ok: true }) + "\\n");
+        } else if (msg.cmd === "quit") {
+          for (const lock of held.values()) await lock.release().catch(() => {});
+          held.clear();
+          process.stdout.write(JSON.stringify({ ok: true }) + "\\n");
+          process.exit(0);
+        }
+      } catch (error) {
+        process.stdout.write(JSON.stringify({ ok: false, code: error.code || null, message: error.message }) + "\\n");
+      }
+    });
+  `);
+  const child = spawn(process.execPath, [scriptPath], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  let buf = "";
+  const waiters = [];
+  child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+  child.stdout.on("data", (chunk) => {
+    buf += chunk.toString();
+    let idx;
+    while ((idx = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (line && waiters.length > 0) waiters.shift().resolve(JSON.parse(line));
+    }
+  });
+  child.on("exit", (code) => {
+    while (waiters.length > 0) waiters.shift().reject(new Error(`lock holder exited (${code}): ${stderr}`));
+  });
+  t.after(() => { if (child.exitCode === null) child.kill("SIGKILL"); });
+  const send = (payload) => new Promise((resolve, reject) => {
+    waiters.push({ resolve, reject });
+    child.stdin.write(JSON.stringify(payload) + "\n");
+  });
+  return {
+    pid: child.pid,
+    async acquire(outDir) {
+      const res = await send({ cmd: "acquire", outDir });
+      assert.equal(res.ok, true, `holder acquire failed: ${res.message}`);
+      return res;
+    },
+    async release(outDir) {
+      const res = await send({ cmd: "release", outDir });
+      assert.equal(res.ok, true, `holder release failed: ${res.message}`);
+    },
+    async close() {
+      if (child.exitCode === null) await send({ cmd: "quit" }).catch(() => {});
+    },
+  };
+}
+
+test("capture --run handles pre-capture lock, post-capture pre-replay lock, late publish lock, and preflight precedence", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-capture-lock-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const holder = await startRunLockHolder(t, dir);
+  const counts = { visits: 0, submits: 0, uploads: 0 };
+  let onSubmit = null;
+  const server = createServer(async (req, res) => {
+    if (req.url === "/upload" && req.method === "POST") {
+      counts.uploads += 1;
+      req.resume();
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.url === "/submit" && req.method === "POST") {
+      counts.submits += 1;
+      req.resume();
+      if (onSubmit) await onSubmit();
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (req.url === "/") {
+      counts.visits += 1;
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(`<!doctype html>
+        <button id="upload-btn" type="button" onclick="document.getElementById('file-input').click()">Upload</button>
+        <input id="file-input" type="file" hidden>
+        <button id="submit-btn" type="button">Submit</button>
+        <div id="status">Idle</div>
+        <script>
+          document.getElementById("file-input").addEventListener("change", async (e) => {
+            const name = e.target.files?.[0]?.name || "";
+            await fetch("/upload", { method: "POST", body: name, keepalive: true });
+            document.getElementById("status").textContent = "Uploaded:" + name;
+          });
+          document.getElementById("submit-btn").addEventListener("click", async () => {
+            await fetch("/submit", { method: "POST", keepalive: true });
+            document.getElementById("status").textContent = "Submitted";
+          });
+        </script>`);
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  await writeFile(path.join(dir, "sample.csv"), "id,name\n1,fictional\n");
+
+  const resetCounts = () => {
+    counts.visits = 0;
+    counts.submits = 0;
+    counts.uploads = 0;
+    onSubmit = null;
+  };
+
+  // 1) Pre-capture --media-out lock: fails before login and captureSession with actionsExecuted: false and 0 visits.
+  const preMediaOut = path.join(dir, "pre-media-out");
+  await mkdir(preMediaOut, { recursive: true });
+  await writeFile(path.join(preMediaOut, "demo-16x9.mp4"), "OLD_CAPTURE_MP4");
+  const preManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(preMediaOut, "last-success.json"), preManifest);
+  const preStoryPath = path.join(dir, "pre-capture-story.json");
+  await holder.acquire(preMediaOut);
+  try {
+    let loginCalls = 0;
+    let captureCalls = 0;
+    let replayCalls = 0;
+    await assert.rejects(
+      capture(
+        ["--url", url, "--out", preStoryPath, "--run", "--media-out", preMediaOut, "--no-gif", "--no-captions"],
+        {
+          loginAndSave: async () => { loginCalls += 1; return path.join(dir, "auth.json"); },
+          runCaptureSession: async () => { captureCalls += 1; return { discarded: false, story: null }; },
+          runCapturedStory: async () => { replayCalls += 1; return { artifacts: [] }; },
+        },
+      ),
+      (error) => {
+        assert.equal(error.code, "OUTPUT_BUSY");
+        assert.equal(error.stage, "preflight");
+        assert.deepEqual(error.recovery, { actionsExecuted: false, targetOutputDir: preMediaOut });
+        assert.equal(error.recovery.command, undefined);
+        assert.match(error.hint, /--media-out/);
+        assert.match(error.hint, /No browser actions ran in this run\./);
+        return true;
+      },
+    );
+    assert.equal(loginCalls, 0);
+    assert.equal(captureCalls, 0);
+    assert.equal(replayCalls, 0);
+    assert.equal(existsSync(preStoryPath), false);
+    assert.deepEqual(counts, { visits: 0, submits: 0, uploads: 0 });
+    assert.equal(await readFile(path.join(preMediaOut, "demo-16x9.mp4"), "utf8"), "OLD_CAPTURE_MP4");
+    assert.equal(await readFile(path.join(preMediaOut, "last-success.json"), "utf8"), preManifest);
+
+    // CLI --json and text output for pre-capture lock on --media-out.
+    for (const mode of ["json", "text"]) {
+      await assert.rejects(
+        exec(process.execPath, [
+          cli, "capture", "--url", url, "--out", preStoryPath, "--run", "--media-out", preMediaOut,
+          "--no-gif", "--no-captions", ...(mode === "json" ? ["--json"] : []),
+        ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+        (error) => {
+          if (mode === "json") {
+            const detail = JSON.parse(error.stdout).error;
+            assert.equal(detail.code, "OUTPUT_BUSY");
+            assert.equal(detail.stage, "preflight");
+            assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: preMediaOut });
+            assert.match(detail.hint, /--media-out/);
+          } else {
+            assert.match(error.stderr, /Error: Another take is publishing to this output directory\./);
+            assert.match(error.stderr, /--media-out/);
+            assert.match(error.stderr, /No browser actions ran in this run\./);
+          }
+          return true;
+        },
+      );
+    }
+
+    // Error precedence on capture --run: existing story (--force), invalid viewport, and OUTPUT_CONFLICT run before lock preflight.
+    const existingStory = path.join(dir, "existing-story.json");
+    await writeFile(existingStory, "{}");
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, "capture", "--url", url, "--out", existingStory, "--run", "--media-out", preMediaOut, "--no-gif", "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        const detail = JSON.parse(error.stdout).error;
+        assert.notEqual(detail.code, "OUTPUT_BUSY");
+        assert.match(detail.message, /already exists/);
+        return true;
+      },
+    );
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, "capture", "--url", url, "--out", preStoryPath, "--run", "--media-out", preMediaOut, "--viewport", "bad", "--no-gif", "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => JSON.parse(error.stdout).error.code !== "OUTPUT_BUSY",
+    );
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, "capture", "--url", url, "--out", path.join(preMediaOut, "poster.png"), "--run", "--media-out", preMediaOut, "--no-gif", "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => JSON.parse(error.stdout).error.code === "OUTPUT_CONFLICT",
+    );
+    assert.deepEqual(counts, { visits: 0, submits: 0, uploads: 0 });
+  } finally {
+    await holder.release(preMediaOut);
+  }
+
+  // 2) Post-capture, pre-replay --media-out lock:
+  //    capture saves story, lock appears before replay launches browser -> stage: "replay",
+  //    actionsExecuted: true, replayActionsExecuted: false, no command, 0 replay visits, Story saved in hint.
+  resetCounts();
+  const postCapMediaOut = path.join(dir, "post-cap-media-out");
+  await mkdir(postCapMediaOut, { recursive: true });
+  await writeFile(path.join(postCapMediaOut, "demo-16x9.mp4"), "OLD_POSTCAP_MP4");
+  const postCapManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(postCapMediaOut, "last-success.json"), postCapManifest);
+  const postCapStoryPath = path.join(dir, "post-cap-story.json");
+  let postCapLocked = false;
+  try {
+    await assert.rejects(
+      capture(
+        ["--url", url, "--out", postCapStoryPath, "--run", "--media-out", postCapMediaOut, "--no-gif", "--no-captions"],
+        {
+          runCaptureSession: async () => {
+            await holder.acquire(postCapMediaOut);
+            postCapLocked = true;
+            return {
+              discarded: false,
+              story: {
+                url,
+                viewport: { width: 480, height: 320 },
+                initialWait: 0,
+                tail: 80,
+                steps: [
+                  { action: "click", selector: "#submit-btn", pause: 40 },
+                  { action: "waitFor", selector: "#status", matchText: "Submitted", pause: 40 },
+                ],
+              },
+            };
+          },
+        },
+      ),
+      (error) => {
+        const info = errorReport("capture", error).error;
+        assert.equal(info.code, "OUTPUT_BUSY");
+        assert.equal(info.stage, "replay");
+        assert.deepEqual(info.recovery, {
+          actionsExecuted: true,
+          replayActionsExecuted: false,
+          targetOutputDir: postCapMediaOut,
+          storyPath: postCapStoryPath,
+        });
+        assert.equal(info.recovery.command, undefined);
+        assert.equal(info.recovery.args, undefined);
+        assert.doesNotMatch(info.hint, /No browser actions ran in this run\.|before retrying|and retry|\bRetry:/i);
+        assert.match(info.hint, /Interactive capture actions already ran/i);
+        assert.match(info.hint, /automatic replay stopped before opening the browser/i);
+        assert.match(info.hint, /--out/);
+        assert.match(info.hint, /check or reset app state before manually running tabretake run/i);
+        assert.ok(info.hint.includes(`Story saved: ${JSON.stringify(postCapStoryPath)}`));
+        return true;
+      },
+    );
+    assert.ok(existsSync(postCapStoryPath), "story file must be saved before replay lock preflight");
+    assert.deepEqual(counts, { visits: 0, submits: 0, uploads: 0 }, "post-capture pre-replay lock must open 0 replay browsers");
+    assert.deepEqual((await readdir(postCapMediaOut)).filter((n) => n.startsWith(".tabretake-take-")), []);
+    assert.equal(await readFile(path.join(postCapMediaOut, "demo-16x9.mp4"), "utf8"), "OLD_POSTCAP_MP4");
+    assert.equal(await readFile(path.join(postCapMediaOut, "last-success.json"), "utf8"), postCapManifest);
+  } finally {
+    if (postCapLocked) await holder.release(postCapMediaOut);
+  }
+
+  // 3) Post-replay, pre-publish late conflict in runCapturedStory:
+  //    replay runs real browser (visits:1, uploads:1, submits:1), HTTP handshake acquires lock before publishTake,
+  //    returns stage: "render", actionsExecuted: true, command: "render", storyPath; executing recovery keeps submits === 1.
+  resetCounts();
+  const lateMediaOut = path.join(dir, "late-cap-media-out");
+  await mkdir(lateMediaOut, { recursive: true });
+  await writeFile(path.join(lateMediaOut, "demo-16x9.mp4"), "OLD_LATE_CAP_MP4");
+  const lateCapManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(lateMediaOut, "last-success.json"), lateCapManifest);
+  const lateCapStoryPath = path.join(dir, "late-cap-story.json");
+  await writeFile(lateCapStoryPath, JSON.stringify({
+    url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 80,
+    steps: [
+      { action: "upload", selector: "#upload-btn", file: "sample.csv", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Uploaded:sample.csv", pause: 40 },
+      { action: "click", selector: "#submit-btn", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Submitted", pause: 40 },
+    ],
+  }, null, 2));
+  let lateLocked = false;
+  onSubmit = async () => {
+    await holder.acquire(lateMediaOut);
+    lateLocked = true;
+  };
+  try {
+    let lateErr;
+    await assert.rejects(
+      runCapturedStory(
+        { "media-out": lateMediaOut, "allow-upload": ["sample.csv"], "no-gif": true, "no-captions": true },
+        { reporter: { log() {}, warn() {} }, storyPath: lateCapStoryPath },
+      ),
+      (error) => {
+        lateErr = error;
+        return true;
+      },
+    );
+    const info = errorReport("capture", lateErr).error;
+    assert.equal(info.code, "OUTPUT_BUSY");
+    assert.equal(info.stage, "render");
+    assert.equal(info.recovery?.actionsExecuted, true);
+    assert.equal(info.recovery?.command, "render");
+    assert.equal(info.recovery?.storyPath, lateCapStoryPath);
+    assert.equal(info.recovery?.targetOutputDir, lateMediaOut);
+    assert.ok(info.recovery?.recordPath && existsSync(info.recovery.recordPath));
+    assert.ok(info.recovery?.videoPath && existsSync(info.recovery.videoPath));
+    assert.match(info.hint, /Browser actions already ran; do not replay browser actions\./);
+    assert.match(info.hint, /Render only(?::| with)/);
+    assert.ok(info.hint.includes(`Story saved: ${JSON.stringify(lateCapStoryPath)}`));
+    assert.doesNotMatch(info.hint, /before retrying|and retry|\bRetry:/i);
+    assert.deepEqual(counts, { visits: 1, submits: 1, uploads: 1 });
+    assert.equal(await readFile(path.join(lateMediaOut, "demo-16x9.mp4"), "utf8"), "OLD_LATE_CAP_MP4");
+    assert.equal(await readFile(path.join(lateMediaOut, "last-success.json"), "utf8"), lateCapManifest);
+
+    // Run render recovery while holder STILL holds the lock on lateMediaOut.
+    const { stdout: recoveredStdout } = await exec(
+      process.execPath,
+      [cli, info.recovery.command, ...info.recovery.args, "--json"],
+      { cwd: dir, windowsHide: true, timeout: 60000 },
+    );
+    assert.equal(JSON.parse(recoveredStdout).ok, true);
+    assert.ok((await stat(path.join(info.recovery.outputDir, "demo-16x9.mp4"))).size > 100);
+    assert.deepEqual(counts, { visits: 1, submits: 1, uploads: 1 }, "render recovery must not replay captured browser actions");
+    assert.equal(await readFile(path.join(lateMediaOut, "demo-16x9.mp4"), "utf8"), "OLD_LATE_CAP_MP4");
+    assert.equal(await readFile(path.join(lateMediaOut, "last-success.json"), "utf8"), lateCapManifest);
+  } finally {
+    if (lateLocked) await holder.release(lateMediaOut);
+  }
+
+  await holder.close();
+});
+
+test("preview and pure render flows (render, run record.json, run marks.json) skip story lock preflight", { timeout: 120000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preview-render-lock-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const holder = await startRunLockHolder(t, dir);
+  const counts = { visits: 0, submits: 0, uploads: 0 };
+  const releaseCallbacks = new Map();
+  const server = createServer(async (req, res) => {
+    if (req.url?.startsWith("/release-lock?id=")) {
+      const id = new URL(req.url, "http://127.0.0.1").searchParams.get("id");
+      const cb = releaseCallbacks.get(id);
+      if (cb) {
+        releaseCallbacks.delete(id);
+        await cb();
+      }
+      res.writeHead(200).end("released");
+      return;
+    }
+    if (req.url === "/upload" && req.method === "POST") {
+      counts.uploads += 1;
+      req.resume();
+      res.end("ok");
+      return;
+    }
+    if (req.url === "/submit" && req.method === "POST") {
+      counts.submits += 1;
+      req.resume();
+      res.end("ok");
+      return;
+    }
+    if (req.url === "/") {
+      counts.visits += 1;
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(`<!doctype html>
+        <button id="upload-btn" type="button" onclick="document.getElementById('file-input').click()">Upload</button>
+        <input id="file-input" type="file" hidden>
+        <button id="submit-btn" type="button">Submit</button>
+        <div id="status">Idle</div>
+        <script>
+          document.getElementById("file-input").addEventListener("change", async (e) => {
+            await fetch("/upload", { method: "POST", body: e.target.files?.[0]?.name || "", keepalive: true });
+            document.getElementById("status").textContent = "Uploaded";
+          });
+          document.getElementById("submit-btn").addEventListener("click", async () => {
+            await fetch("/submit", { method: "POST", keepalive: true });
+            document.getElementById("status").textContent = "Submitted";
+          });
+        </script>`);
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  await writeFile(path.join(dir, "sample.csv"), "id,name\n1,fictional\n");
+
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: `${baseUrl}/`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "upload", selector: "#upload-btn", file: "sample.csv", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Uploaded", pause: 40 },
+      { action: "click", selector: "#submit-btn", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Submitted", pause: 40 },
+    ],
+  }));
+
+  // 1) preview succeeds in headless mode even while target output directory holds an active publish lock.
+  const previewOut = path.join(dir, "preview-locked");
+  await mkdir(previewOut, { recursive: true });
+  const previewHeld = await holder.acquire(previewOut);
+  const previewLockRaw = await readFile(previewHeld.lockFile, "utf8");
+  try {
+    const { stdout } = await exec(process.execPath, [
+      cli, "preview", "--config", storyPath, "--out", previewOut, "--allow-upload", "sample.csv", "--headless", "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 60000 });
+    assert.equal(JSON.parse(stdout).ok, true);
+    assert.deepEqual(counts, { visits: 1, submits: 1, uploads: 1 });
+    assert.equal(await readFile(previewHeld.lockFile, "utf8"), previewLockRaw, "preview must not touch active publish lock");
+  } finally {
+    await holder.release(previewOut);
+  }
+
+  // 2) Pure render flows (render record.json, run record.json, run marks.json) do NOT perform story lock preflight:
+  //    holding the lock at command launch and releasing it right before publishTake acquires the lock still succeeds.
+  const sourceVideo = path.join(dir, "source.mp4");
+  await exec(getFfmpegPath(), [
+    "-y", "-f", "lavfi", "-i", "color=c=navy:s=320x180:r=30:d=0.5",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", sourceVideo,
+  ], { windowsHide: true, timeout: 30000 });
+  const recordCfg = path.join(dir, "recorded-timeline.json");
+  await writeFile(recordCfg, JSON.stringify({ video: sourceVideo, events: [] }));
+  const marksCfg = path.join(dir, "marks.json");
+  await writeFile(marksCfg, JSON.stringify({ video: sourceVideo, marks: [{ t: 0.1, x: 0.5, y: 0.5, duration: 0 }] }));
+
+  for (const [label, cmd, cfg] of [
+    ["render-record", "render", recordCfg],
+    ["run-record", "run", recordCfg],
+    ["run-marks", "run", marksCfg],
+  ]) {
+    const outDir = path.join(dir, `pure-${label}`);
+    await mkdir(outDir, { recursive: true });
+    let released = false;
+    await holder.acquire(outDir);
+    releaseCallbacks.set(label, async () => {
+      await holder.release(outDir);
+      released = true;
+    });
+    const releasePreload = `
+      import fs from "node:fs/promises";
+      import path from "node:path";
+      import { syncBuiltinESMExports } from "node:module";
+      const origWriteFile = fs.writeFile;
+      let fired = false;
+      fs.writeFile = async (target, data, opts) => {
+        const res = await origWriteFile(target, data, opts);
+        const targetStr = String(target);
+        if (!fired && path.basename(targetStr) === "last-success.json" && targetStr.includes(".tabretake-take-")) {
+          fired = true;
+          await fetch(${JSON.stringify(`${baseUrl}/release-lock?id=${encodeURIComponent(label)}`)});
+        }
+        return res;
+      };
+      syncBuiltinESMExports();
+    `;
+    try {
+      const { stdout } = await exec(process.execPath, [
+        "--import", `data:text/javascript,${encodeURIComponent(releasePreload)}`,
+        cli, cmd, "--config", cfg, "--out", outDir, "--no-gif", "--no-captions", "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 60000 });
+      assert.equal(JSON.parse(stdout).ok, true, `${label} must not be blocked by preflight lock check`);
+      assert.equal(released, true, `${label} must have reached publishTake after rendering before lock release`);
+      assert.ok((await stat(path.join(outDir, "demo-16x9.mp4"))).size > 100);
+    } finally {
+      if (!released) await holder.release(outDir);
+    }
+  }
+
+  // 3) When the lock stays held throughout pure render, publishTake still enforces the final write lock without preflight stage.
+  const lockedRenderOut = path.join(dir, "pure-still-locked");
+  await mkdir(lockedRenderOut, { recursive: true });
+  await writeFile(path.join(lockedRenderOut, "demo-16x9.mp4"), "OLD_PURE_MP4");
+  const pureManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(lockedRenderOut, "last-success.json"), pureManifest);
+  await holder.acquire(lockedRenderOut);
+  try {
+    for (const [cmd, cfg] of [["render", recordCfg], ["run", marksCfg]]) {
+      await assert.rejects(
+        exec(process.execPath, [
+          cli, cmd, "--config", cfg, "--out", lockedRenderOut, "--no-gif", "--no-captions", "--json",
+        ], { cwd: dir, windowsHide: true, timeout: 60000 }),
+        (error) => {
+          const detail = JSON.parse(error.stdout).error;
+          assert.equal(detail.code, "OUTPUT_BUSY");
+          assert.notEqual(detail.stage, "preflight", `${cmd} pure render must not reject at story preflight`);
+          return true;
+        },
+      );
+      assert.equal(await readFile(path.join(lockedRenderOut, "demo-16x9.mp4"), "utf8"), "OLD_PURE_MP4");
+      assert.equal(await readFile(path.join(lockedRenderOut, "last-success.json"), "utf8"), pureManifest);
+    }
+  } finally {
+    await holder.release(lockedRenderOut);
+  }
+
+  await holder.close();
 });

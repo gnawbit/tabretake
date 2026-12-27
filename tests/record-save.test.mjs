@@ -357,28 +357,88 @@ test("transactional commit rolls back on mid-commit failure, keeps unique backup
   assert.equal(backedUpContent, "OLD_VIDEO_RB");
   assert.ok(`${rbErr.message}\n${rbErr.hint}`.includes(backupDir));
 
-  // 2b-3: Active publish lock returns OUTPUT_BUSY, leaves old files untouched, and preserves new stage.
-  const outBusy = path.join(dir, "out-busy");
-  await mkdir(outBusy, { recursive: true });
-  await writeFile(path.join(outBusy, "recording.webm"), "OLD_VIDEO_BUSY");
-  await writeFile(path.join(outBusy, "record.json"), JSON.stringify({ take: 1 }));
-  const lock = await acquirePublishLock(outBusy);
+  // 2b-3a: Early active publish lock stops at preflight before browser launch, preserving old files and last-success.json.
+  const outBusyEarly = path.join(dir, "out-busy-early");
+  await mkdir(outBusyEarly, { recursive: true });
+  await writeFile(path.join(outBusyEarly, "recording.webm"), "OLD_VIDEO_BUSY_EARLY");
+  await writeFile(path.join(outBusyEarly, "record.json"), JSON.stringify({ take: 1 }));
+  await writeFile(path.join(outBusyEarly, "demo-16x9.mp4"), "OLD_EXPORT_BUSY_EARLY");
+  const earlyManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(outBusyEarly, "last-success.json"), earlyManifest);
+  const earlyLock = await acquirePublishLock(outBusyEarly);
   try {
-    let busyErr;
+    let earlyErr;
     await assert.rejects(
-      executeRecord({ config: storyPath, out: outBusy }, { reporter: silentReporter }),
+      executeRecord({ config: storyPath, out: outBusyEarly }, { reporter: silentReporter }),
       (error) => {
-        busyErr = error;
+        earlyErr = error;
         return true;
       },
     );
-    assert.equal(busyErr.code, "OUTPUT_BUSY");
-    assert.equal(await readFile(path.join(outBusy, "recording.webm"), "utf8"), "OLD_VIDEO_BUSY");
-    const busyStages = (await readdir(outBusy)).filter((name) => name.startsWith(".tabretake-take-"));
-    assert.equal(busyStages.length, 1, "new recording stage must be preserved when publish lock is busy");
-    assert.ok(`${busyErr.message}\n${busyErr.hint}`.includes(path.join(outBusy, busyStages[0])));
+    assert.equal(earlyErr.code, "OUTPUT_BUSY");
+    assert.equal(earlyErr.stage, "preflight");
+    assert.deepEqual(earlyErr.recovery, { actionsExecuted: false, targetOutputDir: outBusyEarly });
+    assert.equal(earlyErr.recovery.command, undefined);
+    assert.match(earlyErr.hint, /No browser actions ran in this run\./);
+    assert.match(earlyErr.hint, /--out/);
+    assert.equal(await readFile(path.join(outBusyEarly, "recording.webm"), "utf8"), "OLD_VIDEO_BUSY_EARLY");
+    assert.deepEqual(JSON.parse(await readFile(path.join(outBusyEarly, "record.json"), "utf8")), { take: 1 });
+    assert.equal(await readFile(path.join(outBusyEarly, "demo-16x9.mp4"), "utf8"), "OLD_EXPORT_BUSY_EARLY");
+    assert.equal(await readFile(path.join(outBusyEarly, "last-success.json"), "utf8"), earlyManifest);
+    assert.deepEqual((await readdir(outBusyEarly)).filter((name) => name.startsWith(".tabretake-take-")), []);
   } finally {
-    await lock.release();
+    await earlyLock.release();
+  }
+
+  // 2b-3b: Late publish lock acquired after preflight and before save returns save-stage OUTPUT_BUSY, leaves old files and manifest untouched, and preserves new stage.
+  const outBusyLate = path.join(dir, "out-busy-late");
+  await mkdir(outBusyLate, { recursive: true });
+  await writeFile(path.join(outBusyLate, "recording.webm"), "OLD_VIDEO_BUSY_LATE");
+  await writeFile(path.join(outBusyLate, "record.json"), JSON.stringify({ take: 1 }));
+  await writeFile(path.join(outBusyLate, "demo-16x9.mp4"), "OLD_EXPORT_BUSY_LATE");
+  const lateManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(outBusyLate, "last-success.json"), lateManifest);
+  let lateLock = null;
+  const lateServer = createServer(async (_req, res) => {
+    if (!lateLock) lateLock = await acquirePublishLock(outBusyLate);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><button id="go" onclick="document.getElementById('status').textContent='Done'">Go</button><div id="status">Idle</div>`);
+  });
+  await new Promise((resolve) => lateServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => lateServer.close(resolve)));
+  const lateStoryPath = path.join(dir, "story-late-lock.json");
+  await writeFile(lateStoryPath, JSON.stringify({
+    url: `http://127.0.0.1:${lateServer.address().port}/`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 50,
+    steps: [
+      { action: "click", selector: "#go", pause: 0 },
+      { action: "screenshot", file: "shot.png" },
+    ],
+  }));
+  try {
+    let lateErr;
+    await assert.rejects(
+      executeRecord({ config: lateStoryPath, out: outBusyLate }, { reporter: silentReporter }),
+      (error) => {
+        lateErr = error;
+        return true;
+      },
+    );
+    assert.equal(lateErr.code, "OUTPUT_BUSY");
+    assert.equal(lateErr.stage, "save");
+    assert.equal(lateErr.recovery?.actionsExecuted, true);
+    assert.equal(lateErr.recovery?.command, "render");
+    assert.equal(await readFile(path.join(outBusyLate, "recording.webm"), "utf8"), "OLD_VIDEO_BUSY_LATE");
+    assert.deepEqual(JSON.parse(await readFile(path.join(outBusyLate, "record.json"), "utf8")), { take: 1 });
+    assert.equal(await readFile(path.join(outBusyLate, "demo-16x9.mp4"), "utf8"), "OLD_EXPORT_BUSY_LATE");
+    assert.equal(await readFile(path.join(outBusyLate, "last-success.json"), "utf8"), lateManifest);
+    const busyStages = (await readdir(outBusyLate)).filter((name) => name.startsWith(".tabretake-take-"));
+    assert.equal(busyStages.length, 1, "new recording stage must be preserved when publish lock is busy");
+    assert.ok(`${lateErr.message}\n${lateErr.hint}`.includes(path.join(outBusyLate, busyStages[0])));
+  } finally {
+    await lateLock?.release();
   }
 });
 
@@ -708,24 +768,77 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
     );
   }
 
-  // 2) Complete staged timeline preserved (busy lock): provides render-only recovery command that succeeds without hitting the page again.
+  // 2a) Active lock before browser launch stops at preflight with zero page visits and preserves old files + manifest.
+  const outBusyEarly = path.join(dir, "busy-early-preflight");
+  await mkdir(outBusyEarly, { recursive: true });
+  await writeFile(path.join(outBusyEarly, "demo-16x9.mp4"), "OLD_EARLY_EXPORT");
+  const earlyManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(outBusyEarly, "last-success.json"), earlyManifest);
+  const visitsBeforeEarly = getVisits();
+  const earlyLock = await acquirePublishLock(outBusyEarly);
+  let earlyBusyErr;
+  try {
+    await assert.rejects(
+      executeRecord({ config: storyPath, out: outBusyEarly }, { reporter: silentReporter }),
+      (error) => {
+        earlyBusyErr = error;
+        return true;
+      },
+    );
+  } finally {
+    await earlyLock.release();
+  }
+  assert.equal(getVisits(), visitsBeforeEarly, "early busy lock must reject before opening the browser");
+  assert.equal(earlyBusyErr.code, "OUTPUT_BUSY");
+  assert.equal(earlyBusyErr.stage, "preflight");
+  assert.deepEqual(earlyBusyErr.recovery, { actionsExecuted: false, targetOutputDir: outBusyEarly });
+  assert.equal(earlyBusyErr.recovery.command, undefined);
+  assert.match(earlyBusyErr.hint, /No browser actions ran in this run\./);
+  assert.doesNotMatch(earlyBusyErr.hint, /before retrying|and retry|\bRetry:/i);
+  assert.equal(await readFile(path.join(outBusyEarly, "demo-16x9.mp4"), "utf8"), "OLD_EARLY_EXPORT");
+  assert.equal(await readFile(path.join(outBusyEarly, "last-success.json"), "utf8"), earlyManifest);
+  assert.deepEqual((await readdir(outBusyEarly)).filter((n) => n.startsWith(".tabretake-take-")), []);
+
+  // 2b) Late busy lock acquired after preflight and before save: preserves complete staged timeline and provides render-only recovery without hitting the page again.
   const outBusy = path.join(dir, "busy-render-recovery");
   await mkdir(outBusy, { recursive: true });
-  const visitsBefore = getVisits();
-  const lock = await acquirePublishLock(outBusy);
+  await writeFile(path.join(outBusy, "demo-16x9.mp4"), "OLD_BUSY_EXPORT");
+  const lateManifest = JSON.stringify({ artifacts: [{ kind: "video", path: "demo-16x9.mp4" }] });
+  await writeFile(path.join(outBusy, "last-success.json"), lateManifest);
+  let lateVisits = 0;
+  let lock = null;
+  const lateServer = createServer(async (_req, res) => {
+    lateVisits += 1;
+    if (!lock) lock = await acquirePublishLock(outBusy);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(`<!doctype html><button id="go" onclick="document.getElementById('status').textContent='Done'">Go</button><div id="status">Idle</div>`);
+  });
+  await new Promise((resolve) => lateServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => lateServer.close(resolve)));
+  const lateStoryPath = path.join(dir, "late-story.json");
+  await writeFile(lateStoryPath, JSON.stringify({
+    url: `http://127.0.0.1:${lateServer.address().port}/`,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 80,
+    steps: [
+      { action: "click", selector: "#go", pause: 20 },
+      { action: "screenshot", file: "shot.png" },
+    ],
+  }));
   let busyErr;
   try {
     await assert.rejects(
-      executeRecord({ config: storyPath, out: outBusy }, { reporter: silentReporter }),
+      executeRecord({ config: lateStoryPath, out: outBusy }, { reporter: silentReporter }),
       (error) => {
         busyErr = error;
         return true;
       },
     );
   } finally {
-    await lock.release();
+    await lock?.release();
   }
-  assert.equal(getVisits(), visitsBefore + 1);
+  assert.equal(lateVisits, 1);
   assert.equal(busyErr.code, "OUTPUT_BUSY");
   assert.equal(busyErr.stage, "save");
   assert.equal(busyErr.recovery?.actionsExecuted, true);
@@ -741,6 +854,8 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
   assert.doesNotMatch(busyErr.hint, /before retrying|and retry|\bRetry:/i);
   assert.ok(busyErr.hint.includes(busyErr.recovery.stageDir), "OUTPUT_BUSY hint must mention actual isolated outputDir (stageDir)");
   assert.ok(busyErr.hint.includes(outBusy), "OUTPUT_BUSY hint must also note original target outputDir");
+  assert.equal(await readFile(path.join(outBusy, "demo-16x9.mp4"), "utf8"), "OLD_BUSY_EXPORT");
+  assert.equal(await readFile(path.join(outBusy, "last-success.json"), "utf8"), lateManifest);
   const jsonInfo = errorReport("record", busyErr).error;
   assert.equal(jsonInfo.recovery.command, "render");
   assert.equal(jsonInfo.recovery.recordPath, busyErr.recovery.recordPath);
@@ -748,16 +863,16 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
   assert.equal(jsonInfo.recovery.targetOutputDir, outBusy);
 
   // Execute the exact recovery command WITHOUT --out and confirm isolated landing in recovery.outputDir without touching outBusy.
-  await writeFile(path.join(outBusy, "demo-16x9.mp4"), "OLD_BUSY_EXPORT");
   const { stdout: isolatedStdout } = await exec(
     process.execPath,
     [cli, busyErr.recovery.command, ...busyErr.recovery.args, "--no-gif", "--no-captions", "--json"],
     { cwd: dir, windowsHide: true, timeout: 60000 },
   );
   assert.equal(JSON.parse(isolatedStdout).ok, true);
-  assert.equal(getVisits(), visitsBefore + 1, "isolated render recovery must not replay browser actions");
+  assert.equal(lateVisits, 1, "isolated render recovery must not replay browser actions");
   assert.ok((await stat(path.join(busyErr.recovery.outputDir, "demo-16x9.mp4"))).size > 100);
   assert.equal(await readFile(path.join(outBusy, "demo-16x9.mp4"), "utf8"), "OLD_BUSY_EXPORT", "isolated recovery must not overwrite previous exports in outBusy");
+  assert.equal(await readFile(path.join(outBusy, "last-success.json"), "utf8"), lateManifest, "isolated recovery must not modify last-success.json in outBusy");
 
   // Render directly from the preserved staged timeline without touching the server again.
   const recoveredOut = path.join(dir, "recovered-render");
@@ -767,7 +882,7 @@ test("save failures emit accurate save stage, recovery metadata, and render-only
     { cwd: dir, windowsHide: true, timeout: 60000 },
   );
   assert.equal(JSON.parse(stdout).ok, true);
-  assert.equal(getVisits(), visitsBefore + 1, "render-only recovery must not replay browser actions");
+  assert.equal(lateVisits, 1, "render-only recovery must not replay browser actions");
 });
 
 test("record and preview preflight reject duplicate screenshots, input overwrites, and path aliases while respecting mode differences", { timeout: 90000 }, async (t) => {

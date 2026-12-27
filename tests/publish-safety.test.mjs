@@ -9,7 +9,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { ffmpeg } from "../scripts/lib/ffmpeg.mjs";
-import { acquirePublishLock, LOCK_FILE_NAME } from "../scripts/lib/publish-lock.mjs";
+import { acquirePublishLock, LOCK_FILE_NAME, preflightPublishLock, RECLAIM_LOCK_NAME } from "../scripts/lib/publish-lock.mjs";
 import { createRecordStage, publishRecordStage, stageRecordJsonFile, stageVideoFile } from "../scripts/lib/record-save.mjs";
 import * as takeModule from "../scripts/lib/take.mjs";
 import { publishTake } from "../scripts/lib/take.mjs";
@@ -1221,4 +1221,886 @@ test("publishTake and publishRecordStage share unified post-publish cleanup, inc
   const lockResult = JSON.parse(lockOut.trim());
   assert.equal(lockResult.threw, true);
   assert.equal(lockResult.code, "EACCES");
+});
+
+const publishLockModuleUrl = new URL("../scripts/lib/publish-lock.mjs", import.meta.url).href;
+
+async function startLockHolderProcess(t, dir) {
+  const scriptPath = path.join(dir, "p1-lock-holder.mjs");
+  await writeFile(scriptPath, `
+    import { createInterface } from "node:readline";
+    import { acquirePublishLock } from ${JSON.stringify(publishLockModuleUrl)};
+    const held = new Map();
+    const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+    rl.on("line", async (line) => {
+      if (!line.trim()) return;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.cmd === "acquire") {
+          const lock = await acquirePublishLock(msg.outDir);
+          held.set(msg.outDir, lock);
+          process.stdout.write(JSON.stringify({ ok: true, pid: process.pid, token: lock.token, lockFile: lock.lockFile }) + "\\n");
+        } else if (msg.cmd === "release") {
+          const lock = held.get(msg.outDir);
+          held.delete(msg.outDir);
+          if (lock) await lock.release();
+          process.stdout.write(JSON.stringify({ ok: true }) + "\\n");
+        } else if (msg.cmd === "quit") {
+          for (const lock of held.values()) await lock.release().catch(() => {});
+          held.clear();
+          process.stdout.write(JSON.stringify({ ok: true }) + "\\n");
+          process.exit(0);
+        }
+      } catch (error) {
+        process.stdout.write(JSON.stringify({ ok: false, code: error.code || null, message: error.message }) + "\\n");
+      }
+    });
+  `);
+
+  const child = spawn(process.execPath, [scriptPath], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  let stdoutBuf = "";
+  const waiters = [];
+  child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+  child.stdout.on("data", (chunk) => {
+    stdoutBuf += chunk.toString();
+    let idx;
+    while ((idx = stdoutBuf.indexOf("\n")) >= 0) {
+      const line = stdoutBuf.slice(0, idx).trim();
+      stdoutBuf = stdoutBuf.slice(idx + 1);
+      if (line && waiters.length > 0) {
+        waiters.shift().resolve(JSON.parse(line));
+      }
+    }
+  });
+  child.on("exit", (code) => {
+    while (waiters.length > 0) {
+      waiters.shift().reject(new Error(`lock holder exited (${code}): ${stderr}`));
+    }
+  });
+  t.after(() => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  });
+
+  const send = (payload) => new Promise((resolve, reject) => {
+    waiters.push({ resolve, reject });
+    child.stdin.write(JSON.stringify(payload) + "\n");
+  });
+
+  return {
+    pid: child.pid,
+    async acquire(outDir) {
+      const res = await send({ cmd: "acquire", outDir });
+      assert.equal(res.ok, true, `holder acquire failed: ${res.message}`);
+      return res;
+    },
+    async release(outDir) {
+      const res = await send({ cmd: "release", outDir });
+      assert.equal(res.ok, true, `holder release failed: ${res.message}`);
+    },
+    async close() {
+      if (child.exitCode === null) {
+        await send({ cmd: "quit" }).catch(() => {});
+      }
+    },
+  };
+}
+
+async function createDeadProcessStaleLock(dir, outDir) {
+  const scriptPath = path.join(dir, "p1-dead-lock.mjs");
+  await writeFile(scriptPath, `
+    import { acquirePublishLock } from ${JSON.stringify(publishLockModuleUrl)};
+    const lock = await acquirePublishLock(process.argv[2]);
+    process.stdout.write(JSON.stringify({ pid: process.pid, token: lock.token, lockFile: lock.lockFile }) + "\\n", () => {
+      process.exit(0);
+    });
+  `);
+  const { stdout } = await exec(process.execPath, [scriptPath, outDir], {
+    cwd: dir, windowsHide: true, timeout: 15000,
+  });
+  const info = JSON.parse(stdout.trim());
+  assert.throws(() => process.kill(info.pid, 0), { code: "ESRCH" }, "stale lock owner PID must be exited");
+  const raw = await readFile(info.lockFile, "utf8");
+  return { ...info, raw };
+}
+
+async function startCountingUploadServer(t) {
+  const counts = { visits: 0, submits: 0, uploads: 0 };
+  let onSubmit = null;
+  const server = createServer(async (req, res) => {
+    if (req.url === "/upload" && req.method === "POST") {
+      counts.uploads += 1;
+      req.resume();
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true, uploads: counts.uploads }));
+      return;
+    }
+    if (req.url === "/submit" && req.method === "POST") {
+      counts.submits += 1;
+      req.resume();
+      if (onSubmit) await onSubmit({ ...counts });
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ ok: true, submits: counts.submits }));
+      return;
+    }
+    if (req.url === "/") {
+      counts.visits += 1;
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.end(`<!doctype html>
+        <title>P1 Counting Fixture</title>
+        <button id="upload-btn" type="button" onclick="document.getElementById('file-input').click()">Upload</button>
+        <input id="file-input" type="file" hidden>
+        <button id="submit-btn" type="button">Submit</button>
+        <div id="status">Idle</div>
+        <script>
+          document.getElementById("file-input").addEventListener("change", async (e) => {
+            const name = e.target.files?.[0]?.name || "";
+            await fetch("/upload", { method: "POST", body: name, keepalive: true });
+            document.getElementById("status").textContent = "Uploaded:" + name;
+          });
+          document.getElementById("submit-btn").addEventListener("click", async () => {
+            await fetch("/submit", { method: "POST", keepalive: true });
+            document.getElementById("status").textContent = "Submitted";
+          });
+        </script>`);
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return {
+    url: `http://127.0.0.1:${server.address().port}/`,
+    counts,
+    reset() {
+      counts.visits = 0;
+      counts.submits = 0;
+      counts.uploads = 0;
+      onSubmit = null;
+    },
+    setOnSubmit(fn) {
+      onSubmit = fn;
+    },
+  };
+}
+
+async function seedExistingOutputs(outDir, tag) {
+  await mkdir(outDir, { recursive: true });
+  const fixtures = {
+    "demo-16x9.mp4": Buffer.from(`OLD_MP4_${tag}`),
+    "recording.webm": Buffer.from(`OLD_WEBM_${tag}`),
+    "record.json": Buffer.from(JSON.stringify({ oldTake: tag, video: "recording.webm", events: [] })),
+    "last-success.json": Buffer.from(JSON.stringify({
+      artifacts: [
+        { kind: "video", path: "demo-16x9.mp4" },
+        { kind: "timeline", path: "record.json" },
+      ],
+      tag,
+    }, null, 2)),
+  };
+  for (const [name, data] of Object.entries(fixtures)) {
+    await writeFile(path.join(outDir, name), data);
+  }
+  return async () => {
+    for (const [name, expected] of Object.entries(fixtures)) {
+      const actual = await readFile(path.join(outDir, name));
+      assert.equal(actual.equals(expected), true, `${tag}: ${name} bytes must remain unchanged`);
+    }
+  };
+}
+
+test("preflightPublishLock is strictly read-only and mirrors lock ownership and reclaim rules", { timeout: 60000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-preflight-lock-unit-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const holder = await startLockHolderProcess(t, dir);
+
+  // 1) Read-only fs proxy: only readFile is permitted; missing dir passes without mkdir/open/rm.
+  let readCalls = 0;
+  const readOnlyFs = {
+    readFile: async (...args) => {
+      readCalls += 1;
+      return readFile(...args);
+    },
+    mkdir: async () => assert.fail("preflightPublishLock must not call mkdir"),
+    open: async () => assert.fail("preflightPublishLock must not call open"),
+    writeFile: async () => assert.fail("preflightPublishLock must not call writeFile"),
+    rm: async () => assert.fail("preflightPublishLock must not call rm"),
+    unlink: async () => assert.fail("preflightPublishLock must not call unlink"),
+  };
+  const missingOut = path.join(dir, "does-not-exist");
+  await preflightPublishLock(missingOut, { fs: readOnlyFs });
+  assert.ok(readCalls >= 1);
+  assert.equal(existsSync(missingOut), false, "preflightPublishLock must not create missing outDir");
+
+  // 2) Active lock held by another live process and by current process -> OUTPUT_BUSY preflight, custom outFlag preserved.
+  const activeOut = path.join(dir, "active-out");
+  await mkdir(activeOut, { recursive: true });
+  const held = await holder.acquire(activeOut);
+  const heldRaw = await readFile(held.lockFile, "utf8");
+  await assert.rejects(
+    preflightPublishLock(activeOut, { fs: readOnlyFs, outFlag: "--media-out" }),
+    (error) => {
+      assert.equal(error.code, "OUTPUT_BUSY");
+      assert.equal(error.stage, "preflight");
+      assert.deepEqual(error.recovery, { actionsExecuted: false, targetOutputDir: path.resolve(activeOut) });
+      assert.equal(error.recovery.command, undefined);
+      assert.ok(error.hint.includes(`Process ${held.pid}`));
+      assert.ok(error.hint.includes("--media-out"));
+      assert.match(error.hint, /No browser actions ran in this run\./);
+      assert.doesNotMatch(error.hint, /before retrying|and retry|\bRetry:/i);
+      return true;
+    },
+  );
+  assert.equal(await readFile(held.lockFile, "utf8"), heldRaw, "active lock must stay untouched");
+  await holder.release(activeOut);
+
+  const sameProcLock = await acquirePublishLock(activeOut);
+  try {
+    await assert.rejects(
+      preflightPublishLock(activeOut, { fs: readOnlyFs }),
+      (error) => {
+        assert.equal(error.code, "OUTPUT_BUSY");
+        assert.equal(error.stage, "preflight");
+        assert.deepEqual(error.recovery, { actionsExecuted: false, targetOutputDir: path.resolve(activeOut) });
+        assert.ok(error.hint.includes(`Process ${process.pid}`));
+        assert.match(error.hint, /No browser actions ran in this run\./);
+        return true;
+      },
+    );
+  } finally {
+    await sameProcLock.release();
+  }
+
+  // 3) Stale lock from dead local process -> allowed WITHOUT deleting the lock file.
+  const staleOut = path.join(dir, "stale-out");
+  await mkdir(staleOut, { recursive: true });
+  const stale = await createDeadProcessStaleLock(dir, staleOut);
+  await preflightPublishLock(staleOut, { fs: readOnlyFs });
+  assert.equal(await readFile(stale.lockFile, "utf8"), stale.raw, "preflight must never delete stale lock");
+
+  // 4) Stale lock + existing reclaim lock -> OUTPUT_BUSY preflight, neither lock deleted.
+  const reclaimPath = path.join(staleOut, RECLAIM_LOCK_NAME);
+  const reclaimRaw = JSON.stringify({ pid: stale.pid, host: os.hostname(), token: "reclaim-tok", createdAt: 1 });
+  await writeFile(reclaimPath, reclaimRaw);
+  await assert.rejects(
+    preflightPublishLock(staleOut, { fs: readOnlyFs }),
+    (error) => {
+      assert.equal(error.code, "OUTPUT_BUSY");
+      assert.equal(error.stage, "preflight");
+      assert.deepEqual(error.recovery, { actionsExecuted: false, targetOutputDir: path.resolve(staleOut) });
+      assert.ok(error.hint.includes(reclaimPath));
+      assert.ok(error.hint.includes(stale.lockFile));
+      assert.ok(error.hint.includes("--out"));
+      assert.match(error.hint, /No browser actions ran in this run\./);
+      return true;
+    },
+  );
+  assert.equal(await readFile(reclaimPath, "utf8"), reclaimRaw, "reclaim lock must remain untouched");
+  assert.equal(await readFile(stale.lockFile, "utf8"), stale.raw, "main stale lock must remain untouched");
+
+  // 5) Remote host, empty, and corrupt locks -> OUTPUT_BUSY preflight, untouched.
+  for (const [label, raw, expectedPattern] of [
+    ["remote", JSON.stringify({ pid: 424242, host: "other-host.invalid", token: "tok", createdAt: Date.now() }), /other-host\.invalid/],
+    ["empty", "", /remove .* manually if no TabRetake process is running/i],
+    ["corrupt", "{not-valid-json", /remove .* manually if no TabRetake process is running/i],
+  ]) {
+    const out = path.join(dir, `unverifiable-${label}`);
+    await mkdir(out, { recursive: true });
+    const lockPath = path.join(out, LOCK_FILE_NAME);
+    await writeFile(lockPath, raw);
+    await assert.rejects(
+      preflightPublishLock(out, { fs: readOnlyFs }),
+      (error) => {
+        assert.equal(error.code, "OUTPUT_BUSY");
+        assert.equal(error.stage, "preflight");
+        assert.deepEqual(error.recovery, { actionsExecuted: false, targetOutputDir: path.resolve(out) });
+        assert.match(error.hint, expectedPattern);
+        assert.match(error.hint, /--out/);
+        assert.match(error.hint, /No browser actions ran in this run\./);
+        return true;
+      },
+    );
+    assert.equal(await readFile(lockPath, "utf8"), raw, `${label} lock must not be modified or deleted`);
+  }
+
+  await holder.close();
+});
+
+test("preflight and late publish lock conflicts enforce zero-action early stops and render-only late recovery for record and run", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-p1-early-late-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const holder = await startLockHolderProcess(t, dir);
+  const server = await startCountingUploadServer(t);
+  await writeFile(path.join(dir, "sample.csv"), "id,name\n1,fictional\n");
+  const storyPath = path.join(dir, "story.json");
+  await writeFile(storyPath, JSON.stringify({
+    url: server.url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 80,
+    steps: [
+      { action: "upload", selector: "#upload-btn", file: "sample.csv", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Uploaded:sample.csv", pause: 40 },
+      { action: "click", selector: "#submit-btn", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Submitted", pause: 40 },
+    ],
+  }, null, 2));
+
+  // A) Active publish lock BEFORE launch: record & run in --json and text modes stop at preflight with 0 visits/submits/uploads.
+  for (const cmd of ["record", "run"]) {
+    for (const mode of ["json", "text"]) {
+      server.reset();
+      const outDir = path.join(dir, `early-${cmd}-${mode}`);
+      const verifyOld = await seedExistingOutputs(outDir, `early-${cmd}-${mode}`);
+      const held = await holder.acquire(outDir);
+      const lockRawBefore = await readFile(held.lockFile, "utf8");
+      try {
+        const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+        await assert.rejects(
+          exec(process.execPath, [
+            cli, cmd, "--config", storyPath, "--out", outDir, "--allow-upload", "sample.csv",
+            ...extra, ...(mode === "json" ? ["--json"] : []),
+          ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+          (error) => {
+            assert.equal(error.code, 1);
+            if (mode === "json") {
+              const parsed = JSON.parse(error.stdout);
+              assert.equal(parsed.ok, false);
+              assert.equal(parsed.error.code, "OUTPUT_BUSY");
+              assert.equal(parsed.error.stage, "preflight");
+              assert.deepEqual(parsed.error.recovery, { actionsExecuted: false, targetOutputDir: outDir });
+              assert.equal(parsed.error.recovery.command, undefined);
+              assert.equal(parsed.error.recovery.args, undefined);
+              assert.match(parsed.error.hint, /Wait for it to finish or pass a different --out directory/i);
+              assert.match(parsed.error.hint, /No browser actions ran in this run\./);
+              assert.doesNotMatch(parsed.error.hint, /before retrying|and retry|\bRetry:/i);
+            } else {
+              assert.match(error.stderr, /^Error: Another take is publishing to this output directory\./m);
+              assert.match(error.stderr, /Hint: .*--out/i);
+              assert.match(error.stderr, /No browser actions ran in this run\./);
+              assert.doesNotMatch(error.stderr, /before retrying|and retry|\bRetry:/i);
+            }
+            return true;
+          },
+        );
+        assert.deepEqual(server.counts, { visits: 0, submits: 0, uploads: 0 }, `${cmd} (${mode}): early lock must produce zero browser activity`);
+        assert.deepEqual((await readdir(outDir)).filter((n) => n.startsWith(".tabretake-take-")), [], `${cmd} (${mode}): must leave no staging take dirs`);
+        await verifyOld();
+        assert.equal(await readFile(held.lockFile, "utf8"), lockRawBefore);
+      } finally {
+        await holder.release(outDir);
+      }
+    }
+  }
+
+  // A2) --login with active lock produces zero loginAndSave calls and zero browser visits for record and run.
+  const loginLog = path.join(dir, "p1-login-calls.log");
+  const loginHook = path.join(dir, "p1-login-hook.mjs");
+  const loginRunner = path.join(dir, "p1-login-runner.mjs");
+  const recordUrl = new URL("../scripts/record.mjs", import.meta.url).href;
+  const runUrl = new URL("../scripts/run.mjs", import.meta.url).href;
+  await writeFile(loginHook, `
+    let logFile = "";
+    export function initialize(data) { logFile = data.loginLog; }
+    export async function load(url, context, nextLoad) {
+      const result = await nextLoad(url, context);
+      if (url.endsWith("/scripts/lib/browser.mjs")) {
+        const source = typeof result.source === "string" ? result.source : Buffer.from(result.source).toString("utf8");
+        const idx = source.indexOf("export async function loginAndSave(");
+        if (idx >= 0) {
+          const stub = [
+            'import { appendFile as __appendLogin } from "node:fs/promises";',
+            'export async function loginAndSave(url, { statePath = path.resolve("auth.json") } = {}) {',
+            '  await __appendLogin(' + JSON.stringify(logFile) + ', statePath + "\\\\n");',
+            '  return statePath;',
+            '}',
+          ].join("\\n");
+          return { ...result, source: source.slice(0, idx) + stub };
+        }
+      }
+      return result;
+    }
+  `);
+  await writeFile(loginRunner, `
+    import { register } from "node:module";
+    const payload = JSON.parse(process.argv[2]);
+    register(${JSON.stringify(pathToFileURL(loginHook).href)}, { data: { loginLog: payload.loginLog } });
+    const { executeRecord } = await import(${JSON.stringify(recordUrl)});
+    const { runPipeline } = await import(${JSON.stringify(runUrl)});
+    const reporter = { log() {}, warn() {} };
+    try {
+      if (payload.cmd === "run") await runPipeline(payload.values, { reporter });
+      else await executeRecord(payload.values, { reporter });
+      console.log(JSON.stringify({ ok: true }));
+    } catch (error) {
+      console.log(JSON.stringify({ ok: false, code: error.code, stage: error.stage, recovery: error.recovery, hint: error.hint }));
+      process.exitCode = 1;
+    }
+  `);
+  for (const cmd of ["record", "run"]) {
+    server.reset();
+    await rm(loginLog, { force: true });
+    const outDir = path.join(dir, `early-login-${cmd}`);
+    await mkdir(outDir, { recursive: true });
+    await holder.acquire(outDir);
+    try {
+      let parsed;
+      await assert.rejects(
+        exec(process.execPath, [
+          loginRunner,
+          JSON.stringify({
+            cmd,
+            loginLog,
+            values: {
+              config: storyPath,
+              out: outDir,
+              login: true,
+              "save-state": path.join(dir, `auth-${cmd}.json`),
+              "allow-upload": ["sample.csv"],
+              "no-gif": true,
+              "no-captions": true,
+            },
+          }),
+        ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+        (error) => {
+          parsed = JSON.parse(String(error.stdout).trim());
+          return true;
+        },
+      );
+      assert.equal(parsed.code, "OUTPUT_BUSY");
+      assert.equal(parsed.stage, "preflight");
+      assert.deepEqual(parsed.recovery, { actionsExecuted: false, targetOutputDir: outDir });
+      assert.equal(existsSync(loginLog), false, `${cmd} --login must fail lock preflight before calling loginAndSave`);
+      assert.deepEqual(server.counts, { visits: 0, submits: 0, uploads: 0 });
+    } finally {
+      await holder.release(outDir);
+    }
+  }
+
+  // B) Late publish lock acquired by second OS process AFTER preflight during POST /submit:
+  //    record & run (--json and text) preserve old outputs + last-success.json, forbid retry phrasing,
+  //    emit complete render-only recovery, and executing render recovery keeps submits === 1 (visits === 1, uploads === 1).
+  for (const cmd of ["record", "run"]) {
+    for (const mode of ["json", "text"]) {
+      server.reset();
+      const outDir = path.join(dir, `late-${cmd}-${mode}`);
+      const verifyOld = await seedExistingOutputs(outDir, `late-${cmd}-${mode}`);
+      let heldLate = null;
+      server.setOnSubmit(async () => {
+        heldLate = await holder.acquire(outDir);
+      });
+      try {
+        const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+        let detail = null;
+        await assert.rejects(
+          exec(process.execPath, [
+            cli, cmd, "--config", storyPath, "--out", outDir, "--allow-upload", "sample.csv",
+            ...extra, ...(mode === "json" ? ["--json"] : []),
+          ], { cwd: dir, windowsHide: true, timeout: 90000 }),
+          (error) => {
+            assert.equal(error.code, 1);
+            if (mode === "json") {
+              const parsed = JSON.parse(error.stdout);
+              assert.equal(parsed.ok, false);
+              detail = parsed.error;
+              assert.equal(detail.code, "OUTPUT_BUSY");
+              assert.equal(detail.stage, cmd === "record" ? "save" : "render");
+              assert.equal(detail.recovery?.actionsExecuted, true);
+              assert.equal(detail.recovery?.command, "render");
+              assert.equal(detail.recovery?.targetOutputDir, outDir);
+              assert.ok(detail.recovery?.stageDir && existsSync(detail.recovery.stageDir));
+              assert.ok(detail.recovery?.recordPath && existsSync(detail.recovery.recordPath));
+              assert.ok(detail.recovery?.videoPath && existsSync(detail.recovery.videoPath));
+              assert.ok(detail.recovery?.outputDir && existsSync(detail.recovery.outputDir));
+              assert.match(detail.hint, /Browser actions already ran/);
+              assert.match(detail.hint, /do not replay browser actions/i);
+              assert.match(detail.hint, /Render only(?::| with)/);
+              assert.doesNotMatch(detail.hint, /before retrying|and retry|\bRetry:|Correct any invalid render settings/i);
+            } else {
+              assert.match(error.stderr, /^Error: Another take is publishing to this output directory\./m);
+              assert.match(error.stderr, /Browser actions already ran/);
+              assert.match(error.stderr, /Render only(?::| with)/);
+              assert.doesNotMatch(error.stderr, /before retrying|and retry|\bRetry:|Correct any invalid render settings/i);
+            }
+            return true;
+          },
+        );
+        assert.ok(heldLate, `${cmd} (${mode}): deterministic HTTP handshake must have acquired late lock`);
+        assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 });
+        await verifyOld();
+
+        if (mode === "json") {
+          // Execute the exact render recovery command while holder STILL holds the lock on outDir.
+          const renderArgs = cmd === "record"
+            ? [cli, detail.recovery.command, ...detail.recovery.args, "--no-gif", "--no-captions", "--json"]
+            : [cli, detail.recovery.command, ...detail.recovery.args, "--json"];
+          const { stdout: recoveredOut } = await exec(process.execPath, renderArgs, {
+            cwd: dir, windowsHide: true, timeout: 60000,
+          });
+          assert.equal(JSON.parse(recoveredOut).ok, true);
+          assert.ok((await stat(path.join(detail.recovery.outputDir, "demo-16x9.mp4"))).size > 100);
+          assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 }, `${cmd}: render recovery must not replay browser actions`);
+          await verifyOld();
+        }
+      } finally {
+        if (heldLate) await holder.release(outDir);
+      }
+    }
+  }
+
+  // C) Late publish lock in run when staged recording.webm or record.json is incomplete:
+  //    must NOT return command/args/outputDir and must NOT suggest render or run retry.
+  for (const tamperMode of ["missing-video", "corrupt-record"]) {
+    server.reset();
+    const outDir = path.join(dir, `late-incomplete-${tamperMode}`);
+    const verifyOld = await seedExistingOutputs(outDir, `late-incomplete-${tamperMode}`);
+    let heldLate = null;
+    server.setOnSubmit(async () => {
+      heldLate = await holder.acquire(outDir);
+    });
+    const tamperPreload = `
+      import fs from "node:fs/promises";
+      import path from "node:path";
+      import { syncBuiltinESMExports } from "node:module";
+      const origWriteFile = fs.writeFile;
+      let tampered = false;
+      fs.writeFile = async (target, data, opts) => {
+        const res = await origWriteFile(target, data, opts);
+        const targetStr = String(target);
+        if (!tampered && path.basename(targetStr) === "last-success.json" && targetStr.includes(".tabretake-take-")) {
+          tampered = true;
+          const stageDir = path.dirname(targetStr);
+          if (${JSON.stringify(tamperMode)} === "missing-video") {
+            await fs.rm(path.join(stageDir, "recording.webm"), { force: true });
+          } else {
+            await origWriteFile(path.join(stageDir, "record.json"), "{broken-json", "utf8");
+          }
+        }
+        return res;
+      };
+      syncBuiltinESMExports();
+    `;
+    try {
+      await assert.rejects(
+        exec(process.execPath, [
+          "--import", `data:text/javascript,${encodeURIComponent(tamperPreload)}`,
+          cli, "run", "--config", storyPath, "--out", outDir, "--allow-upload", "sample.csv",
+          "--no-gif", "--no-captions", "--json",
+        ], { cwd: dir, windowsHide: true, timeout: 90000 }),
+        (error) => {
+          const detail = JSON.parse(error.stdout).error;
+          assert.equal(detail.code, "OUTPUT_BUSY");
+          assert.equal(detail.stage, "render");
+          assert.equal(detail.recovery?.actionsExecuted, true);
+          assert.equal(detail.recovery?.targetOutputDir, outDir);
+          assert.ok(detail.recovery?.stageDir && existsSync(detail.recovery.stageDir));
+          assert.deepEqual(detail.recovery, {
+            actionsExecuted: true,
+            targetOutputDir: outDir,
+            stageDir: detail.recovery.stageDir,
+          });
+          assert.match(detail.hint, /Browser actions already ran; do not replay browser actions\./);
+          assert.doesNotMatch(detail.hint, /tabretake render|tabretake run|before retrying|and retry|\bRetry:/i);
+          return true;
+        },
+      );
+      assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 });
+      await verifyOld();
+    } finally {
+      if (heldLate) await holder.release(outDir);
+    }
+  }
+
+  await holder.close();
+});
+
+test("stale locks, live lock replacement, remote/corrupt locks, path aliases, distinct outputs, and preflight error precedence", { timeout: 180000 }, async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "tabretake-p1-edge-matrix-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+
+  const holder = await startLockHolderProcess(t, dir);
+  const server = await startCountingUploadServer(t);
+  await writeFile(path.join(dir, "sample.csv"), "id,name\n1,fictional\n");
+
+  const validStory = path.join(dir, "story.json");
+  await writeFile(validStory, JSON.stringify({
+    url: server.url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 80,
+    steps: [
+      { action: "upload", selector: "#upload-btn", file: "sample.csv", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Uploaded:sample.csv", pause: 40 },
+      { action: "click", selector: "#submit-btn", pause: 40 },
+      { action: "waitFor", selector: "#status", matchText: "Submitted", pause: 40 },
+    ],
+  }, null, 2));
+
+  const failingStepStory = path.join(dir, "failing-step-story.json");
+  await writeFile(failingStepStory, JSON.stringify({
+    url: server.url,
+    viewport: { width: 480, height: 320 },
+    initialWait: 0,
+    tail: 40,
+    steps: [{ action: "click", selector: "#missing-control", timeout: 150, pause: 0 }],
+  }, null, 2));
+
+  // 1) Stale lock from dead local process:
+  //    1a) Preflight passes without deleting stale lock even when a later browser step fails.
+  for (const cmd of ["record", "run"]) {
+    server.reset();
+    const outDir = path.join(dir, `stale-stepfail-${cmd}`);
+    await mkdir(outDir, { recursive: true });
+    const stale = await createDeadProcessStaleLock(dir, outDir);
+    const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+    await assert.rejects(
+      exec(process.execPath, [cli, cmd, "--config", failingStepStory, "--out", outDir, ...extra, "--json"], {
+        cwd: dir, windowsHide: true, timeout: 60000,
+      }),
+      (error) => JSON.parse(error.stdout).error.code === "TARGET_NOT_FOUND",
+    );
+    assert.equal(server.counts.visits, 1, `${cmd}: stale lock should allow browser execution`);
+    assert.equal(await readFile(stale.lockFile, "utf8"), stale.raw, `${cmd}: stale lock must NOT be deleted when run fails before publish`);
+  }
+
+  //    1b) Full run with stale lock reclaims it atomically during final publish and removes the lock cleanly.
+  for (const cmd of ["record", "run"]) {
+    server.reset();
+    const outDir = path.join(dir, `stale-succeed-${cmd}`);
+    await mkdir(outDir, { recursive: true });
+    const stale = await createDeadProcessStaleLock(dir, outDir);
+    const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+    const { stdout } = await exec(process.execPath, [
+      cli, cmd, "--config", validStory, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+    ], { cwd: dir, windowsHide: true, timeout: 90000 });
+    assert.equal(JSON.parse(stdout).ok, true);
+    assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 });
+    assert.equal(existsSync(stale.lockFile), false, `${cmd}: stale lock must be atomically reclaimed and released at publish`);
+  }
+
+  //    1c) Stale lock + existing reclaim lock -> blocked at preflight with 0 visits and neither lock deleted.
+  for (const cmd of ["record", "run"]) {
+    server.reset();
+    const outDir = path.join(dir, `stale-reclaim-${cmd}`);
+    await mkdir(outDir, { recursive: true });
+    const stale = await createDeadProcessStaleLock(dir, outDir);
+    const reclaimPath = path.join(outDir, RECLAIM_LOCK_NAME);
+    const reclaimRaw = JSON.stringify({ pid: stale.pid, host: os.hostname(), token: "reclaim-dead", createdAt: 1 });
+    await writeFile(reclaimPath, reclaimRaw);
+    const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+    await assert.rejects(
+      exec(process.execPath, [
+        cli, cmd, "--config", validStory, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+      (error) => {
+        const detail = JSON.parse(error.stdout).error;
+        assert.equal(detail.code, "OUTPUT_BUSY");
+        assert.equal(detail.stage, "preflight");
+        assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: outDir });
+        assert.ok(detail.hint.includes(reclaimPath));
+        assert.ok(detail.hint.includes(stale.lockFile));
+        return true;
+      },
+    );
+    assert.deepEqual(server.counts, { visits: 0, submits: 0, uploads: 0 });
+    assert.equal(await readFile(reclaimPath, "utf8"), reclaimRaw);
+    assert.equal(await readFile(stale.lockFile, "utf8"), stale.raw);
+  }
+
+  // 2) Stale lock allowed by preflight, then replaced mid-recording by a new live process (signal-synchronized):
+  //    final publish must NOT delete the new live lock, preserves old outputs + last-success.json,
+  //    and transitions to late render-only recovery with submits still 1.
+  for (const cmd of ["record", "run"]) {
+    server.reset();
+    const outDir = path.join(dir, `stale-replaced-${cmd}`);
+    const verifyOld = await seedExistingOutputs(outDir, `stale-replaced-${cmd}`);
+    const stale = await createDeadProcessStaleLock(dir, outDir);
+    let newLockRaw = null;
+    let replaced = false;
+    server.setOnSubmit(async () => {
+      // Confirm preflight left the stale lock untouched prior to live replacement.
+      assert.equal(await readFile(stale.lockFile, "utf8"), stale.raw, `${cmd}: preflight must keep stale lock intact`);
+      const liveHeld = await holder.acquire(outDir);
+      assert.equal(liveHeld.pid, holder.pid);
+      newLockRaw = await readFile(liveHeld.lockFile, "utf8");
+      replaced = true;
+    });
+    try {
+      const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+      let detail;
+      await assert.rejects(
+        exec(process.execPath, [
+          cli, cmd, "--config", validStory, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+        ], { cwd: dir, windowsHide: true, timeout: 90000 }),
+        (error) => {
+          detail = JSON.parse(error.stdout).error;
+          return true;
+        },
+      );
+      assert.equal(replaced, true);
+      assert.equal(detail.code, "OUTPUT_BUSY");
+      assert.equal(detail.stage, cmd === "record" ? "save" : "render");
+      assert.equal(detail.recovery?.actionsExecuted, true);
+      assert.equal(detail.recovery?.command, "render");
+      assert.equal(await readFile(stale.lockFile, "utf8"), newLockRaw, `${cmd}: final publish must never delete replacement live lock`);
+      await verifyOld();
+      assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 });
+
+      const renderArgs = cmd === "record"
+        ? [cli, detail.recovery.command, ...detail.recovery.args, "--no-gif", "--no-captions", "--json"]
+        : [cli, detail.recovery.command, ...detail.recovery.args, "--json"];
+      const { stdout: recOut } = await exec(process.execPath, renderArgs, {
+        cwd: dir, windowsHide: true, timeout: 60000,
+      });
+      assert.equal(JSON.parse(recOut).ok, true);
+      assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 });
+      assert.equal(await readFile(stale.lockFile, "utf8"), newLockRaw);
+      await verifyOld();
+    } finally {
+      if (replaced) await holder.release(outDir);
+    }
+  }
+
+  // 3) Remote host lock (other-host.invalid), empty lock, and corrupt lock:
+  //    not deleted, 0 visits/submits/uploads across record & run.
+  for (const [label, raw] of [
+    ["remote", JSON.stringify({ pid: 999999, host: "other-host.invalid", token: "remote-tok", createdAt: Date.now() })],
+    ["empty", ""],
+    ["corrupt", "{bad-lock-json"],
+  ]) {
+    for (const cmd of ["record", "run"]) {
+      server.reset();
+      const outDir = path.join(dir, `unverif-${label}-${cmd}`);
+      await mkdir(outDir, { recursive: true });
+      const lockPath = path.join(outDir, LOCK_FILE_NAME);
+      await writeFile(lockPath, raw);
+      const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+      await assert.rejects(
+        exec(process.execPath, [
+          cli, cmd, "--config", validStory, "--out", outDir, "--allow-upload", "sample.csv", ...extra, "--json",
+        ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+        (error) => {
+          const detail = JSON.parse(error.stdout).error;
+          assert.equal(detail.code, "OUTPUT_BUSY");
+          assert.equal(detail.stage, "preflight");
+          assert.deepEqual(detail.recovery, { actionsExecuted: false, targetOutputDir: outDir });
+          return true;
+        },
+      );
+      assert.deepEqual(server.counts, { visits: 0, submits: 0, uploads: 0 });
+      assert.equal(await readFile(lockPath, "utf8"), raw, `${label}/${cmd}: lock must not be deleted`);
+    }
+  }
+
+  // 4) Different output directories do not block each other.
+  const lockedOutA = path.join(dir, "distinct-locked-a");
+  await mkdir(lockedOutA, { recursive: true });
+  const heldA = await holder.acquire(lockedOutA);
+  try {
+    for (const cmd of ["record", "run"]) {
+      server.reset();
+      const freeOutB = path.join(dir, `distinct-free-b-${cmd}`);
+      const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+      const { stdout } = await exec(process.execPath, [
+        cli, cmd, "--config", validStory, "--out", freeOutB, "--allow-upload", "sample.csv", ...extra, "--json",
+      ], { cwd: dir, windowsHide: true, timeout: 90000 });
+      assert.equal(JSON.parse(stdout).ok, true);
+      assert.deepEqual(server.counts, { visits: 1, submits: 1, uploads: 1 });
+      assert.ok(existsSync(heldA.lockFile), "unrelated locked outA must stay locked");
+    }
+  } finally {
+    await holder.release(lockedOutA);
+  }
+
+  // 5) Path aliases (directory junction/symlink, sub/../out, and case alias on win32/darwin) all stop at preflight with 0 visits.
+  const realOut = path.join(dir, "alias-real-out");
+  const subDir = path.join(dir, "sub");
+  const junctionOut = path.join(dir, "alias-link-out");
+  await mkdir(realOut, { recursive: true });
+  await mkdir(subDir, { recursive: true });
+  await symlink(realOut, junctionOut, process.platform === "win32" ? "junction" : "dir");
+  await holder.acquire(realOut);
+  try {
+    const aliasTargets = [
+      junctionOut,
+      path.join(subDir, "..", "alias-real-out"),
+      ...(process.platform === "win32" || process.platform === "darwin"
+        ? [path.join(dir, "ALIAS-REAL-OUT")]
+        : []),
+    ];
+    for (const target of aliasTargets) {
+      for (const cmd of ["record", "run"]) {
+        server.reset();
+        const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+        await assert.rejects(
+          exec(process.execPath, [
+            cli, cmd, "--config", validStory, "--out", target, "--allow-upload", "sample.csv", ...extra, "--json",
+          ], { cwd: dir, windowsHide: true, timeout: 30000 }),
+          (error) => {
+            const detail = JSON.parse(error.stdout).error;
+            assert.equal(detail.code, "OUTPUT_BUSY");
+            assert.equal(detail.stage, "preflight");
+            assert.equal(detail.recovery?.actionsExecuted, false);
+            return true;
+          },
+        );
+        assert.deepEqual(server.counts, { visits: 0, submits: 0, uploads: 0 }, `${cmd} (${target}): alias must stop at preflight`);
+      }
+    }
+    assert.deepEqual((await readdir(realOut)).filter((n) => n.startsWith(".tabretake-take-")), []);
+  } finally {
+    await holder.release(realOut);
+  }
+
+  // 6) Parameter, story variable, incomplete story, upload approval, and path conflict errors take priority over lock preflight.
+  const precedenceOut = path.join(dir, "precedence-busy");
+  await mkdir(precedenceOut, { recursive: true });
+  const incompleteStory = path.join(dir, "incomplete-story.json");
+  await writeFile(incompleteStory, JSON.stringify({
+    url: server.url,
+    steps: [{ action: "click", within: null, selector: "#submit-btn" }],
+  }));
+  const conflictStory = path.join(dir, "conflict-story.json");
+  await writeFile(conflictStory, JSON.stringify({
+    url: server.url,
+    steps: [{ action: "screenshot", file: "recording.webm" }],
+  }));
+  await holder.acquire(precedenceOut);
+  try {
+    const precedenceCases = [
+      { label: "bad-viewport", args: ["--config", validStory, "--allow-upload", "sample.csv", "--viewport", "bad"], check: (d) => assert.notEqual(d.code, "OUTPUT_BUSY") },
+      { label: "bad-scale", args: ["--config", validStory, "--allow-upload", "sample.csv", "--scale", "9"], check: (d) => assert.equal(d.code, "INVALID_CONFIG") },
+      { label: "bad-preset", args: ["--config", validStory, "--allow-upload", "sample.csv", "--preset", "unknown-theme"], check: (d) => assert.notEqual(d.code, "OUTPUT_BUSY") },
+      { label: "bad-var", args: ["--config", validStory, "--allow-upload", "sample.csv", "--var", "undeclared=1"], check: (d) => assert.equal(d.code, "INVALID_STORY_VARIABLE") },
+      { label: "incomplete-story", args: ["--config", incompleteStory], check: (d) => assert.equal(d.code, "CAPTURE_INCOMPLETE") },
+      { label: "unapproved-upload", args: ["--config", validStory], check: (d) => assert.equal(d.code, "UPLOAD_NOT_ALLOWED") },
+      { label: "output-conflict", args: ["--config", conflictStory], check: (d) => assert.equal(d.code, "OUTPUT_CONFLICT") },
+    ];
+    for (const cmd of ["record", "run"]) {
+      const extra = cmd === "run" ? ["--no-gif", "--no-captions"] : [];
+      for (const item of precedenceCases) {
+        server.reset();
+        await assert.rejects(
+          exec(process.execPath, [cli, cmd, ...item.args, "--out", precedenceOut, ...extra, "--json"], {
+            cwd: dir, windowsHide: true, timeout: 30000,
+          }),
+          (error) => {
+            const detail = JSON.parse(error.stdout).error;
+            item.check(detail);
+            assert.notEqual(detail.code, "OUTPUT_BUSY", `${cmd}/${item.label} must fail before lock preflight`);
+            return true;
+          },
+        );
+        assert.deepEqual(server.counts, { visits: 0, submits: 0, uploads: 0 });
+      }
+    }
+  } finally {
+    await holder.release(precedenceOut);
+  }
+
+  await holder.close();
 });

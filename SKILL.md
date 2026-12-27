@@ -305,12 +305,20 @@ safely reuse the recording without browser replay.
   each other (for example `plan --login --out auth.json`). Fix paths or pass
   `--save-state`.
 - `OUTPUT_BUSY`: publish lock (`.tabretake-publish.lock` / reclaim lock) is held.
-  Wait for the active publish, or remove the lock only after confirming no
-  TabRetake process is running. If hit during `record` save (`stage: "save"`,
-  `actionsExecuted: true`), never replay browser actions; when a render-only
-  `command: "render"` is present, running it writes directly into the isolated
-  `error.recovery.outputDir`, while writing into the original `targetOutputDir`
-  requires waiting for the lock to clear and passing `--out`.
+  Wait for the active publish, pass a different `--out`/`--media-out`, or remove
+  the lock only after confirming no TabRetake process is running. For `record`,
+  story `run`, and `capture --run`, read-only preflight before login or browser
+  launch stops with `stage: "preflight"` and `actionsExecuted: false` (no browser
+  actions ran). If `capture --run` hits the lock after interactive capture and
+  before replay launches the browser, it reports `stage: "replay"`,
+  `actionsExecuted: true`, and `replayActionsExecuted: false` without an automatic
+  rerun command—check or reset app state before manually running `tabretake run`.
+  If hit after recording during `record` save (`stage: "save"`) or `run` publish
+  (`stage: "render"`), `actionsExecuted: true` applies and browser actions must
+  not be replayed; only when both the timeline and video are complete does
+  `error.recovery` provide a render-only `command: "render"` targeting the
+  isolated `error.recovery.outputDir` (writing into `targetOutputDir` requires
+  waiting for the lock to clear and passing `--out`).
 - `RECORD_SAVE_FAILED`: browser actions already ran (`stage: "save"`,
   `actionsExecuted: true`), but saving or publishing failed. Never rerun `run`;
   inspect only the preserved paths actually present (`stageDir`, `screenshots`,

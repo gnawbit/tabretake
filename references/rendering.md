@@ -50,22 +50,31 @@ and leave at least one source frame; otherwise `render` fails with
 render-only `command: "render"` is emitted only when both `record.json` and the
 video are complete; it writes recovered outputs to `error.recovery.outputDir`
 (using a fresh recovery subdirectory when rendering into the take directory
-would conflict, such as under `--readme`) unless `--out` is passed. A `RECORD_SAVE_FAILED` or save-stage `OUTPUT_BUSY` error can also include a
+would conflict, such as under `--readme`) unless `--out` is passed. A `RECORD_SAVE_FAILED` or post-recording `OUTPUT_BUSY` error (`stage: "save"` in
+`record` or `stage: "render"` in `run`) can also include a
 render-only `command: "render"` and isolated `outputDir` alongside
 `actionsExecuted: true` only when the preserved timeline and video are complete
 (the originally requested destination is reported in `targetOutputDir`;
 `stageDir`, `screenshots`, and `backupDir`/`files` are returned only when
-actually present). Under save-stage `OUTPUT_BUSY`, running that `render` command
-writes directly into the isolated `outputDir` without replaying browser actions;
-writing into `targetOutputDir` requires waiting for the lock to clear and
-passing `--out`. If
+actually present). Under post-recording `OUTPUT_BUSY`, running that `render`
+command writes directly into the isolated `outputDir` without replaying browser
+actions; writing into `targetOutputDir` requires waiting for the lock to clear
+and passing `--out`. Before login or browser launch, `record`, story `run`, and
+`capture --run` run a read-only lock preflight that fails with `OUTPUT_BUSY`,
+`stage: "preflight"`, and `actionsExecuted: false` (wait or pass another
+`--out`/`--media-out`); if `capture --run` hits the lock after interactive
+capture but before automatic replay opens the browser, it reports
+`stage: "replay"`, `actionsExecuted: true`, and `replayActionsExecuted: false`
+without an automatic rerun command. Pure rendering (`render`, or `run` with
+`record.json`/`marks.json`) skips story lock preflight and still checks the
+writer lock at publish time. If
 publish returns `OUTPUT_CLEANUP_FAILED` (`published: true`), new outputs are
 already in place—only remove `error.recovery.leftoverPaths` and do not rerun. If
 it returns `PUBLISH_ROLLBACK_FAILED`, do not rerun or replay browser actions;
 inspect `error.recovery.outputDir`, `stageDir`, `files` and any `backupDir`, and
 restore preserved backups into `error.recovery.outputDir` manually. `OUTPUT_BUSY`
-means another publish holds the lock; wait or remove it only when no TabRetake
-process is running.
+means another publish holds the lock; wait, switch `--out`/`--media-out`, or
+remove it only when no TabRetake process is running.
 After a redesign, review `brand.accent` and `brand.background` in the story.
 These colors stay fixed when the app changes. Re-record to update click ripple colors.
 

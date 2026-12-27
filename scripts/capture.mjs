@@ -11,6 +11,7 @@ import { captureReplayCommand } from "./lib/replay-command.mjs";
 export { captureReplayCommand } from "./lib/replay-command.mjs";
 import { runPipeline } from "./run.mjs";
 import { preflightOutputConflicts } from "./lib/output-paths.mjs";
+import { preflightPublishLock } from "./lib/publish-lock.mjs";
 import { assignStableStepIds, assertStoryComplete, findIncompleteSteps, incompleteStoryHint } from "./lib/story-preflight.mjs";
 import { createCaptureLocatorEngine, selectFrameElement } from "./lib/capture-locators.mjs";
 import {
@@ -1771,7 +1772,6 @@ const SAFE_PRE_BROWSER_CODES = new Set([
   "CONFIG_READ_FAILED",
   "INVALID_JSON",
   "OUTPUT_CONFLICT",
-  "OUTPUT_BUSY",
   "UPLOAD_NOT_ALLOWED",
   "UPLOAD_INVALID_PATH",
   "UPLOAD_FILE_MISSING",
@@ -1841,6 +1841,26 @@ export async function runCapturedStory(values, { reporter, storyPath, storageSta
     if (error.code === "CAPTURE_INCOMPLETE") {
       error.stage ||= "capture";
       error.hint = appendStorySavedHint(error.hint, storyPath);
+      throw error;
+    }
+    if (error.code === "OUTPUT_BUSY" && error.stage === "preflight") {
+      error.stage = "replay";
+      error.recovery = {
+        actionsExecuted: true,
+        replayActionsExecuted: false,
+        targetOutputDir: out,
+        storyPath,
+      };
+      const baseHint = String(error.hint || "")
+        .replace(/\s*No browser actions ran in this run\./gi, "")
+        .replace(/\s+before retrying\b/gi, "")
+        .replace(/\s+and retry\b/gi, "")
+        .replace(/\s+\./g, ".")
+        .replace(/\.{2,}/g, ".")
+        .trim();
+      const replayNote =
+        "Interactive capture actions already ran and the story was saved; automatic replay stopped before opening the browser because the output directory is locked. Wait for the lock to clear or pass a different --out directory, and check or reset app state before manually running tabretake run.";
+      error.hint = appendStorySavedHint([baseHint, replayNote].filter(Boolean).join("\n"), storyPath);
       throw error;
     }
     error.stage ||= error.recovery?.command === "render" ? "render" : "replay";
@@ -1932,6 +1952,9 @@ async function captureToFile(values, parsedUrl, reporter, deps = {}) {
   const scaleInput = parseScale(values.scale, 1);
   const cursorInput = parseCursor(values.cursor, "arrow");
   if (values.preset) resolveTheme({}, values.preset);
+  if (runsPipeline) {
+    await preflightPublishLock(mediaOut, { outFlag: "--media-out" });
+  }
 
   const login = deps.loginAndSave ?? loginAndSave;
   const captureSession = deps.runCaptureSession ?? runCaptureSession;

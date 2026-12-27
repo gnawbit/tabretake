@@ -3,17 +3,35 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { readdir, rmdir } from "node:fs/promises";
 import { preflightOutputConflicts } from "./lib/output-paths.mjs";
+import { preflightPublishLock } from "./lib/publish-lock.mjs";
 import { assertNonEmptyFile, assertValidRecordJson } from "./lib/record-save.mjs";
 import { captureReplayCommand } from "./lib/replay-command.mjs";
 import { assertStoryComplete } from "./lib/story-preflight.mjs";
 import { expandStorySteps, parseStoryOverrides } from "./lib/story-variables.mjs";
 import { beginTake } from "./lib/take.mjs";
-import { parseCommand } from "./lib/options.mjs";
+import { parseCommand, parseCursor, parseScale, parseViewport } from "./lib/options.mjs";
 import { assertConfig, inspectConfig, readConfig } from "./lib/config.mjs";
 import { commandError, createReporter, requireInteractiveLogin } from "./lib/report.mjs";
-import { isUploadPath } from "./lib/uploads.mjs";
+import { resolveTheme } from "./lib/themes.mjs";
+import { prepareUploads } from "./lib/uploads.mjs";
 import { executeRecord } from "./record.mjs";
 import { checkRenderDependencies, executeRender } from "./render.mjs";
+
+function sanitizeBusyHint(hint) {
+  if (!hint) return "";
+  return String(hint)
+    .replace(/\s+before retrying\b/gi, "")
+    .replace(/\s+and retry\b/gi, "")
+    .replace(/\s+\./g, ".")
+    .replace(/\.{2,}/g, ".")
+    .trim();
+}
+
+function formatRenderOnlyHint(renderRecoveryHint) {
+  return renderRecoveryHint
+    .replace(/^Retry:/, "Render only:")
+    .replace(/^Retry with\b/, "Render only with");
+}
 
 async function hasCompleteRecordedTimeline(recordPath) {
   try {
@@ -79,6 +97,15 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     const rendered = await executeRender(values, { reporter });
     return { ...rendered.summary, outputPath: rendered.outputPath };
   }
+  const url = values.url || raw.url;
+  if (!url) throw new Error("Missing url in config or --url");
+  const viewport = parseViewport(values.viewport, raw.viewport || {
+    width: 1440,
+    height: 810,
+  });
+  const scale = parseScale(values.scale, raw.scale ?? 1);
+  const cursor = parseCursor(values.cursor, raw.cursor ?? "arrow");
+  assertConfig({ ...raw, url, viewport, scale, ...(cursor !== "arrow" ? { cursor } : {}) }, { kind: "story" });
   const { steps: expandedSteps, errors: variableErrors } = expandStorySteps(raw, parseStoryOverrides(values.var));
   if (variableErrors.length > 0) {
     const summary = variableErrors.map((issue) => `${issue.path} ${issue.message}`).join("; ");
@@ -87,11 +114,12 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
       hint: variableErrors[0]?.hint || "Check the variable name and the value required by the reported story field.",
     });
   }
+  if (expandedSteps.length === 0) throw new Error("Config has no steps");
   assertStoryComplete({ ...raw, steps: expandedSteps }, configPath);
+  const uploads = await prepareUploads(expandedSteps, configPath, values["allow-upload"]);
+  resolveTheme(raw.brand, values.preset);
   const out = path.resolve(values.out || raw.out || "demo");
-  const uploadInputs = raw.steps
-    .filter((step) => step.action === "upload" && typeof step.file === "string" && isUploadPath(step.file))
-    .map((step) => ({ path: path.resolve(path.dirname(configPath), step.file), label: "upload input" }));
+  const uploadInputs = [...uploads.values()].map((file) => ({ path: file, label: "upload input" }));
   const inputs = [
     { path: configPath, label: "the input story config" },
     ...uploadInputs,
@@ -106,7 +134,7 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     outDir: out,
     inputs,
     extraOutputs,
-    steps: raw.steps,
+    steps: expandedSteps,
     writesRecord: true,
     writesRender: true,
     vertical: Boolean(values.vertical),
@@ -120,6 +148,7 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
     error.stage = "render";
     throw error;
   }
+  await preflightPublishLock(out);
   const takeDir = await beginTake(out);
   let recordPath;
   try {
@@ -140,7 +169,38 @@ export async function runPipeline(values, { reporter = createReporter("run", Boo
       error.code ||= "COMMAND_FAILED";
       if (!error.recovery) {
         const timeline = await hasCompleteRecordedTimeline(recordPath);
-        if (timeline) {
+        if (error.code === "OUTPUT_BUSY") {
+          const cleanedHint = sanitizeBusyHint(error.hint);
+          if (timeline) {
+            const needsFreshDir = !(await canRenderIntoDir(takeDir, timeline.recordPath, timeline.videoPath, values));
+            const recoveryOutDir = needsFreshDir ? pickFreshRecoveryDir(takeDir) : takeDir;
+            const { command, args, hint } = captureReplayCommand(values, {
+              recordPath,
+              ...(needsFreshDir ? { outDir: recoveryOutDir } : {}),
+            });
+            error.recovery = {
+              actionsExecuted: true,
+              command,
+              args,
+              outputDir: recoveryOutDir,
+              targetOutputDir: out,
+              stageDir: takeDir,
+              recordPath: timeline.recordPath,
+              videoPath: timeline.videoPath,
+            };
+            error.hint = [
+              cleanedHint,
+              `Browser actions already ran; do not replay browser actions. Recording saved separately in ${takeDir}; running the render-only command below writes isolated outputs into ${recoveryOutDir} and leaves ${out} unchanged (pass --out once the lock clears to write into another directory).`,
+              formatRenderOnlyHint(hint),
+            ].filter(Boolean).join("\n");
+          } else {
+            error.recovery = { actionsExecuted: true, targetOutputDir: out, stageDir: takeDir };
+            error.hint = [
+              cleanedHint,
+              `Browser actions already ran; do not replay browser actions. The recorded timeline or video in ${takeDir} is incomplete. Inspect ${takeDir} and check or reset app state before running this story again.`,
+            ].filter(Boolean).join("\n");
+          }
+        } else if (timeline) {
           const needsFreshDir = !(await canRenderIntoDir(takeDir, timeline.recordPath, timeline.videoPath, values));
           const recoveryOutDir = needsFreshDir ? pickFreshRecoveryDir(takeDir) : takeDir;
           const { command, args, hint } = captureReplayCommand(values, {

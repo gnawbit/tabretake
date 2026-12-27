@@ -53,11 +53,11 @@ function isStaleMetadata(meta) {
   return !isProcessAlive(meta.pid);
 }
 
-async function readLockFile(lockFile, retries = MAX_READ_RETRIES) {
+async function readLockFile(lockFile, retries = MAX_READ_RETRIES, readFileFn = readFile) {
   for (let attempt = 0; attempt < retries; attempt += 1) {
     let raw;
     try {
-      raw = await readFile(lockFile, "utf8");
+      raw = await readFileFn(lockFile, "utf8");
     } catch (error) {
       if (error.code === "ENOENT") return { missing: true, meta: null };
       return { missing: false, meta: null, error };
@@ -68,6 +68,66 @@ async function readLockFile(lockFile, retries = MAX_READ_RETRIES) {
     if (attempt + 1 < retries) await delay(READ_RETRY_DELAY_MS);
   }
   return { missing: false, meta: null };
+}
+
+function preflightOutputBusyError(resolvedOutDir, lockFile, meta, outFlag) {
+  let hint;
+  if (meta && meta.host === os.hostname()) {
+    hint = `Process ${meta.pid} holds ${lockFile}. Wait for it to finish or pass a different ${outFlag} directory. No browser actions ran in this run.`;
+  } else if (meta) {
+    hint = `Lock ${lockFile} is held by host ${meta.host} (PID ${meta.pid}). Wait for it to finish, pass a different ${outFlag} directory, or remove it manually if that host is no longer publishing. No browser actions ran in this run.`;
+  } else {
+    hint = `Wait for the active publish to finish, pass a different ${outFlag} directory, or remove ${lockFile} manually if no TabRetake process is running. No browser actions ran in this run.`;
+  }
+  return commandError("OUTPUT_BUSY", "Another take is publishing to this output directory.", {
+    stage: "preflight",
+    hint,
+    recovery: {
+      actionsExecuted: false,
+      targetOutputDir: resolvedOutDir,
+    },
+  });
+}
+
+function preflightReclaimBusyError(resolvedOutDir, reclaimFile, lockFile, outFlag) {
+  return commandError(
+    "OUTPUT_BUSY",
+    "Another take is publishing or recovering the publish lock for this output directory.",
+    {
+      stage: "preflight",
+      hint: `Wait for it to finish, pass a different ${outFlag} directory, or if no TabRetake process is running, remove ${reclaimFile} and ${lockFile} manually. No browser actions ran in this run.`,
+      recovery: {
+        actionsExecuted: false,
+        targetOutputDir: resolvedOutDir,
+      },
+    },
+  );
+}
+
+export async function preflightPublishLock(outDir, { fs, outFlag = "--out" } = {}) {
+  const readFileFn = fs?.readFile || readFile;
+  const resolvedOutDir = path.resolve(outDir);
+  const lockFile = path.join(resolvedOutDir, LOCK_FILE_NAME);
+  const inspected = await readLockFile(lockFile, MAX_READ_RETRIES, readFileFn);
+  if (inspected.missing) return;
+  if (!isStaleMetadata(inspected.meta)) {
+    throw preflightOutputBusyError(resolvedOutDir, lockFile, inspected.meta, outFlag);
+  }
+  // Never delete a stale lock during read-only preflight; leave atomic reclamation
+  // to acquirePublishLock, but respect an active reclaim lock.
+  const reclaimFile = path.join(resolvedOutDir, RECLAIM_LOCK_NAME);
+  const reclaim = await readLockFile(reclaimFile, 1, readFileFn);
+  if (reclaim.missing) return;
+  await delay(READ_RETRY_DELAY_MS);
+  const recheckedReclaim = await readLockFile(reclaimFile, 1, readFileFn);
+  if (!recheckedReclaim.missing) {
+    throw preflightReclaimBusyError(resolvedOutDir, reclaimFile, lockFile, outFlag);
+  }
+  // If the reclaimer just completed and acquired a fresh live lock, catch it now.
+  const recheckedMain = await readLockFile(lockFile, MAX_READ_RETRIES, readFileFn);
+  if (!recheckedMain.missing && !isStaleMetadata(recheckedMain.meta)) {
+    throw preflightOutputBusyError(resolvedOutDir, lockFile, recheckedMain.meta, outFlag);
+  }
 }
 
 function outputBusyError(lockFile, meta) {

@@ -3,6 +3,7 @@ import { prepareUploads } from "./lib/uploads.mjs";
 import path from "node:path";
 import { parseCommand, parseCursor, parseScale, parseViewport } from "./lib/options.mjs";
 import { isInsideDir, preflightOutputConflicts, resolveScreenshotPath } from "./lib/output-paths.mjs";
+import { preflightPublishLock } from "./lib/publish-lock.mjs";
 import {
   assertNoOutputConflicts,
   assertNonEmptyFile,
@@ -137,6 +138,9 @@ export async function executeRecord(values, { command = "record", reporter = cre
     : [];
   if (!preview) {
     await assertNoOutputConflicts({ configPath, outDir, steps, inputs: extraInputs, extraOutputs, confineScreenshots, fs });
+    if (transactional) {
+      await preflightPublishLock(outDir, { fs });
+    }
   } else {
     await preflightOutputConflicts({
       outDir,
