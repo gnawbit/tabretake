@@ -359,6 +359,14 @@ safely reuse the recording without browser replay.
   recording with marks instead of trying to bypass the restriction.
   For standard nested iframes and double-click edits, use `frame` and `dblclick`.
 
+## GitHub Actions
+
+For trusted stories in a checkout with the root composite action, use `uses: ./`
+after starting the app on Ubuntu with Chrome and Node.js 22 or 24. Pass a workspace-relative
+`story`, `readme` (default true) and `vertical` (default false). Review the `gif` output
+before sharing. Keep `directory` private because it contains raw recordings and timelines.
+The action installs the published CLI in runner temp and does not publish artifacts.
+
 ## Protected pages and privacy
 
 Manual login needs an interactive terminal without `--json`. Login navigation

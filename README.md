@@ -77,6 +77,21 @@ Only changing the theme or zoom? [Render the saved recording](docs/guide.md#what
 
 More examples · TodoMVC ([Story](site/todomvc/story.json) · [Recipe](https://gnawbit.github.io/tabretake/todomvc/))
 
+## GitHub Actions
+
+In a checkout containing [action.yml](action.yml), start your app and wait for it to be ready before this step. Use an Ubuntu runner with Node.js 22 or 24 and Chrome. The bundled story expects the example site on port 4173.
+
+```yaml
+- uses: ./
+  id: demo
+  with:
+    story: examples/story.json
+    readme: "true"
+    vertical: "true"
+```
+
+The action installs the published CLI in runner temp. Use a trusted workspace-relative story and synthetic data. `readme` defaults to true and `vertical` to false. Review `steps.demo.outputs.gif` before sharing. The private `directory` output includes raw recordings and timelines. Nothing is uploaded or committed automatically.
+
 ## Features and guides
 
 TabRetake records and renders locally on Windows, macOS and Linux. Export silent MP4s, GIFs and PNG posters in 16:9 and 9:16.

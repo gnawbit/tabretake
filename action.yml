@@ -1,0 +1,33 @@
+name: TabRetake web demo
+description: Replay a trusted web app story and export a README GIF and MP4 locally on an Ubuntu runner.
+inputs:
+  story:
+    description: JSON story file relative to the checked-out workspace
+    required: true
+  readme:
+    description: Include review frames, a report and a Markdown example
+    default: "true"
+  vertical:
+    description: Also export a portrait MP4
+    default: "false"
+outputs:
+  directory:
+    description: Private output directory in runner temp, including the raw recording
+    value: ${{ steps.retake.outputs.directory }}
+  gif:
+    description: Absolute path to demo.gif
+    value: ${{ steps.retake.outputs.gif }}
+runs:
+  using: composite
+  steps:
+    - id: retake
+      shell: bash
+      env:
+        STORY_PATH: ${{ inputs.story }}
+        INCLUDE_README: ${{ inputs.readme }}
+        INCLUDE_VERTICAL: ${{ inputs.vertical }}
+      run: |
+        set -euo pipefail
+        cli_dir="$(mktemp -d "$RUNNER_TEMP/tabretake-cli.XXXXXXXX")"
+        (cd "$cli_dir" && npm install --prefix . --include=optional --no-audit --no-fund @gnawbit/tabretake@0.8.1)
+        node "$GITHUB_ACTION_PATH/.github/retake.mjs" "$cli_dir/node_modules/@gnawbit/tabretake/bin/tabretake.mjs"

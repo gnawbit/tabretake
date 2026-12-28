@@ -85,6 +85,21 @@ tabretake run --config demo.json --readme --vertical --out take-2
 
 更多案例 · TodoMVC（[故事](../site/todomvc/story.json) · [复现](https://gnawbit.github.io/tabretake/todomvc/)）
 
+## GitHub Actions
+
+检出含 [action.yml](../action.yml) 的仓库后，先启动应用并等待服务就绪。使用已安装 Node.js 22 或 24 和 Chrome 的 Ubuntu 运行器。下例要求示例网站监听 4173 端口。
+
+```yaml
+- uses: ./
+  id: demo
+  with:
+    story: examples/story.json
+    readme: "true"
+    vertical: "true"
+```
+
+此操作在运行器临时目录安装正式版 CLI。仅使用工作区内可信的相对路径故事和虚构数据。`readme` 默认开启，`vertical` 默认关闭。分享前检查 `steps.demo.outputs.gif`。输出 `directory` 含原始录像和时间线，应保密。操作不会自动上传或提交文件。
+
 ## 功能与指南
 
 TabRetake 在 Windows、macOS 和 Linux 上本地录制与渲染，可导出 16:9 横屏和 9:16 竖屏的静音 MP4、GIF 和 PNG 封面。
