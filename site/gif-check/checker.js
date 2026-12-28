@@ -12,15 +12,15 @@ function message(text, state = "") {
 }
 
 function update() {
-  const target = budget.valueAsNumber * 1e6;
+  const target = Math.round(budget.valueAsNumber * 1e6);
   const valid = budget.validity.valid && target > 0;
   notice.textContent = "";
   byId("bar").value = selected && valid ? Math.min(1, selected.size / target) : 0;
   if (!valid) message("Choose a budget from 0.001 to 1,000 MB.", "warn");
   else if (selected) {
     const delta = target - selected.size;
-    message(delta < 0 ? Math.ceil(-delta).toLocaleString("en-US") + " bytes over budget" :
-      "Within budget · " + Math.floor(delta).toLocaleString("en-US") + " bytes left", delta < 0 ? "warn" : "good");
+    const amount = Math.abs(delta).toLocaleString("en-US") + (Math.abs(delta) === 1 ? " byte" : " bytes");
+    message(delta < 0 ? amount + " over budget" : "Within budget · " + amount + " left", delta < 0 ? "warn" : "good");
   } else message("Choose a GIF to compare its size with your budget.");
   const name = path.value.trim().replaceAll("\\", "/");
   const parts = name.split("/");
@@ -31,6 +31,47 @@ function update() {
   else if (selected && !label) notice.textContent = "Add a description.";
   markdown.value = selected && safe && label ? "![" + label + "](" + encoded + ")" : "";
   copy.disabled = !markdown.value;
+}
+
+// A browser can display a partial first frame even when the file ends mid-block.
+// Follow GIF block lengths so a trailer byte inside compressed data cannot end the scan.
+async function hasTrailer(file, current) {
+  const header = new Uint8Array(await file.slice(0, 13).arrayBuffer());
+  if (header.length !== 13 || !["GIF87a", "GIF89a"].includes(String.fromCharCode(...header.slice(0, 6)))) return false;
+  const paletteBytes = packed => packed & 0x80 ? 3 * (2 << (packed & 7)) : 0;
+  let offset = 13 + paletteBytes(header[10]);
+  let state = "block";
+  let image = false;
+  const reader = file.stream().getReader();
+  try {
+    while (current === attempt) {
+      const { value: chunk, done } = await reader.read();
+      if (done) return false;
+      while (offset < chunk.length) {
+        const byte = chunk[offset++];
+        if (state === "descriptor") {
+          offset += paletteBytes(byte) + 1; // Local palette and LZW minimum code size.
+          state = "data";
+        } else if (state === "data") {
+          if (byte === 0) state = "block";
+          else offset += byte;
+        } else if (byte === 0x21) {
+          offset++; // Extension label.
+          state = "data";
+        } else if (byte === 0x2c) {
+          image = true;
+          offset += 8; // Image origin and dimensions precede the packed field.
+          state = "descriptor";
+        } else {
+          return byte === 0x3b && image;
+        }
+      }
+      offset -= chunk.length;
+    }
+    return false;
+  } finally {
+    await reader.cancel();
+  }
 }
 
 async function choose(file) {
@@ -45,10 +86,8 @@ async function choose(file) {
   byId("size").textContent = "— MB";
   update();
   try {
-    const header = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+    if (!await hasTrailer(file, current)) throw Error();
     if (current !== attempt) return;
-    const signature = String.fromCharCode(...header.slice(0, 6));
-    if (!["GIF87a", "GIF89a"].includes(signature) || header.length < 10) throw Error();
     const url = URL.createObjectURL(file);
     src = url;
     preview.src = url;
