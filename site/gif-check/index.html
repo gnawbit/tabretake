@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Check a GIF against your README file size budget, preview the animation and copy Markdown. All processing stays in your browser.">
+<link rel="canonical" href="https://gnawbit.github.io/tabretake/gif-check/">
+<title>README GIF size checker and Markdown generator · TabRetake</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0c1018;color:#f2f3fa;font:16px/1.5 system-ui,sans-serif}
+main{margin:auto;width:min(1050px,90vw);padding-bottom:54px}
+nav,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav,footer{padding:24px 0;flex-wrap:wrap}
+nav{border-bottom:1px solid #303643}
+nav strong{font-size:21px;letter-spacing:-.7px}
+nav strong span{color:#b5a3ff}
+a{color:#c5b8ff;text-underline-offset:4px}
+h1{font-size:clamp(34px,5vw,58px);letter-spacing:-.05em;line-height:1.08;margin:46px 0 12px}
+p,footer,small{color:#b2b9c9;margin:0}
+.workspace{display:grid;grid-template-columns:1.32fr 1fr;margin:34px 0 14px;gap:30px}
+.panel{border:1px solid #373e51;border-radius:18px;background:#141b28;padding:24px;min-width:0}
+#zone{background:radial-gradient(#35394b 1px,transparent 1.2px) 0 0 / 16px 16px,#101622;position:relative;border:2px dashed #555d78;border-radius:18px;min-height:330px;display:grid;place-items:center;text-align:center;min-width:0;padding:18px;cursor:pointer}
+#zone.over,#zone:hover,#zone:focus-within{border-color:#baa6ff;background-color:#1b1c35}
+#picker{opacity:0;position:absolute;inset:0;width:100%;height:100%;cursor:pointer}
+#empty svg{width:95px;display:block;margin:0 auto 24px}
+#empty b{display:block;font-size:21px;margin-bottom:6px}
+#preview{max-width:100%;max-height:410px;object-fit:contain}
+#replace{position:absolute;bottom:9px;right:12px;padding:4px 9px;background:#0c1018ed;border-radius:6px;font-size:14px}
+.field{display:block;margin:18px 0 6px}
+input,textarea,button{font:inherit;border-radius:8px;max-width:100%}
+input:not([type=file]),textarea{color:inherit;background:#0c1018;border:1px solid #444e63;padding:9px 11px;width:100%}
+input[type=number]{max-width:105px}
+textarea{font:15px/1.6 Consolas,monospace;resize:vertical;color:#d3c9ff;margin:14px 0 8px;overflow-wrap:anywhere}
+button,.pick{display:inline-block;border:none;color:#171426;background:#beafff;font-weight:650;padding:11px 17px;cursor:pointer}
+.pick{border-radius:10px;margin-top:20px}
+button:disabled{background:#393f52;color:#b0b8c7;cursor:default}
+#size{white-space:nowrap;font:700 31px/1.2 system-ui;letter-spacing:-.04em}
+progress{width:100%;height:12px;accent-color:#aa99ff;display:block;margin:18px 0 10px}
+#status{font-size:15px;min-height:24px}
+[data-state="good"]{color:#8ed9bd}
+[data-state="warn"]{color:#ffc185}
+#copyStatus{font-size:14px;color:#b9c3d8}
+#details{margin-top:12px;font-size:14px;overflow-wrap:anywhere}
+footer{border-top:1px solid #303643;margin-top:26px;font-size:15px}
+@media(max-width:780px){.workspace{grid-template-columns:1fr;gap:16px}#zone{min-height:270px}h1{margin-top:29px}.panel{padding:18px}#size{font-size:clamp(20px,6vw,27px)}.row label{display:grid;justify-items:end;gap:5px;font-size:14px}input[type=number]{width:90px}nav{font-size:14px}}
+</style>
+</head>
+<body>
+<main>
+<nav><strong>Tab<span>Retake</span></strong><a href="https://github.com/gnawbit/tabretake">GitHub ↗</a></nav>
+<h1>README GIF checker</h1>
+<p>Preview your animation, check its size and copy the Markdown. Your file stays in this browser.</p>
+<div class="workspace">
+<label id="zone">
+  <span id="empty">
+    <svg viewBox="0 0 106 86" aria-hidden="true"><rect x="21" y="7" width="76" height="58" rx="10" transform="rotate(10 59 36)" fill="#605592"/><rect x="9" y="18" width="78" height="59" rx="10" fill="#282540" stroke="#c5b8ff" stroke-width="3"/><path d="M40 33L63 48 40 62Z" fill="#c5b8ff"/></svg>
+    <b>Drop a GIF here</b><small>or select a file from your device</small><br><span class="pick">Choose GIF</span>
+  </span>
+  <img id="preview" alt="Local GIF preview" hidden>
+  <span id="replace" hidden>Change GIF</span>
+  <input id="picker" type="file" accept="image/gif,.gif" aria-label="Choose GIF">
+</label>
+<section class="panel" aria-label="File size and Markdown">
+<div class="row"><strong id="size">— MB</strong><label>Budget (MB) <input id="budget" type="number" step="any" value="2" min="0.001" max="1000"></label></div>
+<progress id="bar" value="0" max="1" aria-label="Budget used"></progress>
+<p id="status" role="status">2 MB is a suggested target. Adjust it for your project.</p>
+<p id="details"></p>
+<label class="field" for="path">Path relative to your README</label>
+<input id="path" placeholder="docs/demo.gif" spellcheck="false">
+<label class="field" for="alt">Describe the action</label>
+<input id="alt" value="Product walkthrough">
+<textarea aria-label="Markdown" id="markdown" rows="2" readonly placeholder="Markdown appears here"></textarea>
+<div class="row"><button id="copy" disabled>Copy Markdown</button><span id="copyStatus" role="status"></span></div>
+</section>
+</div>
+<small>Place the GIF at the path you enter. Check for private content before publishing.</small>
+<footer><span>Need a smaller GIF?</span><a href="https://github.com/gnawbit/tabretake/blob/main/docs/guide.md#publish-a-readme-gif">Export with a size budget in TabRetake →</a></footer>
+</main>
+<script src="checker.js"></script>
+</body>
+</html>
