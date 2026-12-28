@@ -48,3 +48,41 @@ jobs:
 
       - name: Browser and rendering regression tests
         run: npm test
+
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Start the bundled app
+        run: |
+          node bin/tabretake.mjs serve --dir examples/site --port 4173 > "$RUNNER_TEMP/demo-server.log" 2>&1 &
+          curl --retry 10 --retry-delay 1 --retry-connrefused -fsS http://127.0.0.1:4173/ -o /dev/null
+      - name: Run the composite action with the published CLI
+        uses: ./
+        id: demo
+        with:
+          story: examples/story.json
+          vertical: "true"
+      - name: Verify the outputs and decode both videos and GIFs
+        env:
+          DIRECTORY: ${{ steps.demo.outputs.directory }}
+          GIF: ${{ steps.demo.outputs.gif }}
+        run: |
+          test "$GIF" = "$DIRECTORY/demo.gif"
+          for name in review.png report.json embed.md; do
+            test -s "$DIRECTORY/$name"
+          done
+          ffmpeg="$(node -p "require('@ffmpeg-installer/ffmpeg').path")"
+          for name in demo-16x9.mp4 demo-9x16.mp4 demo.gif demo-9x16.gif; do
+            "$ffmpeg" -v error -xerror -i "$DIRECTORY/$name" -f null -
+          done

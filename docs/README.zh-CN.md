@@ -98,6 +98,8 @@ tabretake run --config demo.json --readme --vertical --out take-2
     vertical: "true"
 ```
 
+在其他仓库中使用时，把 `./` 换成 `gnawbit/tabretake@` 加上包含该操作的完整提交 SHA。v0.8.1 标签尚未包含此操作。
+
 此操作在运行器临时目录安装正式版 CLI。仅使用工作区内可信的相对路径故事和虚构数据。`readme` 默认开启，`vertical` 默认关闭。分享前检查 `steps.demo.outputs.gif`。输出 `directory` 含原始录像和时间线，应保密。操作不会自动上传或提交文件。
 
 ## 功能与指南

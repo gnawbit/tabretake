@@ -90,6 +90,8 @@ In a checkout containing [action.yml](action.yml), start your app and wait for i
     vertical: "true"
 ```
 
+For another repository, replace `./` with `gnawbit/tabretake@` followed by a full commit SHA that includes the action. The v0.8.1 tag predates the action.
+
 The action installs the published CLI in runner temp. Use a trusted workspace-relative story and synthetic data. `readme` defaults to true and `vertical` to false. Review `steps.demo.outputs.gif` before sharing. The private `directory` output includes raw recordings and timelines. Nothing is uploaded or committed automatically.
 
 ## Features and guides

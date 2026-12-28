@@ -366,6 +366,7 @@ after starting the app on Ubuntu with Chrome and Node.js 22 or 24. Pass a worksp
 `story`, `readme` (default true) and `vertical` (default false). Review the `gif` output
 before sharing. Keep `directory` private because it contains raw recordings and timelines.
 The action installs the published CLI in runner temp and does not publish artifacts.
+For external use, pin `gnawbit/tabretake` to a full commit SHA containing the action.
 
 ## Protected pages and privacy
 
