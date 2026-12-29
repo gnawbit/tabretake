@@ -108,6 +108,22 @@ test("package, plugin, skill, docs and site pages stay on the same version", asy
   }
 });
 
+test("Marketplace examples use the same pinned action and required story", async () => {
+  const [en, zh, site, skill] = await Promise.all(
+    ["README.md", "docs/README.zh-CN.md", "site/index.html", "SKILL.md"].map(file => readFile(path.join(root, file), "utf8")),
+  );
+  for (const page of [en, zh, site, skill]) {
+    assert.ok(page.includes("https://github.com/marketplace/actions/tabretake-web-demo"));
+  }
+  const workflow = page => page.split("## GitHub Actions\n")[1].split("```yaml\n")[1].split("\n```")[0];
+  const yaml = workflow(en);
+  assert.match(yaml, /uses: gnawbit\/tabretake-action@[a-f0-9]{40}\b/);
+  assert.match(yaml, /with:\n +story: examples\/story\.json\n/);
+  assert.equal(workflow(zh), yaml);
+  const snippet = site.match(/<code id="action-workflow">([\s\S]*?)<\/code>/)[1];
+  assert.equal(snippet.replaceAll("&gt;", ">").replaceAll("&amp;", "&"), yaml);
+});
+
 test("all sitemaps list every canonical site page exactly once", async () => {
   const site = path.join(root, "site");
   const pages = readdirSync(site, { recursive: true }).filter(file => path.basename(file) === "index.html");

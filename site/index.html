@@ -111,6 +111,11 @@
       .skill-install { margin-top: 24px; }
       .skill-install h2 { font-size: 16px; margin: 0; }
       .skill-install .install { margin-top: 10px; }
+      #github-actions { scroll-margin-top: 24px; }
+      #github-actions summary { margin-top: 10px; color: #c9c2ff; font-size: 14px; cursor: pointer; }
+      #github-actions .install { display: block; }
+      #github-actions .file { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      #action-workflow { display: block; max-height: 24rem; overflow: auto; }
       .workflows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 40px; }
       .workflows h2 { font-size: 18px; margin: 0 0 10px; }
       .workflows p + p { margin-top: 12px; }
@@ -155,6 +160,7 @@
         <nav>
           <a href="https://github.com/gnawbit/tabretake">GitHub</a>
           <a href="#install">Install</a>
+          <a href="#github-actions">Actions</a>
           <a href="retake-readme-gif/">Tutorial</a>
         </nav>
       </header>
@@ -215,6 +221,64 @@ tabretake demo --preset daylight</code>
             <a href="https://github.com/gnawbit/tabretake/blob/main/docs/guide.md#agent-setup">Client selection and Claude Code plugin</a> ·
             <a href="llms.txt">llms.txt</a>
           </p>
+        </div>
+        <div class="skill-install" id="github-actions">
+          <h2>Generate a README GIF with <a href="https://github.com/marketplace/actions/tabretake-web-demo">TabRetake on GitHub Marketplace</a></h2>
+          <p class="note">Try it without setting up an app. The workflow starts a sample site and replays
+            <code>story: examples/story.json</code>. It uploads only <code>demo.gif</code> for one day.</p>
+          <details>
+            <summary>Show the complete GitHub Actions workflow</summary>
+            <p class="note">Save as <code>.github/workflows/tabretake.yml</code> on your default branch.
+              Open <strong>Actions → Record a README GIF → Run workflow</strong>, then download
+              <strong>readme-preview</strong> from the run’s artifacts.</p>
+            <div class="install">
+              <div class="file">
+                <span>tabretake.yml</span>
+                <button type="button" data-copy="action-workflow" aria-label="Copy GitHub Actions workflow">Copy</button>
+              </div>
+              <code id="action-workflow">name: Record a README GIF
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gnawbit/tabretake
+          ref: 7f14c2c40f9bebb3343ed45394d882458736ab13
+          sparse-checkout: |
+            examples/site
+            examples/story.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Serve the example at the URL in the story
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory examples/site &gt; "$RUNNER_TEMP/site.log" 2&gt;&amp;1 &amp;
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ -o /dev/null
+      - uses: gnawbit/tabretake-action@2da6ae80d01e3afca08027a189ef979ddf08ca03 # v1.0.0
+        id: demo
+        with:
+          story: examples/story.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-preview
+          path: ${{ steps.demo.outputs.gif }}
+          if-no-files-found: error
+          retention-days: 1</code>
+            </div>
+            <p class="note">For your app, remove <code>repository</code>, <code>ref</code> and both sparse checkout settings.
+              Replace the server and readiness commands. Set the required <code>story</code> to a trusted
+              workspace-relative JSON file whose URL matches your app. Use synthetic data and keep raw recordings private.</p>
+          </details>
         </div>
       </section>
 

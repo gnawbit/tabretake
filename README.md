@@ -2,7 +2,7 @@
 
 **Turn one web app walkthrough into a README GIF and a 9:16 video.** Replay the steps when your UI changes.
 
-[简体中文](docs/README.zh-CN.md) · [Quickstart](#quickstart) · [Agent Skill](#agent-skill) · [Guide](docs/guide.md)
+[简体中文](docs/README.zh-CN.md) · [Quickstart](#quickstart) · [GitHub Marketplace](https://github.com/marketplace/actions/tabretake-web-demo) · [Agent Skill](#agent-skill) · [Guide](docs/guide.md)
 
 <img src="docs/examples/orbit/orbit.gif" alt="In Rybbit, the globe turns from Africa toward the Americas. The interval changes from one hour to 30 minutes, then visitor locations and session counts update as the timeline plays." width="100%">
 
@@ -79,20 +79,54 @@ More examples · TodoMVC ([Story](site/todomvc/story.json) · [Recipe](https://g
 
 ## GitHub Actions
 
-In a checkout containing [action.yml](action.yml), start your app and wait for it to be ready before this step. Use an Ubuntu runner with Node.js 22 or 24 and Chrome. The bundled story expects the example site on port 4173.
+Use [TabRetake on GitHub Marketplace](https://github.com/marketplace/actions/tabretake-web-demo) to regenerate a README GIF on demand. This workflow fetches a sample site and its [story](examples/story.json), so you can try it in a repository without a web app.
+
+Save this as `.github/workflows/tabretake.yml` on the default branch. Open **Actions → Record a README GIF → Run workflow**. When the run finishes, download **readme-preview** from its artifacts. The workflow uploads only `demo.gif` and keeps it for one day.
 
 ```yaml
-- uses: ./
-  id: demo
-  with:
-    story: examples/story.json
-    readme: "true"
-    vertical: "true"
+name: Record a README GIF
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gnawbit/tabretake
+          ref: 7f14c2c40f9bebb3343ed45394d882458736ab13
+          sparse-checkout: |
+            examples/site
+            examples/story.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Serve the example at the URL in the story
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory examples/site > "$RUNNER_TEMP/site.log" 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ -o /dev/null
+      - uses: gnawbit/tabretake-action@2da6ae80d01e3afca08027a189ef979ddf08ca03 # v1.0.0
+        id: demo
+        with:
+          story: examples/story.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-preview
+          path: ${{ steps.demo.outputs.gif }}
+          if-no-files-found: error
+          retention-days: 1
 ```
 
-For another repository, replace `./` with `gnawbit/tabretake@` followed by a full commit SHA that includes the action. The v0.8.1 tag predates the action.
+For your own app, remove `repository`, `ref` and both sparse checkout settings. Replace the server and readiness commands with yours. Set the required `story` to a trusted JSON file relative to the workspace and make sure its URL matches the running app.
 
-The action installs the published CLI in runner temp. Use a trusted workspace-relative story and synthetic data. `readme` defaults to true and `vertical` to false. Review `steps.demo.outputs.gif` before sharing. The private `directory` output includes raw recordings and timelines. Nothing is uploaded or committed automatically.
+Use synthetic data and review the GIF before sharing. Keep `steps.demo.outputs.directory` private because it contains raw recordings and timelines. The action defaults to `readme: "true"` and `vertical: "false"`. Set `vertical: "true"` to also render a 9:16 MP4 and GIF.
 
 ## Features and guides
 

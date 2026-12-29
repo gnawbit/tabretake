@@ -361,12 +361,14 @@ safely reuse the recording without browser replay.
 
 ## GitHub Actions
 
-For trusted stories in a checkout with the root composite action, use `uses: ./`
-after starting the app on Ubuntu with Chrome and Node.js 22 or 24. Pass a workspace-relative
-`story`, `readme` (default true) and `vertical` (default false). Review the `gif` output
-before sharing. Keep `directory` private because it contains raw recordings and timelines.
-The action installs the published CLI in runner temp and does not publish artifacts.
-For external use, pin `gnawbit/tabretake` to a full commit SHA containing the action.
+Follow the [complete workflow](README.md#github-actions) for the
+[Marketplace action](https://github.com/marketplace/actions/tabretake-web-demo).
+Pin `gnawbit/tabretake-action` to a full commit SHA. Start the app on Ubuntu with
+Chrome and Node.js 22 or 24, then wait for the story URL to respond. Pass the
+required workspace-relative `story` (for example, `story: examples/story.json`).
+Use trusted stories and synthetic data. `readme` defaults to true and `vertical` to false.
+Review the `gif` output before sharing. Keep `directory` private because it contains
+raw recordings and timelines. Only an explicit upload step publishes an artifact.
 
 ## Protected pages and privacy
 

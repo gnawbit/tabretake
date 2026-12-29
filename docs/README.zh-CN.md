@@ -2,7 +2,7 @@
 
 **在浏览器里操作一遍，生成 README 动图和 9:16 竖屏视频。** 界面改版后，重放步骤就能更新成片。
 
-[English](../README.md) · [快速开始](#快速开始) · [Agent Skill](#agent-skill) · [使用指南](guide.zh-CN.md)
+[English](../README.md) · [快速开始](#快速开始) · [GitHub Marketplace](https://github.com/marketplace/actions/tabretake-web-demo) · [Agent Skill](#agent-skill) · [使用指南](guide.zh-CN.md)
 
 <img src="examples/orbit/orbit.gif" alt="在 Rybbit 中将地球从非洲转向美洲，把统计间隔从一小时切换到 30 分钟。播放时间轴时，访客位置和会话数随之更新。" width="100%">
 
@@ -87,20 +87,54 @@ tabretake run --config demo.json --readme --vertical --out take-2
 
 ## GitHub Actions
 
-检出含 [action.yml](../action.yml) 的仓库后，先启动应用并等待服务就绪。使用已安装 Node.js 22 或 24 和 Chrome 的 Ubuntu 运行器。下例要求示例网站监听 4173 端口。
+用 [GitHub Marketplace 上的 TabRetake](https://github.com/marketplace/actions/tabretake-web-demo) 按需更新 README 动图。下面的工作流会取回示例网站和[故事文件](../examples/story.json)，仓库里还没有 Web 应用也能试跑。
+
+将以下内容保存为 `.github/workflows/tabretake.yml`，提交到默认分支。打开 **Actions → Record a README GIF → Run workflow**。运行结束后，在本次运行的 **Artifacts** 中下载 **readme-preview**。工作流只上传 `demo.gif`，保留一天。
 
 ```yaml
-- uses: ./
-  id: demo
-  with:
-    story: examples/story.json
-    readme: "true"
-    vertical: "true"
+name: Record a README GIF
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gnawbit/tabretake
+          ref: 7f14c2c40f9bebb3343ed45394d882458736ab13
+          sparse-checkout: |
+            examples/site
+            examples/story.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Serve the example at the URL in the story
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory examples/site > "$RUNNER_TEMP/site.log" 2>&1 &
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ -o /dev/null
+      - uses: gnawbit/tabretake-action@2da6ae80d01e3afca08027a189ef979ddf08ca03 # v1.0.0
+        id: demo
+        with:
+          story: examples/story.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: readme-preview
+          path: ${{ steps.demo.outputs.gif }}
+          if-no-files-found: error
+          retention-days: 1
 ```
 
-在其他仓库中使用时，把 `./` 换成 `gnawbit/tabretake@` 加上包含该操作的完整提交 SHA。v0.8.1 标签尚未包含此操作。
+换成自己的应用时，删除 `repository`、`ref` 和两项稀疏检出设置，再替换启动服务和检查就绪状态的命令。必填参数 `story` 指向工作区内可信的 JSON 文件，使用相对路径。故事中的网址要与运行中的应用一致。
 
-此操作在运行器临时目录安装正式版 CLI。仅使用工作区内可信的相对路径故事和虚构数据。`readme` 默认开启，`vertical` 默认关闭。分享前检查 `steps.demo.outputs.gif`。输出 `directory` 含原始录像和时间线，应保密。操作不会自动上传或提交文件。
+请用虚构数据，分享前检查动图。`steps.demo.outputs.directory` 包含原始录像和时间线，请勿公开。默认设置为 `readme: "true"` 和 `vertical: "false"`。设为 `vertical: "true"` 可额外生成 9:16 竖屏 MP4 和 GIF。
 
 ## 功能与指南
 
