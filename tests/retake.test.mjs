@@ -905,7 +905,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
   const pendingResps = [];
   t.after(() => { for (const r of pendingResps) r.end(); });
   const server = createServer((req, res) => {
-    if (req.url === "/slow-post") {
+    if (req.url === "/slow-post" && req.method === "POST") {
       pendingResps.push(res);
       return;
     }
@@ -1149,15 +1149,15 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
   );
 
   // 6. Uncertain dispatch (slow form submit timeout) marks currentActionExecuted=false & currentActionAttempted=true, preserving actionsMayHaveExecuted
+  // Allow the browser to dispatch the POST before the deliberately unanswered request times out.
+  const slowSubmit = { id: "slow_btn", action: "click", selector: "#slow-submit", timeout: 2500, pause: 0 };
   const slowFirstStoryPath = path.join(dir, "slow-first.json");
   await writeFile(slowFirstStoryPath, JSON.stringify({
     url: `${url}exec-cases`,
     viewport: { width: 640, height: 420 },
     initialWait: 0,
     tail: 100,
-    steps: [
-      { id: "slow_btn", action: "click", selector: "#slow-submit", timeout: 400, pause: 0 },
-    ],
+    steps: [slowSubmit],
   }));
   await assert.rejects(
     exec(process.execPath, [cli, "record", "--config", slowFirstStoryPath, "--out", path.join(dir, "rec-slow-first"), "--json"], {
@@ -1182,6 +1182,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
     },
   );
 
+  assert.equal(pendingResps.length, 1, "the first submit must reach the server exactly once");
   const slowSecondStoryPath = path.join(dir, "slow-second.json");
   await writeFile(slowSecondStoryPath, JSON.stringify({
     url: `${url}exec-cases`,
@@ -1190,7 +1191,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
     tail: 100,
     steps: [
       { id: "prep_btn", action: "click", selector: "#prep", timeout: 5000, pause: 0 },
-      { id: "slow_btn", action: "click", selector: "#slow-submit", timeout: 400, pause: 0 },
+      slowSubmit,
     ],
   }));
   await assert.rejects(
@@ -1216,6 +1217,7 @@ test("failure diagnostics identify stepId, targetField, originalLocator, scoped 
       return true;
     },
   );
+  assert.equal(pendingResps.length, 2, "the second story must send exactly one more POST");
 });
 
 test("new captures generate data-free stable step IDs and preserve existing IDs across edits, step insertions, and control renames", { timeout: 60000 }, async t => {

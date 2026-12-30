@@ -1505,14 +1505,20 @@ test("browser action helpers distinguish pre-action, may-have-executed, and exec
   });
   assert.equal(await page.evaluate(() => window.focused), 1);
 
-  await page.setContent(`<!doctype html><input id="late-input" value="old"><script>
-    document.getElementById("late-input").addEventListener("click", () => {
-      while (Date.now() < (window.__holdUntil || 0)) {}
-    });
-  </script>`);
-  await page.evaluate((until) => { window.__holdUntil = until; }, Date.now() + 1760);
-  await clickAndType(page, page.locator("#late-input"), "typed-ok", 0, 1800);
-  assert.equal(await page.locator("#late-input").inputValue(), "typed-ok");
+  await page.setContent(`<!doctype html><input id="late-input" value="old">`);
+  const lateInput = page.locator("#late-input");
+  const click = lateInput.click.bind(lateInput);
+  let focused = false;
+  lateInput.click = async (options) => {
+    await click(options);
+    focused = await lateInput.evaluate(el => el === document.activeElement);
+    // Return a successful click after the original budget expires. Don't race
+    // Playwright's own click timeout by blocking the browser's event loop.
+    await page.waitForTimeout(options.timeout);
+  };
+  await clickAndType(page, lateInput, "typed-ok", 0, 1800);
+  assert.equal(focused, true);
+  assert.equal(await lateInput.inputValue(), "typed-ok");
 
   // 4. Pointer approach triggering mouseenter + mask timeout marks actionMayHaveExecuted:true across hover/type/select/drag.
   // Leave enough time to reach mouseenter before the overlay causes the timeout.
