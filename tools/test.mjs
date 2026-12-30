@@ -3,7 +3,12 @@ import { spawnSync } from "node:child_process";
 import { runTestBatches } from "./test-batches.mjs";
 
 function runBatch(files) {
-  const result = spawnSync(process.execPath, ["--test", ...files], { stdio: "inherit" });
+  const args = ["--test"];
+  // Match the ARM runner's two test workers on Intel Macs in Actions as well.
+  if (process.platform === "darwin" && process.env.GITHUB_ACTIONS === "true") {
+    args.push("--test-concurrency=2");
+  }
+  const result = spawnSync(process.execPath, [...args, ...files], { stdio: "inherit" });
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
