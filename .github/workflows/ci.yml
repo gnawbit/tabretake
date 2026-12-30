@@ -15,13 +15,16 @@ jobs:
         include:
           - os: ubuntu-latest
             node: "20.10.0"
+            minutes: 15
           - os: windows-latest
             node: "22"
+            minutes: 20
           - os: macos-latest
             node: "24"
+            minutes: 30
     runs-on: ${{ matrix.os }}
-    # Windows also installs Media Foundation before the browser tests.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 20 || 15 }}
+    # macOS runs the installed demos separately from the other rendering tests.
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
       - uses: actions/checkout@v4
 
